@@ -8,6 +8,8 @@ dynamic shadows, and no cloud dependency.
 > renders a pannable/zoomable grid with draggable demo tokens (verified headless in Chromium).
 > Sessions, campaigns and lighting arrive in Phases 1–5.
 
+![Phase 0 canvas](docs/assets/phase0-canvas.png)
+
 ## Quickstart
 
 ```bash
