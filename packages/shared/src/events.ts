@@ -1,0 +1,130 @@
+import { z } from 'zod'
+import {
+  Light,
+  LightCreate,
+  Member,
+  Point,
+  RollResult,
+  Scene,
+  ScenePatch,
+  Token,
+  TokenCreate,
+  TokenPatch,
+  Wall,
+  WallCreate,
+} from './entities'
+
+/**
+ * Event contracts. Every payload is validated on both ends.
+ *
+ * Intents are requests, never state replacements: the server decides.
+ * Ephemeral events (drag previews, cursors) carry no `rev` and are never persisted.
+ */
+
+export const PatchCollection = z.enum(['tokens', 'walls', 'lights', 'members', 'scene'])
+export type PatchCollection = z.infer<typeof PatchCollection>
+
+export const PatchOp = z.discriminatedUnion('op', [
+  z.object({ op: z.literal('put'), coll: PatchCollection, id: z.string(), data: z.unknown() }),
+  z.object({
+    op: z.literal('del'),
+    coll: z.enum(['tokens', 'walls', 'lights', 'members']),
+    id: z.string(),
+  }),
+])
+export type PatchOp = z.infer<typeof PatchOp>
+
+export const Patch = z.object({
+  rev: z.number().int().nonnegative(),
+  ops: z.array(PatchOp).min(1).max(500),
+})
+export type Patch = z.infer<typeof Patch>
+
+export const Snapshot = z.object({
+  rev: z.number().int().nonnegative(),
+  scene: Scene,
+  tokens: z.array(Token),
+  walls: z.array(Wall),
+  lights: z.array(Light),
+  members: z.array(Member),
+  /** True when the recipient is the GM (drives the dimmed-shadow view). */
+  isGm: z.boolean(),
+})
+export type Snapshot = z.infer<typeof Snapshot>
+
+export const IntentPayloads = {
+  'session:join': z.object({
+    code: z.string().min(1).max(200),
+    displayName: z.string().min(1).max(40).optional(),
+    guestKey: z.string().min(8).max(128).optional(),
+  }),
+  'token:move': z.object({ id: z.string(), x: z.number(), y: z.number() }),
+  'token:add': z.object({ token: TokenCreate }),
+  'token:update': z.object({ id: z.string(), patch: TokenPatch }),
+  'token:remove': z.object({ id: z.string() }),
+  'wall:save': z.object({ wall: WallCreate }),
+  'wall:remove': z.object({ id: z.string() }),
+  'door:toggle': z.object({ id: z.string(), open: z.boolean() }),
+  'light:save': z.object({ light: LightCreate }),
+  'light:remove': z.object({ id: z.string() }),
+  'scene:update': z.object({ patch: ScenePatch }),
+  'roll:request': z.object({
+    requestId: z.string().min(8).max(64),
+    formula: z.string().min(1).max(120),
+    secret: z.boolean().default(false),
+  }),
+  // Ephemeral — never persisted, never part of `rev`.
+  'drag:preview': z.object({ id: z.string(), x: z.number(), y: z.number() }),
+  cursor: z.object({ x: z.number(), y: z.number() }),
+  measure: z.object({ from: Point, to: Point }),
+  ping: z.object({ at: z.number() }),
+} as const
+
+export const ServerEventPayloads = {
+  snapshot: Snapshot,
+  patch: Patch,
+  presence: z.object({ members: z.array(Member) }),
+  'roll:result': z.object({ roll: RollResult }),
+  'host:status': z.object({ online: z.boolean() }),
+  kicked: z.object({ reason: z.string() }),
+  error: z.object({ code: z.string(), message: z.string() }),
+  // Ephemeral relays.
+  'drag:preview': z.object({ id: z.string(), x: z.number(), y: z.number(), memberId: z.string() }),
+  cursor: z.object({ x: z.number(), y: z.number(), memberId: z.string() }),
+  measure: z.object({ from: Point, to: Point, memberId: z.string() }),
+  pong: z.object({ at: z.number(), serverAt: z.number() }),
+} as const
+
+export type IntentPayloadMap = {
+  [K in keyof typeof IntentPayloads]: z.infer<(typeof IntentPayloads)[K]>
+}
+export type IntentName = keyof IntentPayloadMap
+
+export type ServerEventPayloadMap = {
+  [K in keyof typeof ServerEventPayloads]: z.infer<(typeof ServerEventPayloads)[K]>
+}
+export type ServerEventName = keyof ServerEventPayloadMap
+
+/** Socket.IO typed maps. */
+export type ClientToServerEvents = {
+  [K in IntentName]: (payload: IntentPayloadMap[K]) => void
+}
+export type ServerToClientEvents = {
+  [K in ServerEventName]: (payload: ServerEventPayloadMap[K]) => void
+}
+
+/** Ephemeral events are relayed, not validated for persistence. */
+export const EPHEMERAL_INTENTS = ['drag:preview', 'cursor', 'measure'] as const
+export type EphemeralIntent = (typeof EPHEMERAL_INTENTS)[number]
+
+export const isEphemeral = (name: string): name is EphemeralIntent =>
+  (EPHEMERAL_INTENTS as readonly string[]).includes(name)
+
+export type ServerErrorCode =
+  'unauthorized' | 'forbidden' | 'not_found' | 'invalid' | 'rate_limited' | 'rev_gap' | 'internal'
+
+export const ServerError = z.object({
+  code: z.string(),
+  message: z.string(),
+})
+export type ServerError = z.infer<typeof ServerError>

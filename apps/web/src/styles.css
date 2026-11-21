@@ -1,0 +1,204 @@
+:root {
+  color-scheme: dark;
+  --bg: #08080c;
+  --panel: #0e0e15;
+  --panel-2: #12121a;
+  --line: #22222e;
+  --text: #e8e8f0;
+  --muted: #8c8c9e;
+  --gold: #c9a227;
+  --ok: #4fbf7a;
+  --bad: #e05252;
+  --mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family:
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* ---------- top bar ---------- */
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  height: 54px;
+  padding: 0 18px;
+  background: linear-gradient(180deg, #12121a, #0e0e15);
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+
+.brand {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.brand-mark {
+  color: var(--gold);
+  font-size: 13px;
+  transform: translateY(-1px);
+}
+
+.brand-name {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+}
+
+.brand-system {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--muted);
+  border-left: 1px solid var(--line);
+  padding-left: 8px;
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--muted);
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #0b0b11;
+  white-space: nowrap;
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.status-ok .status-dot {
+  background: var(--ok);
+  box-shadow: 0 0 8px rgba(79, 191, 122, 0.6);
+}
+
+.status-down .status-dot {
+  background: var(--bad);
+}
+
+.hint {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------- table / canvas ---------- */
+
+.table {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: var(--bg);
+}
+
+.stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.stage-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  color: var(--muted);
+  background: radial-gradient(circle at 50% 45%, #12121a 0%, #08080c 70%);
+  pointer-events: none;
+}
+
+/* ---------- status bar ---------- */
+
+.statusbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 30px;
+  padding: 0 14px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  flex: none;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.statusbar .sep {
+  width: 1px;
+  height: 10px;
+  background: var(--line);
+}
+
+.statusbar .spacer {
+  flex: 1;
+}
+
+.statusbar .phase {
+  color: var(--gold);
+  opacity: 0.75;
+  letter-spacing: 0.06em;
+}
+
+@media (max-width: 760px) {
+  .hint,
+  .brand-system {
+    display: none;
+  }
+  .statusbar {
+    gap: 8px;
+    font-size: 10px;
+  }
+  .statusbar .phase {
+    display: none;
+  }
+}

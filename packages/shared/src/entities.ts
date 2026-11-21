@@ -1,0 +1,205 @@
+import { z } from 'zod'
+
+/**
+ * Wire entities. These schemas are the contract between server and browser:
+ * the server validates inbound payloads, the client validates snapshots and
+ * patches. Keep them free of DB-only fields (password hashes, guest keys…).
+ */
+
+export const Role = z.enum(['gm', 'player', 'spectator'])
+export type Role = z.infer<typeof Role>
+
+export const GridType = z.enum(['square', 'hex', 'none'])
+export type GridType = z.infer<typeof GridType>
+export const TokenKind = z.enum(['pc', 'npc', 'monster', 'object'])
+export const WallKind = z.enum(['wall', 'door', 'window', 'oneWay'])
+export const AssetKind = z.enum(['map', 'token', 'handout'])
+export const SessionStatus = z.enum(['live', 'ended'])
+
+export const Point = z.object({ x: z.number(), y: z.number() })
+export type Point = z.infer<typeof Point>
+
+const HexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Expected #rrggbb')
+
+export const Campaign = z.object({
+  id: z.string(),
+  name: z.string().min(1).max(120),
+  description: z.string(),
+  systemId: z.string(),
+  createdAt: z.number().int(),
+})
+export type Campaign = z.infer<typeof Campaign>
+
+export const Scene = z.object({
+  id: z.string(),
+  campaignId: z.string(),
+  name: z.string().min(1).max(120),
+  sort: z.number().int(),
+  mapAssetId: z.string().nullable(),
+  gridType: GridType,
+  /** Pixels per cell. */
+  gridSize: z.number().positive(),
+  offsetX: z.number(),
+  offsetY: z.number(),
+  /** World size in pixels. */
+  width: z.number().positive(),
+  height: z.number().positive(),
+  /** 0 = fully dark, 1 = fully lit. Default is dark (FR-9). */
+  ambientLight: z.number().min(0).max(1),
+  createdAt: z.number().int(),
+  updatedAt: z.number().int(),
+})
+export type Scene = z.infer<typeof Scene>
+
+export const ScenePatch = Scene.omit({
+  id: true,
+  campaignId: true,
+  createdAt: true,
+}).partial()
+export type ScenePatch = z.infer<typeof ScenePatch>
+
+export const Asset = z.object({
+  id: z.string(),
+  campaignId: z.string(),
+  kind: AssetKind,
+  originalName: z.string(),
+  mime: z.string(),
+  bytes: z.number().int().nonnegative(),
+  sha256: z.string(),
+  width: z.number().int().nonnegative(),
+  height: z.number().int().nonnegative(),
+  hasThumb: z.boolean(),
+  createdAt: z.number().int(),
+})
+export type Asset = z.infer<typeof Asset>
+
+export const TokenLight = z.object({
+  enabled: z.boolean(),
+  /** World pixels. */
+  radius: z.number().positive(),
+  color: HexColor,
+  intensity: z.number().min(0).max(1),
+})
+export type TokenLight = z.infer<typeof TokenLight>
+
+export const Conditions = z.array(z.string().max(40)).max(40)
+
+export const Stats = z.record(z.string().max(40), z.union([z.number(), z.string().max(200)]))
+
+export const Token = z.object({
+  id: z.string(),
+  sceneId: z.string(),
+  name: z.string().min(1).max(80),
+  kind: TokenKind,
+  assetId: z.string().nullable(),
+  /** Centre of the token, in world pixels. */
+  x: z.number(),
+  y: z.number(),
+  w: z.number().positive(),
+  h: z.number().positive(),
+  rotation: z.number(),
+  z: z.number().int(),
+  locked: z.boolean(),
+  /** Only this member may move the token. Null = GM only. */
+  ownerMemberId: z.string().nullable(),
+  stats: Stats,
+  conditions: Conditions,
+  light: TokenLight.nullable(),
+  createdAt: z.number().int(),
+  updatedAt: z.number().int(),
+})
+export type Token = z.infer<typeof Token>
+
+export const TokenCreate = Token.omit({
+  id: true,
+  sceneId: true,
+  createdAt: true,
+  updatedAt: true,
+})
+export type TokenCreate = z.infer<typeof TokenCreate>
+
+export const TokenPatch = TokenCreate.partial()
+export type TokenPatch = z.infer<typeof TokenPatch>
+
+export const Wall = z.object({
+  id: z.string(),
+  sceneId: z.string(),
+  /** Polyline in world pixels, at least two points. */
+  points: z
+    .array(z.tuple([z.number(), z.number()]))
+    .min(2)
+    .max(2000),
+  kind: WallKind,
+  open: z.boolean(),
+  blocksLight: z.boolean(),
+  blocksMove: z.boolean(),
+  createdAt: z.number().int(),
+})
+export type Wall = z.infer<typeof Wall>
+
+export const WallCreate = Wall.omit({ id: true, sceneId: true, createdAt: true }).extend({
+  id: z.string().optional(),
+})
+export type WallCreate = z.infer<typeof WallCreate>
+
+export const Light = z.object({
+  id: z.string(),
+  sceneId: z.string(),
+  x: z.number(),
+  y: z.number(),
+  radius: z.number().positive(),
+  color: HexColor,
+  intensity: z.number().min(0).max(1),
+  enabled: z.boolean(),
+  createdAt: z.number().int(),
+})
+export type Light = z.infer<typeof Light>
+
+export const LightCreate = Light.omit({ id: true, sceneId: true, createdAt: true }).extend({
+  id: z.string().optional(),
+})
+export type LightCreate = z.infer<typeof LightCreate>
+
+export const Member = z.object({
+  id: z.string(),
+  sessionId: z.string(),
+  role: Role,
+  displayName: z.string().min(1).max(40),
+  color: HexColor,
+  diceTheme: z.string().max(40),
+  lastSeen: z.number().int(),
+})
+export type Member = z.infer<typeof Member>
+
+export const Session = z.object({
+  id: z.string(),
+  campaignId: z.string(),
+  sceneId: z.string(),
+  status: SessionStatus,
+  createdAt: z.number().int(),
+  endedAt: z.number().int().nullable(),
+})
+export type Session = z.infer<typeof Session>
+
+export const RollDie = z.object({
+  sides: z.number().int().min(2).max(1000),
+  face: z.number().int().min(1),
+})
+export type RollDie = z.infer<typeof RollDie>
+
+export const RollResult = z.object({
+  id: z.string(),
+  sessionId: z.string(),
+  memberId: z.string(),
+  formula: z.string(),
+  dice: z.array(RollDie).min(1).max(100),
+  modifier: z.number().int(),
+  total: z.number().int(),
+  secret: z.boolean(),
+  /** Dice theme of the roller, so spectators see their colours. */
+  theme: z.string(),
+  /** Client-supplied idempotency key — a reconnect must not double-apply. */
+  requestId: z.string(),
+  at: z.number().int(),
+})
+export type RollResult = z.infer<typeof RollResult>

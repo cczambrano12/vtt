@@ -1,0 +1,33 @@
+{
+  "name": "vtt",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.21.0",
+  "engines": {
+    "node": ">=24 <27"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @vtt/server --filter @vtt/web dev",
+    "dev:server": "pnpm --filter @vtt/server dev",
+    "dev:web": "pnpm --filter @vtt/web dev",
+    "build": "pnpm --filter @vtt/web build",
+    "start": "pnpm --filter @vtt/server start",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r --if-present test",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "db:generate": "pnpm --filter @vtt/server db:generate",
+    "db:migrate": "pnpm --filter @vtt/server db:migrate",
+    "preflight": "tsx scripts/preflight.ts",
+    "serve": "tsx scripts/serve.ts",
+    "backup": "tsx scripts/backup.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "prettier": "^3.10.1",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.1"
+  }
+}
