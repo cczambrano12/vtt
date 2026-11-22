@@ -2,6 +2,7 @@ export * from './ids'
 export * from './grid'
 export * from './entities'
 export * from './events'
+export * from './dto'
 export * from './system'
 export * from './systems/shadowdark'
 

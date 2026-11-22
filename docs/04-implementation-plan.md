@@ -6,7 +6,7 @@ phase ends in something demoable.
 
 ```
 Phase 0  Foundation ................. 3 d   ← scaffolded, running
-Phase 1  Identity, campaigns, assets . 6 d
+Phase 1  Identity, campaigns, assets . 6 d   ← complete
 Phase 2  Realtime session ........... 6 d   ← walking skeleton complete
 Phase 3  Map, grid, tokens .......... 8 d
 Phase 4  Walls & doors editor ....... 5 d
@@ -71,27 +71,65 @@ Things worth knowing:
 Verified: `pnpm install`, `pnpm typecheck`, `pnpm test` (8 tests), `pnpm build`, `pnpm db:migrate`,
 `pnpm preflight`, `pnpm dev`, `pnpm start`.
 
-## Phase 1 — Identity, campaigns, assets (6 days)
+## Phase 1 — Identity, campaigns, assets (6 days) ✅ complete
 
 **Goal:** a GM can log in, create a campaign and scene, upload a map, start a session, and mint
 an invite link.
 
-Build order:
+Deliverables:
 
-1. `auth/gm.ts` — argon2id, cookie session, `requireGm` preHandler.
-2. `http/campaigns.ts`, `http/scenes.ts` — CRUD + ordering.
-3. `storage/files.ts` + `http/assets.ts` — upload, hash, re-encode, thumbnails, tiles, authz serving.
-4. `auth/invite.ts` — HMAC/random codes, hashed storage, TTL, usage caps, revocation.
-5. `http/sessions.ts` + `http/turn.ts` — session creation, join by code, ephemeral TURN creds.
-6. Web: `Home`, `Campaign`, `Join` pages, join dialog, invite copy button.
-7. Rate limits + security headers (`@fastify/helmet`, `@fastify/rate-limit`).
+| Path | Purpose |
+|---|---|
+| `apps/server/src/lib/secretbox.ts` | AES-256-GCM sealing for re-displayable invite codes |
+| `apps/server/src/auth/{password,session,member,invite}.ts` | scrypt hashing, cookie sessions, member tokens, invite codes |
+| `apps/server/src/http/{auth,campaigns,scenes,assets,sessions,join,turn}.ts` | the Phase 1 HTTP surface |
+| `apps/server/src/http/errors.ts` | typed `AppError` → `{ code, message }` responses |
+| `apps/server/src/storage/files.ts` | WebP re-encode, hash, thumbnail, preview, tiles |
+| `apps/server/src/db/mappers.ts` | row → shared-entity mapping |
+| `apps/server/drizzle/0001…0003` | users/sessions/assets/invites schema, asset sharing |
+| `apps/server/test/{helpers,phase1.test}.ts` | 22 integration tests against an isolated DB |
+| `apps/web/src/app/{api,router}.tsx` | typed client, tiny history router |
+| `apps/web/src/pages/{Home,Campaign,Join,Table}.tsx` | setup/login, GM console, invite landing, table |
+| `apps/web/src/ui/common.tsx`, `styles.css` | shared controls and the dark table theme |
 
-**Acceptance**
+Build notes:
 
-- Wrong password is rate-limited; cookie survives restart.
-- Map upload of a 30 MB PNG succeeds, produces thumb + tiles, renders in the scene editor.
-- Invite works on a phone over mobile data; expired/revoked invites give clear errors.
-- Player refresh rejoins the same member row (no duplicate).
+- **Password hashing is `scrypt`, not argon2id.** `node:crypto.scrypt` with OWASP parameters
+  (`N=32768, r=8, p=1`, 16-byte salt, 64-byte key) keeps the install free of native
+  dependencies while staying memory-hard. Hashes are stored as
+  `scrypt$N$r$p$salt$key` and verified in constant time.
+- **Login state is server-side.** The cookie holds 32 random bytes; the database stores only
+  its SHA-256 in `auth_sessions`. Cookie is `httpOnly`, `SameSite=Lax`, `Secure` in production,
+  and expires 30 days after login.
+- **Invites are 128-bit base64url codes.** Lookup uses a SHA-256 hash; an AES-256-GCM sealed
+  copy lets the GM see the link again. TTL, usage caps, and revocation are checked on every
+  preview and join; joining again with the same `guestKey` reuses the member row and does not
+  consume a use.
+- **Assets are content-addressed but not unique per row.** The re-encoded WebP is stored at
+  `data/uploads/<sha>.webp` with a 256 px thumb and a 2048 px preview; maps above 4096 px get
+  2048 px tiles. `assets.sha256` lost its uniqueness constraint in migration `0003` so two
+  uploads can legitimately point at one file.
+- **One live session per campaign.** Starting a new session ends the previous one inside a
+  transaction; ending a session invalidates its invites.
+- **TURN is optional.** Without `TURN_HOST`/`TURN_SECRET`, `/api/turn` returns
+  `{ enabled: false }`; with them it mints HMAC-SHA1 REST credentials after checking the GM
+  cookie or a member token.
+- **Rate limits** are global (300 req/min per IP; effectively off in test) and per-route on
+  setup/login/join. Helmet's CSP is applied only in production so Vite's dev client works.
+
+**Acceptance** — verified:
+
+- Wrong password is rate-limited and returns `invalid_credentials`; the cookie survives a
+  server restart because sessions live in SQLite.
+- A map upload is validated by `sharp`, re-encoded, thumbnailed and (above 4096 px) tiled; the
+  GM board renders it and the scene picks up its dimensions.
+- Invite preview works unauthenticated; expired, revoked, and exhausted invites each return a
+  distinct code with a human-readable message on the join screen.
+- A player refresh rejoins the same `members` row (same id and display name) without consuming
+  another use.
+- Playwright end-to-end run in Chromium: setup → campaign → map upload → live session → GM
+  table → invite preview → player join → reload, with **zero console errors**.
+- `pnpm typecheck`, `pnpm test` (22 tests), and `pnpm build` are green.
 
 ## Phase 2 — Realtime session (6 days)
 

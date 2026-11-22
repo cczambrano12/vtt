@@ -7,6 +7,7 @@ import * as schema from './schema'
 mkdirSync(env.dataDir, { recursive: true })
 mkdirSync(env.uploadsDir, { recursive: true })
 mkdirSync(env.thumbsDir, { recursive: true })
+mkdirSync(env.tilesDir, { recursive: true })
 
 export const sqlite = new Database(env.dbPath)
 

@@ -1,4 +1,4 @@
-import { integer, index, real, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { integer, index, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 
 /**
  * SQLite schema. JSON is stored as TEXT with `{ mode: 'json' }` so Drizzle
@@ -26,10 +26,11 @@ export const assets = sqliteTable(
     originalName: text('original_name').notNull(),
     mime: text('mime').notNull(),
     bytes: integer('bytes').notNull(),
-    sha256: text('sha256').notNull().unique(),
+    sha256: text('sha256').notNull(),
     width: integer('width').notNull().default(0),
     height: integer('height').notNull().default(0),
     thumbPath: text('thumb_path'),
+    previewPath: text('preview_path'),
     tileManifest: text('tile_manifest', { mode: 'json' }),
     createdAt: integer('created_at').notNull().$defaultFn(now),
   },
@@ -93,7 +94,7 @@ export const members = sqliteTable(
   },
   (t) => [
     index('members_session_idx').on(t.sessionId),
-    index('members_guest_idx').on(t.sessionId, t.guestKey),
+    uniqueIndex('members_session_guest_unique').on(t.sessionId, t.guestKey),
   ],
 )
 
@@ -175,6 +176,7 @@ export const invites = sqliteTable(
       .notNull()
       .references(() => sessions.id, { onDelete: 'cascade' }),
     tokenHash: text('token_hash').notNull(),
+    codeCipher: text('code_cipher'),
     expiresAt: integer('expires_at').notNull(),
     uses: integer('uses').notNull().default(0),
     maxUses: integer('max_uses').notNull().default(1),
@@ -223,3 +225,18 @@ export const users = sqliteTable('users', {
   passwordHash: text('password_hash').notNull(),
   createdAt: integer('created_at').notNull().$defaultFn(now),
 })
+
+/** Server-side GM login sessions. `id` is the SHA-256 of the cookie token. */
+export const authSessions = sqliteTable(
+  'auth_sessions',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: integer('created_at').notNull(),
+    expiresAt: integer('expires_at').notNull(),
+    lastSeen: integer('last_seen').notNull(),
+  },
+  (t) => [index('auth_sessions_user_idx').on(t.userId)],
+)

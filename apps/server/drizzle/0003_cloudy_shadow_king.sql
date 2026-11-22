@@ -1,0 +1,1 @@
+DROP INDEX `assets_sha256_unique`;

@@ -17,3 +17,12 @@ export function randomToken(bytes = 16): string {
   crypto.getRandomValues(buffer)
   return Array.from(buffer, (b) => b.toString(16).padStart(2, '0')).join('')
 }
+
+/** Short, URL-safe random code (base64url, no padding). 16 bytes ≈ 22 chars. */
+export function randomCode(bytes = 16): string {
+  const buffer = new Uint8Array(bytes)
+  crypto.getRandomValues(buffer)
+  let binary = ''
+  for (const byte of buffer) binary += String.fromCharCode(byte)
+  return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
+}

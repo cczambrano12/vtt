@@ -200,7 +200,7 @@ a versioned `hooks` field then — not before.
 
 | Surface | Control |
 |---|---|
-| GM auth | argon2id password, httpOnly `SameSite=Lax` cookie, 30-day expiry |
+| GM auth | scrypt password (OWASP parameters, no native dependency), server-side session, httpOnly `SameSite=Lax` cookie, 30-day expiry |
 | Player auth | 128-bit invite code, stored hashed, TTL (default 24 h), usage cap, revocable |
 | Identity | `guestKey` in localStorage; server maps it to a member seat |
 | Join abuse | 10 joins/min/IP, per-session capacity, GM kick/ban |

@@ -4,11 +4,34 @@ Browser-based virtual tabletop for playing **Shadowdark** (and other systems) re
 The GM runs it on their own laptop; players join with a link. Shared maps, tokens, 3D dice,
 dynamic shadows, and no cloud dependency.
 
-> **Status: Phase 0 — scaffold, running.** The repo installs, type-checks, tests, builds and
-> renders a pannable/zoomable grid with draggable demo tokens (verified headless in Chromium).
-> Sessions, campaigns and lighting arrive in Phases 1–5.
+> **Status: Phase 1 — identity, campaigns, assets, invites.** A GM can set up an account,
+> create campaigns and scenes, upload maps (re-encoded to WebP with thumbnails), start a live
+> session, and mint invite links. Players join by link and keep the same seat on refresh.
+> Realtime tokens, dice and lighting arrive in Phases 2–6.
 
-![Phase 0 canvas](docs/assets/phase0-canvas.png)
+![Campaign management](docs/assets/phase1-campaign.png)
+
+| Join from a phone | GM table |
+|---|---|
+| ![Invite screen](docs/assets/phase1-join.png) | ![GM table](docs/assets/phase1-table.png) |
+
+## What works now
+
+- **GM auth** — first-run setup, scrypt-hashed password, server-side sessions, httpOnly cookie,
+  rate-limited login. Cookie survives a restart.
+- **Campaigns and scenes** — create/rename/delete, per-campaign starter scene, ordering, grid
+  calibration fields, ambient light.
+- **Assets** — multipart upload (50 MB), `sharp` validation, WebP re-encode with EXIF stripped,
+  256 px thumbnail, 2048 px preview, and 2048 px tiles for maps over 4096 px.
+  Content-addressed on disk, authorised serving.
+- **Sessions and invites** — one live table per campaign, 128-bit base64url codes stored as
+  SHA-256 hashes plus an AES-256-GCM sealed copy for redisplay, TTL, usage caps, revocation.
+- **Join flow** — public preview, name-only join, stable seat via a per-device `guestKey`,
+  clear expired/revoked/full errors.
+- **TURN credentials** — `/api/turn` returns short-lived HMAC credentials when configured.
+
+Phase 0's canvas remains in `apps/web/src/canvas/` for the Phase 3 map surface; the current
+screens are DOM-based and the bundle is ~86 KB gzip.
 
 ## Quickstart
 

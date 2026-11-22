@@ -21,6 +21,9 @@ const EnvSchema = z.object({
   DATA_DIR: z.string().min(1).default('./data'),
   APP_URL: z.string().min(1).default('http://localhost:5173'),
   SESSION_SECRET: z.string().min(16).default(DEV_SECRET),
+  TURN_HOST: z.string().default(''),
+  TURN_SECRET: z.string().default(''),
+  TURN_TTL: z.coerce.number().int().min(60).max(86_400).default(3600),
 })
 
 const parsed = EnvSchema.safeParse(process.env)
@@ -50,10 +53,14 @@ export const env = {
   port: raw.PORT,
   appUrl: raw.APP_URL,
   sessionSecret: raw.SESSION_SECRET,
+  turnHost: raw.TURN_HOST,
+  turnSecret: raw.TURN_SECRET,
+  turnTtl: raw.TURN_TTL,
   dataDir,
   dbPath: path.join(dataDir, 'vtt.db'),
   uploadsDir: path.join(dataDir, 'uploads'),
   thumbsDir: path.join(dataDir, 'thumbs'),
+  tilesDir: path.join(dataDir, 'tiles'),
   webDist: path.join(repoRoot, 'apps', 'web', 'dist'),
   repoRoot,
 } as const

@@ -1,0 +1,81 @@
+import { SceneInput, SceneUpdateInput, newId } from '@vtt/shared'
+import { eq, sql } from 'drizzle-orm'
+import type { FastifyPluginAsync } from 'fastify'
+import { requireGm } from '../auth/session'
+import { db } from '../db/client'
+import { toScene } from '../db/mappers'
+import { assets, campaigns, scenes } from '../db/schema'
+import { AppError } from './errors'
+
+export const sceneRoutes: FastifyPluginAsync = async (app) => {
+  app.post('/campaigns/:id/scenes', { preHandler: requireGm }, async (request, reply) => {
+    const { id: campaignId } = request.params as { id: string }
+    const campaign = db.select().from(campaigns).where(eq(campaigns.id, campaignId)).get()
+    if (!campaign) throw new AppError(404, 'not_found', 'Campaign not found.')
+
+    const input = SceneInput.parse(request.body)
+    const now = Date.now()
+    const maxSort =
+      db
+        .select({ value: sql<number>`coalesce(max(${scenes.sort}), -1)` })
+        .from(scenes)
+        .where(eq(scenes.campaignId, campaignId))
+        .get()?.value ?? -1
+
+    const id = newId('scn')
+    db.insert(scenes)
+      .values({
+        id,
+        campaignId,
+        name: input.name,
+        sort: maxSort + 1,
+        gridType: 'square',
+        gridSize: 100,
+        offsetX: 0,
+        offsetY: 0,
+        width: 3000,
+        height: 2000,
+        ambientLight: 0,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run()
+
+    const created = db.select().from(scenes).where(eq(scenes.id, id)).get()
+    if (!created) throw new AppError(500, 'internal', 'Failed to create the scene.')
+
+    reply.code(201)
+    return { scene: toScene(created) }
+  })
+
+  app.patch('/scenes/:id', { preHandler: requireGm }, async (request) => {
+    const { id } = request.params as { id: string }
+    const input = SceneUpdateInput.parse(request.body)
+    const scene = db.select().from(scenes).where(eq(scenes.id, id)).get()
+    if (!scene) throw new AppError(404, 'not_found', 'Scene not found.')
+
+    if (input.mapAssetId) {
+      const asset = db.select().from(assets).where(eq(assets.id, input.mapAssetId)).get()
+      if (!asset || asset.campaignId !== scene.campaignId) {
+        throw new AppError(400, 'invalid_asset', 'That asset does not belong to this campaign.')
+      }
+    }
+
+    if (Object.keys(input).length > 0) {
+      db.update(scenes)
+        .set({ ...input, updatedAt: Date.now() })
+        .where(eq(scenes.id, id))
+        .run()
+    }
+
+    const updated = db.select().from(scenes).where(eq(scenes.id, id)).get()
+    if (!updated) throw new AppError(404, 'not_found', 'Scene not found.')
+    return { scene: toScene(updated) }
+  })
+
+  app.delete('/scenes/:id', { preHandler: requireGm }, async (request, reply) => {
+    const { id } = request.params as { id: string }
+    db.delete(scenes).where(eq(scenes.id, id)).run()
+    reply.code(204)
+  })
+}

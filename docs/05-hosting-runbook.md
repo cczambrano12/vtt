@@ -180,4 +180,4 @@ back, `pnpm db:migrate`, start. Drill the restore once before you need it.
 - All socket payloads validated with Zod; ownership checked server-side (never trust the client).
 - Rate limits: joins 10/min/IP, socket messages 30/s/socket, uploads 5/min.
 - No third-party scripts, fonts, or analytics. CSP allows `self` plus `blob:` for workers.
-- GM password: argon2id; consider TOTP in Phase 9.
+- GM password: scrypt (OWASP parameters); consider TOTP in Phase 9.

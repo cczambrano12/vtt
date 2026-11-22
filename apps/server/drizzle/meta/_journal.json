@@ -8,6 +8,27 @@
       "when": 1795234743545,
       "tag": "0000_fat_proudstar",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1795292085977,
+      "tag": "0001_loving_anthem",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1795292091999,
+      "tag": "0002_damp_malice",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1795292331390,
+      "tag": "0003_cloudy_shadow_king",
+      "breakpoints": true
     }
   ]
 }

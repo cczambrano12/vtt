@@ -1,58 +1,46 @@
-import { useQuery } from '@tanstack/react-query'
-import { useCallback, useState } from 'react'
-import { getHealth } from './app/api'
-import { Stage, type StageReadout } from './canvas/Stage'
-
-const formatCoord = (value: number | undefined) =>
-  value === undefined ? '—' : Math.round(value).toLocaleString('en-US')
+import { Link, useRoute } from './app/router'
+import { Campaign } from './pages/Campaign'
+import { Home } from './pages/Home'
+import { Join } from './pages/Join'
+import { Table } from './pages/Table'
 
 export function App() {
-  const [readout, setReadout] = useState<StageReadout>({ scale: 1, cursor: null })
-  const handleReadout = useCallback((next: StageReadout) => setReadout(next), [])
+  const route = useRoute()
 
-  const health = useQuery({
-    queryKey: ['health'],
-    queryFn: getHealth,
-    refetchInterval: 15_000,
-    retry: 0,
-  })
-
-  const online = health.data?.ok === true
+  if (route.name === 'table') return <Table sessionId={route.sessionId} />
 
   return (
-    <div className="app">
+    <div className="app-shell">
       <header className="topbar">
-        <div className="brand">
+        <Link href="/" className="brand">
           <span className="brand-mark" aria-hidden="true">
             ◆
           </span>
           <span className="brand-name">VTT</span>
           <span className="brand-system">Shadowdark</span>
-        </div>
-
-        <div className={`status ${online ? 'status-ok' : 'status-down'}`}>
-          <span className="status-dot" aria-hidden="true" />
-          {online ? 'table ready' : health.isPending ? 'connecting…' : 'server offline'}
-        </div>
-
-        <div className="hint">drag to pan · wheel to zoom · drag a token</div>
+        </Link>
+        <div className="hint">self-hosted table · your map, your dice, your data</div>
       </header>
 
-      <main className="table">
-        <Stage onReadout={handleReadout} />
+      <main className="page-scroll">
+        {route.name === 'home' && <Home />}
+        {route.name === 'campaign' && <Campaign id={route.id} />}
+        {route.name === 'join' && <Join code={route.code} />}
+        {route.name === 'notFound' && (
+          <div className="page narrow">
+            <div className="hero">
+              <span className="hero-mark" aria-hidden="true">
+                ◆
+              </span>
+              <h1>Nothing here</h1>
+              <p className="lede">{route.path} is not a page.</p>
+            </div>
+            <Link href="/" className="btn">
+              Back to the lobby
+            </Link>
+          </div>
+        )}
       </main>
-
-      <footer className="statusbar">
-        <span>zoom {Math.round(readout.scale * 100)}%</span>
-        <span className="sep" />
-        <span>
-          cursor {formatCoord(readout.cursor?.x)} · {formatCoord(readout.cursor?.y)}
-        </span>
-        <span className="sep" />
-        <span>world 3000 × 2000</span>
-        <span className="spacer" />
-        <span className="phase">phase 0 · scaffold</span>
-      </footer>
     </div>
   )
 }
