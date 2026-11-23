@@ -15,6 +15,7 @@
     "start": "pnpm --filter @vtt/server start",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r --if-present test",
+    "e2e": "tsx scripts/e2e.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "db:generate": "pnpm --filter @vtt/server db:generate",
@@ -25,6 +26,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
+    "playwright-core": "^1.65.1",
     "prettier": "^3.10.1",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",

@@ -29,6 +29,13 @@
       "when": 1795292331390,
       "tag": "0003_cloudy_shadow_king",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1795310489547,
+      "tag": "0004_curious_baron_strucker",
+      "breakpoints": true
     }
   ]
 }

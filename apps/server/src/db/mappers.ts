@@ -1,12 +1,15 @@
-import type { Asset, Campaign, Member, Scene, Session } from '@vtt/shared'
+import type { Asset, Campaign, Light, Member, Scene, Session, Token, Wall } from '@vtt/shared'
 import type { InferSelectModel } from 'drizzle-orm'
-import type { assets, campaigns, members, scenes, sessions } from './schema'
+import type { assets, campaigns, lights, members, scenes, sessions, tokens, walls } from './schema'
 
 type CampaignRow = InferSelectModel<typeof campaigns>
 type SceneRow = InferSelectModel<typeof scenes>
 type AssetRow = InferSelectModel<typeof assets>
 type SessionRow = InferSelectModel<typeof sessions>
 type MemberRow = InferSelectModel<typeof members>
+type TokenRow = InferSelectModel<typeof tokens>
+type WallRow = InferSelectModel<typeof walls>
+type LightRow = InferSelectModel<typeof lights>
 
 export function toCampaign(row: CampaignRow): Campaign {
   return {
@@ -73,5 +76,55 @@ export function toMember(row: MemberRow): Member {
     color: row.color,
     diceTheme: row.diceTheme,
     lastSeen: row.lastSeen,
+  }
+}
+
+export function toToken(row: TokenRow): Token {
+  return {
+    id: row.id,
+    sceneId: row.sceneId,
+    name: row.name,
+    kind: row.kind as Token['kind'],
+    assetId: row.assetId,
+    x: row.x,
+    y: row.y,
+    w: row.w,
+    h: row.h,
+    rotation: row.rotation,
+    z: row.z,
+    locked: row.locked,
+    ownerMemberId: row.ownerMemberId,
+    stats: row.stats,
+    conditions: row.conditions,
+    light: row.light,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  }
+}
+
+export function toWall(row: WallRow): Wall {
+  return {
+    id: row.id,
+    sceneId: row.sceneId,
+    points: row.points,
+    kind: row.kind as Wall['kind'],
+    open: row.open,
+    blocksLight: row.blocksLight,
+    blocksMove: row.blocksMove,
+    createdAt: row.createdAt,
+  }
+}
+
+export function toLight(row: LightRow): Light {
+  return {
+    id: row.id,
+    sceneId: row.sceneId,
+    x: row.x,
+    y: row.y,
+    radius: row.radius,
+    color: row.color,
+    intensity: row.intensity,
+    enabled: row.enabled,
+    createdAt: row.createdAt,
   }
 }

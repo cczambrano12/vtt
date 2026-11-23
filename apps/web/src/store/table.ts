@@ -1,0 +1,167 @@
+import { Light, Member, Patch, Scene, Snapshot, Token, Wall } from '@vtt/shared'
+import { create } from 'zustand'
+
+export type ConnectionStatus = 'connecting' | 'live' | 'reconnecting' | 'offline' | 'ended'
+
+export type PatchResult = 'ok' | 'gap' | 'stale'
+
+type Collections = {
+  tokens: Record<string, Token>
+  walls: Record<string, Wall>
+  lights: Record<string, Light>
+  members: Record<string, Member>
+}
+
+export type TableState = Collections & {
+  sessionId: string | null
+  status: ConnectionStatus
+  rev: number
+  scene: Scene | null
+  online: string[]
+  isGm: boolean
+  selfMemberId: string | null
+  hostOnline: boolean
+  problem: string | null
+  selectedTokenId: string | null
+
+  begin: (sessionId: string) => void
+  setStatus: (status: ConnectionStatus, problem?: string | null) => void
+  applySnapshot: (snapshot: Snapshot) => void
+  applyPatch: (patch: Patch) => PatchResult
+  setPresence: (members: Member[]) => void
+  setHostOnline: (online: boolean) => void
+  selectToken: (id: string | null) => void
+  optimisticMove: (id: string, x: number, y: number) => void
+  noteProblem: (message: string | null) => void
+  end: (reason: string) => void
+}
+
+const emptyCollections = (): Collections => ({ tokens: {}, walls: {}, lights: {}, members: {} })
+
+/**
+ * Client-side mirror of one session. The server is authoritative: every patch
+ * is applied only when its `rev` is exactly one past the local rev. Anything
+ * else (a gap, a duplicate, malformed data) leaves the state untouched and the
+ * caller requests a fresh snapshot.
+ */
+export const useTableStore = create<TableState>()((set, get) => ({
+  ...emptyCollections(),
+  sessionId: null,
+  status: 'connecting',
+  rev: 0,
+  scene: null,
+  online: [],
+  isGm: false,
+  selfMemberId: null,
+  hostOnline: true,
+  problem: null,
+  selectedTokenId: null,
+
+  begin: (sessionId) =>
+    set({
+      ...emptyCollections(),
+      sessionId,
+      status: 'connecting',
+      rev: 0,
+      scene: null,
+      online: [],
+      isGm: false,
+      selfMemberId: null,
+      hostOnline: true,
+      problem: null,
+      selectedTokenId: null,
+    }),
+
+  setStatus: (status, problem = null) => set({ status, problem }),
+
+  applySnapshot: (snapshot) => {
+    const parsed = Snapshot.parse(snapshot)
+    const tokens: Record<string, Token> = {}
+    const walls: Record<string, Wall> = {}
+    const lights: Record<string, Light> = {}
+    const members: Record<string, Member> = {}
+    for (const token of parsed.tokens) tokens[token.id] = token
+    for (const wall of parsed.walls) walls[wall.id] = wall
+    for (const light of parsed.lights) lights[light.id] = light
+    for (const member of parsed.members) members[member.id] = member
+
+    set({
+      status: 'live',
+      rev: parsed.rev,
+      scene: parsed.scene,
+      tokens,
+      walls,
+      lights,
+      members,
+      isGm: parsed.isGm,
+      selfMemberId: parsed.selfMemberId,
+      online: [parsed.selfMemberId],
+      problem: null,
+    })
+  },
+
+  applyPatch: (patch) => {
+    const current = get()
+    if (patch.rev <= current.rev) return 'stale'
+    if (patch.rev !== current.rev + 1) return 'gap'
+
+    const tokens = { ...current.tokens }
+    const walls = { ...current.walls }
+    const lights = { ...current.lights }
+    const members = { ...current.members }
+    let scene = current.scene
+
+    try {
+      for (const op of patch.ops) {
+        if (op.op === 'put') {
+          if (op.coll === 'tokens') tokens[op.id] = Token.parse(op.data)
+          else if (op.coll === 'walls') walls[op.id] = Wall.parse(op.data)
+          else if (op.coll === 'lights') lights[op.id] = Light.parse(op.data)
+          else if (op.coll === 'members') members[op.id] = Member.parse(op.data)
+          else if (op.coll === 'scene') scene = Scene.parse(op.data)
+        } else if (op.coll === 'tokens') {
+          delete tokens[op.id]
+        } else if (op.coll === 'walls') {
+          delete walls[op.id]
+        } else if (op.coll === 'lights') {
+          delete lights[op.id]
+        } else if (op.coll === 'members') {
+          delete members[op.id]
+        }
+      }
+    } catch {
+      // Malformed or partially-unknown payload: never half-apply it.
+      return 'gap'
+    }
+
+    set({ rev: patch.rev, tokens, walls, lights, members, scene })
+    return 'ok'
+  },
+
+  setPresence: (presence) => {
+    const members = { ...get().members }
+    for (const member of presence) {
+      try {
+        const parsed = Member.parse(member)
+        members[parsed.id] = parsed
+      } catch {
+        // Ignore an unreadable member rather than dropping the whole roster.
+      }
+    }
+    set({ members, online: presence.map((member) => member.id) })
+  },
+
+  setHostOnline: (hostOnline) => set({ hostOnline }),
+
+  selectToken: (selectedTokenId) => set({ selectedTokenId }),
+
+  optimisticMove: (id, x, y) => {
+    const token = get().tokens[id]
+    if (!token) return
+    set({ tokens: { ...get().tokens, [id]: { ...token, x, y } } })
+  },
+
+  noteProblem: (problem) => set({ problem }),
+
+  end: (reason) => set({ status: 'ended', problem: reason }),
+}))

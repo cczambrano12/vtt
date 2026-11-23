@@ -71,6 +71,8 @@ export const sessions = sqliteTable(
       .notNull()
       .references(() => scenes.id, { onDelete: 'cascade' }),
     status: text('status').notNull().default('live'),
+    /** Monotonic patch revision. Persisted so it never regresses across restarts. */
+    rev: integer('rev').notNull().default(0),
     createdAt: integer('created_at').notNull().$defaultFn(now),
     endedAt: integer('ended_at'),
   },

@@ -4,16 +4,17 @@ Browser-based virtual tabletop for playing **Shadowdark** (and other systems) re
 The GM runs it on their own laptop; players join with a link. Shared maps, tokens, 3D dice,
 dynamic shadows, and no cloud dependency.
 
-> **Status: Phase 1 — identity, campaigns, assets, invites.** A GM can set up an account,
-> create campaigns and scenes, upload maps (re-encoded to WebP with thumbnails), start a live
-> session, and mint invite links. Players join by link and keep the same seat on refresh.
-> Realtime tokens, dice and lighting arrive in Phases 2–6.
+> **Status: Phase 2 — realtime table.** A GM can set up an account, create campaigns and
+> scenes, upload maps, start a live session and mint invite links. Players join by link and
+> share a live table: tokens appear and move in both browsers within milliseconds, seats and
+> positions survive refresh, and the GM can lock, own or remove tokens. Dice, walls and
+> dynamic lighting arrive in Phases 4–6.
 
-![Campaign management](docs/assets/phase1-campaign.png)
+![GM table](docs/assets/phase2-gm.png)
 
-| Join from a phone | GM table |
+| Player view | Invite screen |
 |---|---|
-| ![Invite screen](docs/assets/phase1-join.png) | ![GM table](docs/assets/phase1-table.png) |
+| ![Player table](docs/assets/phase2-player.png) | ![Invite screen](docs/assets/phase1-join.png) |
 
 ## What works now
 
@@ -28,10 +29,16 @@ dynamic shadows, and no cloud dependency.
   SHA-256 hashes plus an AES-256-GCM sealed copy for redisplay, TTL, usage caps, revocation.
 - **Join flow** — public preview, name-only join, stable seat via a per-device `guestKey`,
   clear expired/revoked/full errors.
+- **Live table** — Socket.IO room per session, snapshot + monotonic `rev` patches, presence and
+  host status. GM drags anything; players drag only their own unlocked tokens. Optimistic local
+  moves reconcile against the server patch; gaps trigger a resync.
+- **Survives a refresh** — `rev` and all token state live in SQLite; reconnect reloads a
+  snapshot and the same seat. Ending a session (or starting a new one) kicks every socket.
 - **TURN credentials** — `/api/turn` returns short-lived HMAC credentials when configured.
 
-Phase 0's canvas remains in `apps/web/src/canvas/` for the Phase 3 map surface; the current
-screens are DOM-based and the bundle is ~86 KB gzip.
+The board is DOM/CSS-driven for Phase 2 (map, grid, tokens, pointer drag). The Phase 0 canvas
+in `apps/web/src/canvas/` is kept for the PixiJS map surface in Phase 3; the current bundle is
+~131 KB gzip.
 
 ## Quickstart
 
@@ -59,6 +66,7 @@ pnpm preflight
 | `pnpm start` | Start the server (serves `apps/web/dist` if present) |
 | `pnpm serve` | Build if needed, then run the server under `caffeinate` (macOS) |
 | `pnpm test` | Vitest across packages |
+| `pnpm e2e` | Two-browser Playwright acceptance run (build first) |
 | `pnpm typecheck` | `tsc --noEmit` across packages |
 | `pnpm db:generate` | Generate SQL migrations from the Drizzle schema |
 | `pnpm db:migrate` | Apply pending migrations |
@@ -84,7 +92,7 @@ vtt/
 ├─ apps/web           React + PixiJS canvas
 ├─ packages/shared    Zod entities/events, grid math, system definitions
 ├─ docs/              Requirements through runbooks
-└─ scripts/           preflight, serve, backup
+└─ scripts/           preflight, serve, backup, e2e
 ```
 
 ## Core principles
@@ -93,5 +101,5 @@ vtt/
 2. **One shared truth.** State syncs as small JSON patches with a monotonic `rev`.
 3. **Server decides, clients render.** Dice results and permissions are authoritative;
    shadows and animations are computed locally from the same inputs.
-4. **Survives a laptop.** Every mutation persists within 500 ms; reconnect resyncs from a snapshot.
+4. **Survives a laptop.** Every mutation persists immediately; reconnect resyncs from a snapshot.
 5. **Touch is a first-class input.** Pointer events only, pinch/pan from day one.

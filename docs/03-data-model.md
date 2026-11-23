@@ -120,7 +120,11 @@ Token-attached lights live in `tokens.light` (no extra rows, no join on hot path
 | campaign_id | text FK | |
 | scene_id | text FK | |
 | status | text | `live` \| `ended` |
+| rev | integer | last broadcast revision, persisted |
 | created_at / ended_at | integer | |
+
+`rev` lives on the row rather than in memory so a server restart resumes at the same revision
+instead of rewinding clients that already applied later patches.
 
 ### members
 | Column | Type | Notes |
@@ -138,6 +142,10 @@ Token-attached lights live in `tokens.light` (no extra rows, no join on hot path
 Unique on `(session_id, guest_key)`, which is what makes a refresh reuse the same seat instead
 of creating a duplicate member. The member token handed to the browser is a signed
 `memberId.guestKey` pair, not a DB column.
+
+The GM also gets a member row, created on socket connect with `role = 'gm'`, `user_id` set and
+`guest_key = gm_<userId>`. One member shape then covers presence, rolls, chat and token
+ownership without special-casing the host.
 
 ### invites
 | Column | Type | Notes |
@@ -194,7 +202,8 @@ Enforced server-side, in one place (`realtime/intents.ts`):
 3. Token position is clamped to `[0, scene.width] × [0, scene.height]`; `w/h` are clamped to
    sane ranges; `z` is an integer.
 4. A door may only toggle `open`; its geometry never changes at runtime.
-5. `rev` is monotonic per session and increments exactly once per accepted mutation batch.
+5. `rev` is monotonic per session and increments exactly once per accepted mutation batch; it is
+   persisted on `sessions.rev` so restarts never regress it.
 6. Every persisted mutation also bumps `scenes.updated_at`.
 7. Deleting a scene cascades tokens/walls/lights; assets are never deleted implicitly.
 
@@ -227,7 +236,7 @@ Everything crossing the boundary is validated on **both** sides from
 
 | Event | Payload |
 |---|---|
-| `snapshot` | `{ rev, scene, tokens, walls, lights, members }` |
+| `snapshot` | `{ rev, scene, tokens, walls, lights, members, isGm, selfMemberId }` |
 | `patch` | `{ rev, ops: PatchOp[] }` |
 | `presence` | `{ members }` |
 | `roll:result` | `{ roll }` |
@@ -235,6 +244,10 @@ Everything crossing the boundary is validated on **both** sides from
 | `kicked` | `{ reason }` |
 | `error` | `{ code, message }` |
 | `drag:preview` / `cursor` / `measure` | relayed verbatim to everyone else |
+
+`selfMemberId` tells a client which member row it is seated as; `isGm` drives the GM-only
+controls and the dimmed-shadow view. A player has no cookie, so it authenticates sockets with
+the member token and fetches map images as authenticated blobs.
 
 ### Patch ops
 
@@ -244,7 +257,16 @@ type PatchOp =
   | { op: 'del'; coll: 'tokens' | 'walls' | 'lights' | 'members'; id: string }
 ```
 
-Applied atomically on the client. Unknown collection → request snapshot (forward compatibility).
+Applied atomically on the client. A patch is only applied when `rev === localRev + 1`; a gap,
+duplicate or malformed payload leaves the state untouched and asks for a fresh snapshot.
+Unknown collections therefore degrade to a resync instead of corrupting the mirror.
+
+### Reconnect and resync
+
+The client rejoins by emitting `session:join` with the session id. The server replies with a
+full `snapshot` at the current `rev`, and the client replaces its mirror. Socket.IO reconnects
+with backoff; a local disconnect (unmount, session ended) is not retried. The server sends
+`kicked { reason }` before dropping sockets when a session ends or a newer one replaces it.
 
 ## 5. Asset pipeline
 
@@ -265,10 +287,15 @@ decoding cost on tablets.
 |---|---|
 | Campaigns, scenes, assets | Immediately on request |
 | Auth sessions | On setup/login; deleted on logout or expiry |
-| Session scene state | Debounced 500 ms + flush on exit |
+| Session scene state | Immediately, one transaction per accepted patch batch |
 | Rolls, chat | Immediately (ordered, low volume) |
 | Members, presence | On join/leave, throttled `last_seen` (≤ 1/min) |
 | Ephemeral events | Never |
+
+Drag previews are ephemeral; only the commit at pointer-up becomes a persisted patch. SQLite is
+local and synchronous, so one transaction per commit is cheaper and safer than a debounce that
+can lose the last move. The same transaction writes the rows, bumps `sessions.rev` and touches
+`scenes.updated_at`.
 
 SQLite runs in WAL mode with `synchronous = NORMAL`: safe against process crashes, and a
 `backup` script checkpoints before copying.

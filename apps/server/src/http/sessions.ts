@@ -12,6 +12,7 @@ import { requireGm } from '../auth/session'
 import { db } from '../db/client'
 import { toScene, toSession } from '../db/mappers'
 import { campaigns, invites, scenes, sessions } from '../db/schema'
+import { closeSessionRoom } from '../realtime/registry'
 import { AppError } from './errors'
 
 type SessionRow = typeof sessions.$inferSelect
@@ -38,6 +39,12 @@ export const sessionRoutes: FastifyPluginAsync = async (app) => {
     const now = Date.now()
     const sessionId = newId('ses')
 
+    const previousLive = db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(and(eq(sessions.campaignId, campaignId), eq(sessions.status, 'live')))
+      .all()
+
     db.transaction((tx) => {
       // One live table per campaign keeps join links unambiguous.
       tx.update(sessions)
@@ -51,11 +58,16 @@ export const sessionRoutes: FastifyPluginAsync = async (app) => {
           campaignId,
           sceneId: scene.id,
           status: 'live',
+          rev: 0,
           createdAt: now,
           endedAt: null,
         })
         .run()
     })
+
+    for (const old of previousLive) {
+      closeSessionRoom(old.id, 'The GM started a new session.')
+    }
 
     const { row } = createInvite(sessionId, {
       ttlHours: input.ttlHours,
@@ -68,6 +80,7 @@ export const sessionRoutes: FastifyPluginAsync = async (app) => {
         campaignId,
         sceneId: scene.id,
         status: 'live',
+        rev: 0,
         createdAt: now,
         endedAt: null,
       }),
@@ -124,6 +137,8 @@ export const sessionRoutes: FastifyPluginAsync = async (app) => {
       .set({ status: 'ended', endedAt: Date.now() })
       .where(eq(sessions.id, id))
       .run()
+
+    closeSessionRoom(id, 'The GM ended the session.')
 
     const updated = liveSessionRow(id)
     return { session: toSession(updated) }

@@ -7,7 +7,7 @@ phase ends in something demoable.
 ```
 Phase 0  Foundation ................. 3 d   ← scaffolded, running
 Phase 1  Identity, campaigns, assets . 6 d   ← complete
-Phase 2  Realtime session ........... 6 d   ← walking skeleton complete
+Phase 2  Realtime session ........... 6 d   ← complete
 Phase 3  Map, grid, tokens .......... 8 d
 Phase 4  Walls & doors editor ....... 5 d
 Phase 5  Lighting & shadows ......... 9 d   ← schedule risk
@@ -131,26 +131,60 @@ Build notes:
   table → invite preview → player join → reload, with **zero console errors**.
 - `pnpm typecheck`, `pnpm test` (22 tests), and `pnpm build` are green.
 
-## Phase 2 — Realtime session (6 days)
+## Phase 2 — Realtime session (6 days) ✅ complete
 
 **Goal:** two browsers on one scene see every token move, with reconnect and persistence.
 
-Build order:
+Deliverables:
 
-1. `realtime/io.ts` — auth middleware (cookie or member token), `TRUST_PROXY`, per-socket limits.
-2. `realtime/rooms.ts` — `SessionRoom` class: state load, `rev`, membership, host presence.
-3. `realtime/intents.ts` — Zod-validated handlers + permission matrix from §3 of doc 03.
-4. `realtime/persist.ts` — debounce 500 ms, flush on exit, transactional writes.
-5. Web `store/session.ts` + `app/socket.ts` — snapshot/patch reducer, rev-gap detection, backoff.
-6. Ephemeral channel: drag preview, cursors (throttled 30/s, dropped when stale).
-7. Playwright: two contexts, shared invite, move asserts.
+| Path | Purpose |
+|---|---|
+| `apps/server/src/realtime/identity.ts` | socket auth: member token first, then GM cookie |
+| `apps/server/src/realtime/room.ts` | `SessionRoom`: load, snapshot, commit, persist, GM member row |
+| `apps/server/src/realtime/intents.ts` | Zod-validated handlers, permission matrix, rate budgets, ephemeral relay |
+| `apps/server/src/realtime/registry.ts` | one room per live session; `closeSessionRoom` for end/replace |
+| `apps/server/src/realtime/io.ts` | handshake middleware, snapshot/presence/host broadcasts, cleanup |
+| `apps/server/src/http/sessions.ts` | ending/replacing a session closes its room and kicks sockets |
+| `apps/server/drizzle/0004_*.sql` | persisted `sessions.rev` |
+| `apps/web/src/store/table.ts` | client mirror, rev-gap reducer, optimistic moves, presence |
+| `apps/web/src/app/socket.ts` | connection lifecycle, reconnect, resync, typed intents |
+| `apps/web/src/table/Board.tsx` | map, grid, tokens, pointer drag with ephemeral previews |
+| `apps/web/src/pages/Table.tsx` | table screen, presence, GM token tools, status and ended states |
+| `apps/server/test/phase2.test.ts` | 14 realtime integration tests |
+| `apps/web/test/table-store.test.ts` | 13 reducer/store tests |
+| `scripts/e2e.ts` | two-browser Playwright acceptance run |
 
-**Acceptance**
+**Acceptance** — verified by `pnpm e2e` (Chromium, production build, throwaway data dir):
 
-- Token move round-trip < 150 ms on LAN.
-- Killing the server mid-drag and restarting converges both clients with no duplicates.
-- Refreshing during a drag never leaves a token floating or duplicated.
-- Player attempting to move a monster gets `error` and no patch.
+- Token move round-trip on localhost: **6–7 ms** (limit 150 ms).
+- GM adds a token; the player sees it. GM drags; the player sees the move.
+- Player reloads: same seat, same token position, `rev` preserved.
+- Player moving a monster gets `error` and no patch (integration test).
+- Server restart resumes at the persisted `sessions.rev`; reconnect resyncs from a snapshot.
+- Zero console errors in both browsers.
+- `pnpm typecheck`, `pnpm test` (55 tests) and `pnpm build` are green.
+
+![GM table](assets/phase2-gm.png)
+
+| Player view | Move applied |
+|---|---|
+| ![Player table](assets/phase2-player.png) | ![GM view](assets/phase2-gm.png) |
+
+### Phase 2 build notes
+
+- **Immediate persistence.** The original plan debounced writes by 500 ms. SQLite here is local
+  and synchronous, and drag previews are ephemeral, so each committed patch is written in one
+  transaction instead. No last-move loss, no flush timer.
+- **`rev` is persisted** on `sessions.rev`, so a restart never rewinds clients that already saw
+  later patches.
+- **GM identity is a member row**, synthesised on connect (`role: 'gm'`, gold colour,
+  `guest_key: gm_<userId>`), so presence, rolls and token ownership share one shape.
+- **Member token wins over the GM cookie** during the socket handshake, so the GM can open a
+  player link in a second tab without losing the host seat.
+- **Resync is the only recovery path.** The client applies a patch only at `localRev + 1`;
+  gaps, duplicates and malformed payloads trigger `session:join` for a fresh snapshot.
+- **One live session per campaign.** Starting a new one ends the previous session and kicks its
+  sockets with a `kicked` reason before disconnecting.
 
 **Demo checkpoint (end of week 2): the walking skeleton.** Campaign → map → session → link →
 two devices → synchronized tokens. Everything after this is additive.

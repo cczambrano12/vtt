@@ -1,0 +1,220 @@
+import type { Member, Patch, Scene, Snapshot, Token } from '@vtt/shared'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { useTableStore } from '../src/store/table'
+
+const SESSION = 'ses_test'
+
+const scene = (overrides: Partial<Scene> = {}): Scene => ({
+  id: 'scn_1',
+  campaignId: 'cmp_1',
+  name: 'The Sunken Vault',
+  sort: 0,
+  mapAssetId: null,
+  gridType: 'square',
+  gridSize: 100,
+  offsetX: 0,
+  offsetY: 0,
+  width: 3000,
+  height: 2000,
+  ambientLight: 0,
+  createdAt: 1,
+  updatedAt: 1,
+  ...overrides,
+})
+
+const member = (overrides: Partial<Member> = {}): Member => ({
+  id: 'mem_player',
+  sessionId: SESSION,
+  role: 'player',
+  displayName: 'Ara',
+  color: '#8ab4f8',
+  diceTheme: 'shadowdark',
+  lastSeen: 1,
+  ...overrides,
+})
+
+const token = (overrides: Partial<Token> = {}): Token => ({
+  id: 'tok_1',
+  sceneId: 'scn_1',
+  name: 'Ogre',
+  kind: 'monster',
+  assetId: null,
+  x: 1000,
+  y: 800,
+  w: 90,
+  h: 90,
+  rotation: 0,
+  z: 0,
+  locked: false,
+  ownerMemberId: null,
+  stats: {},
+  conditions: [],
+  light: null,
+  createdAt: 1,
+  updatedAt: 1,
+  ...overrides,
+})
+
+const snapshot = (overrides: Partial<Snapshot> = {}): Snapshot => ({
+  rev: 4,
+  scene: scene(),
+  tokens: [token()],
+  walls: [],
+  lights: [],
+  members: [member()],
+  isGm: false,
+  selfMemberId: 'mem_player',
+  ...overrides,
+})
+
+const put = (coll: 'tokens' | 'scene' | 'members', id: string, data: unknown): Patch => ({
+  rev: 5,
+  ops: [{ op: 'put', coll, id, data }],
+})
+
+const reset = () => {
+  useTableStore.getState().begin(SESSION)
+}
+
+describe('table store', () => {
+  beforeEach(reset)
+
+  it('loads a snapshot and marks the table live', () => {
+    useTableStore.getState().applySnapshot(snapshot())
+
+    const state = useTableStore.getState()
+    expect(state.status).toBe('live')
+    expect(state.rev).toBe(4)
+    expect(state.scene?.name).toBe('The Sunken Vault')
+    expect(state.tokens.tok_1?.name).toBe('Ogre')
+    expect(state.members.mem_player?.displayName).toBe('Ara')
+    expect(state.selfMemberId).toBe('mem_player')
+    expect(state.isGm).toBe(false)
+    expect(state.online).toEqual(['mem_player'])
+  })
+
+  it('rejects a malformed snapshot instead of half-loading it', () => {
+    expect(() =>
+      useTableStore.getState().applySnapshot({ ...snapshot(), scene: { ...scene(), width: -1 } }),
+    ).toThrow()
+    expect(useTableStore.getState().scene).toBeNull()
+  })
+
+  it('applies a put exactly one revision ahead', () => {
+    useTableStore.getState().applySnapshot(snapshot())
+    const moved = token({ x: 1400, y: 900 })
+
+    const result = useTableStore.getState().applyPatch(put('tokens', moved.id, moved))
+
+    expect(result).toBe('ok')
+    const state = useTableStore.getState()
+    expect(state.rev).toBe(5)
+    expect(state.tokens.tok_1?.x).toBe(1400)
+  })
+
+  it('applies a scene put without touching tokens', () => {
+    useTableStore.getState().applySnapshot(snapshot())
+    const result = useTableStore
+      .getState()
+      .applyPatch(put('scene', 'scn_1', scene({ ambientLight: 0.4, name: 'Flooded Hall' })))
+
+    expect(result).toBe('ok')
+    const state = useTableStore.getState()
+    expect(state.scene?.name).toBe('Flooded Hall')
+    expect(state.scene?.ambientLight).toBeCloseTo(0.4)
+    expect(state.tokens.tok_1).toBeDefined()
+  })
+
+  it('deletes a token on a del op', () => {
+    useTableStore.getState().applySnapshot(snapshot())
+    const result = useTableStore.getState().applyPatch({
+      rev: 5,
+      ops: [{ op: 'del', coll: 'tokens', id: 'tok_1' }],
+    })
+
+    expect(result).toBe('ok')
+    expect(useTableStore.getState().tokens.tok_1).toBeUndefined()
+  })
+
+  it('reports stale patches and keeps state', () => {
+    useTableStore.getState().applySnapshot(snapshot({ rev: 4 }))
+
+    const result = useTableStore
+      .getState()
+      .applyPatch({ rev: 4, ops: [{ op: 'del', coll: 'tokens', id: 'tok_1' }] })
+
+    expect(result).toBe('stale')
+    expect(useTableStore.getState().tokens.tok_1).toBeDefined()
+  })
+
+  it('reports a revision gap and keeps state', () => {
+    useTableStore.getState().applySnapshot(snapshot({ rev: 4 }))
+
+    const gap = useTableStore
+      .getState()
+      .applyPatch({ rev: 7, ops: [{ op: 'del', coll: 'tokens', id: 'tok_1' }] })
+
+    expect(gap).toBe('gap')
+    expect(useTableStore.getState().rev).toBe(4)
+    expect(useTableStore.getState().tokens.tok_1).toBeDefined()
+  })
+
+  it('rejects a malformed op atomically', () => {
+    useTableStore.getState().applySnapshot(snapshot())
+    const result = useTableStore
+      .getState()
+      .applyPatch(put('tokens', 'tok_1', { ...token(), name: '' }))
+
+    expect(result).toBe('gap')
+    const state = useTableStore.getState()
+    expect(state.rev).toBe(4)
+    expect(state.tokens.tok_1?.name).toBe('Ogre')
+  })
+
+  it('merges presence and ignores an unreadable member', () => {
+    useTableStore.getState().applySnapshot(snapshot())
+    const second = member({ id: 'mem_second', displayName: 'Bram', color: '#8fd6a0' })
+
+    useTableStore.getState().setPresence([member(), second, { id: 'mem_bad' } as unknown as Member])
+
+    const state = useTableStore.getState()
+    expect(state.online).toEqual(['mem_player', 'mem_second', 'mem_bad'])
+    expect(state.members.mem_second?.displayName).toBe('Bram')
+    expect(state.members.mem_bad).toBeUndefined()
+  })
+
+  it('moves a token optimistically before the server confirms', () => {
+    useTableStore.getState().applySnapshot(snapshot())
+
+    useTableStore.getState().optimisticMove('tok_1', 2200, 1500)
+
+    expect(useTableStore.getState().tokens.tok_1?.x).toBe(2200)
+    expect(useTableStore.getState().tokens.tok_1?.y).toBe(1500)
+    expect(useTableStore.getState().rev).toBe(4)
+  })
+
+  it('ignores an optimistic move for an unknown token', () => {
+    useTableStore.getState().applySnapshot(snapshot())
+
+    useTableStore.getState().optimisticMove('tok_missing', 10, 10)
+
+    expect(useTableStore.getState().tokens.tok_missing).toBeUndefined()
+  })
+
+  it('selects and clears a token', () => {
+    useTableStore.getState().selectToken('tok_1')
+    expect(useTableStore.getState().selectedTokenId).toBe('tok_1')
+    useTableStore.getState().selectToken(null)
+    expect(useTableStore.getState().selectedTokenId).toBeNull()
+  })
+
+  it('ends the table with a reason', () => {
+    useTableStore.getState().applySnapshot(snapshot())
+
+    useTableStore.getState().end('The GM ended the session.')
+
+    const state = useTableStore.getState()
+    expect(state.status).toBe('ended')
+    expect(state.problem).toBe('The GM ended the session.')
+  })
+})

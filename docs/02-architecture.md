@@ -52,7 +52,7 @@
 │   • static web build + /uploads/*            │
 │                                              │
 │   In-memory authoritative SceneState         │
-│        │ debounced 500 ms, flush on exit     │
+│        │ immediate write, one tx per batch   │
 │        ▼                                     │
 │   SQLite (data/vtt.db, WAL)                  │
 │   Files  (data/uploads/<sha256>)             │
@@ -87,7 +87,7 @@ client                        server                       other clients
   ├─────────────────────────────▶│ validate role/ownership      │
   │                              │ mutate state, rev++          │
   │◀────── patch {rev, ops} ─────┼────── patch {rev, ops} ─────▶│
-  │ apply, optimistically        │ schedule persist (500 ms)    │ apply
+  │ apply, optimistically        │ persist now (one transaction)│ apply
 ```
 
 Rules:
@@ -99,17 +99,20 @@ Rules:
    This single rule removes the whole class of subtle desync bugs.
 5. **Ephemeral** traffic (`drag:preview`, `cursor`, `measure`, dice mid-roll) is throttled and
    carries no `rev`. It is dropped when it arrives late, never replayed.
-6. Persistence is debounced but **flushed on `SIGINT`, `beforeExit`, and session end**.
+6. Persistence is **immediate**: the accepted batch, `sessions.rev` and `scenes.updated_at` are
+   written in one synchronous transaction before the broadcast. Drag previews are ephemeral, so
+   this is one write per commit, not per pointer move.
 7. Own-token drags are optimistic locally and reconciled by the server echo.
 
 ### Snapshot payload
 
 ```
-{ rev, scene, tokens[], walls[], lights[], members[] }
+{ rev, scene, tokens[], walls[], lights[], members[], isGm, selfMemberId }
 ```
 
 At v1 scale (≤ 500 tokens, ≤ 2000 segments) a snapshot is a few hundred KB worst case, so
-resync is cheap and a full replay log is unnecessary.
+resync is cheap and a full replay log is unnecessary. `selfMemberId` identifies the recipient's
+member row; `isGm` selects the GM-only view.
 
 ## 4. Rendering: state vs pixels
 
@@ -227,7 +230,7 @@ a versioned `hooks` field then — not before.
 | Failure | Behaviour |
 |---|---|
 | Laptop sleeps | Clients show "GM offline"; socket reconnects with backoff; snapshot on resume |
-| App crash | Last debounced state survives; on boot, migrate + serve; clients resync |
+| App crash | Last committed batch survives; on boot, migrate + serve; clients resync |
 | Client refresh | Same seat via `guestKey`; snapshot; no duplicate roster |
 | Wi-Fi drop mid-drag | Drag aborted locally; last committed position wins on resync |
 | TURN unreachable | Screen share fails with actionable message; game continues |

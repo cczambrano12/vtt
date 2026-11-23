@@ -1,7 +1,11 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import type { ClientToServerEvents, ServerToClientEvents } from '@vtt/shared'
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify'
+import { io as connect, type Socket } from 'socket.io-client'
+
+export type ClientSocket = Socket<ServerToClientEvents, ClientToServerEvents>
 
 export type TestContext = {
   app: FastifyInstance
@@ -85,4 +89,84 @@ export async function samplePng(width = 32, height = 24): Promise<Buffer> {
   })
     .png()
     .toBuffer()
+}
+
+/** Binds the app to an ephemeral port so real Socket.IO clients can connect. */
+export async function listen(app: FastifyInstance): Promise<string> {
+  await app.listen({ host: '127.0.0.1', port: 0 })
+  const address = app.server.address()
+  if (!address || typeof address === 'string') {
+    throw new Error('Expected a TCP address from app.listen')
+  }
+  return `http://127.0.0.1:${address.port}`
+}
+
+export type SocketOptions = {
+  /** Raw `vtt_session` cookie, for GM sockets. */
+  cookie?: string
+  /** Member token, for player sockets. */
+  token?: string
+  sessionId?: string
+}
+
+/** Opens a socket without waiting; attach event listeners before connecting. */
+export function openSocket(url: string, options: SocketOptions): ClientSocket {
+  return connect(url, {
+    path: '/socket.io',
+    transports: ['websocket'],
+    reconnection: false,
+    forceNew: true,
+    auth: { token: options.token, sessionId: options.sessionId },
+    extraHeaders: options.cookie ? { cookie: options.cookie } : undefined,
+  })
+}
+
+export function waitConnected(socket: ClientSocket, timeoutMs = 5000): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('socket connect timeout')), timeoutMs)
+    socket.once('connect', () => {
+      clearTimeout(timer)
+      resolve()
+    })
+    socket.once('connect_error', (error) => {
+      clearTimeout(timer)
+      reject(error)
+    })
+  })
+}
+
+export function once<T = unknown>(
+  socket: ClientSocket,
+  event: keyof ServerToClientEvents,
+  timeoutMs = 5000,
+): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`timed out waiting for ${event}`)), timeoutMs)
+    socket.once(
+      event as never,
+      ((payload: T) => {
+        clearTimeout(timer)
+        resolve(payload)
+      }) as never,
+    )
+  })
+}
+
+/** Asserts that no event of this name arrives within the window. */
+export function noEvent(
+  socket: ClientSocket,
+  event: keyof ServerToClientEvents,
+  windowMs = 150,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const listener = () => {
+      clearTimeout(timer)
+      reject(new Error(`unexpected ${event}`))
+    }
+    const timer = setTimeout(() => {
+      socket.off(event as never, listener as never)
+      resolve()
+    }, windowMs)
+    socket.on(event as never, listener as never)
+  })
 }

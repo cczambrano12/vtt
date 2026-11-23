@@ -49,7 +49,11 @@ export function clearSessionCookie(reply: FastifyReply): void {
 export function resolveGm(request: FastifyRequest): { id: string; name: string } | null {
   const token = request.cookies[SESSION_COOKIE]
   if (!token) return null
+  return resolveGmFromToken(token)
+}
 
+/** Resolves a GM from a raw cookie token — shared by HTTP and the socket handshake. */
+export function resolveGmFromToken(token: string): { id: string; name: string } | null {
   const row = db
     .select({
       id: users.id,

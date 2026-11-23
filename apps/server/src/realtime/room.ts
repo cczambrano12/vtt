@@ -1,0 +1,312 @@
+import type { Light, Member, PatchOp, Scene, Snapshot, Token, Wall } from '@vtt/shared'
+import { newId } from '@vtt/shared'
+import { and, eq } from 'drizzle-orm'
+import { db } from '../db/client'
+import { toLight, toMember, toScene, toToken, toWall } from '../db/mappers'
+import {
+  lights as lightsTable,
+  members as membersTable,
+  scenes as scenesTable,
+  sessions as sessionsTable,
+  tokens as tokensTable,
+  walls as wallsTable,
+} from '../db/schema'
+
+type SocketSeat = {
+  memberId: string
+  role: Member['role']
+}
+
+/**
+ * The authoritative in-memory state for one live session. Persistence is
+ * immediate (SQLite is local and synchronous); the only multi-write path is a
+ * batch of patch ops, which is committed row-by-row before the patch is
+ * broadcast, so a crash cannot acknowledge state that was never stored.
+ */
+export class SessionRoom {
+  readonly name: string
+  readonly campaignId: string
+  rev: number
+  scene: Scene
+  readonly tokens = new Map<string, Token>()
+  readonly walls = new Map<string, Wall>()
+  readonly lights = new Map<string, Light>()
+  readonly members = new Map<string, Member>()
+  private readonly seats = new Map<string, SocketSeat>()
+
+  private constructor(
+    readonly sessionId: string,
+    campaignId: string,
+    rev: number,
+    scene: Scene,
+    members: Member[],
+    tokens: Token[],
+    walls: Wall[],
+    lights: Light[],
+  ) {
+    this.name = `session:${sessionId}`
+    this.campaignId = campaignId
+    this.rev = rev
+    this.scene = scene
+    for (const member of members) this.members.set(member.id, member)
+    for (const token of tokens) this.tokens.set(token.id, token)
+    for (const wall of walls) this.walls.set(wall.id, wall)
+    for (const light of lights) this.lights.set(light.id, light)
+  }
+
+  static load(sessionId: string): SessionRoom {
+    const session = db.select().from(sessionsTable).where(eq(sessionsTable.id, sessionId)).get()
+    if (!session) throw new Error(`Session ${sessionId} not found`)
+    if (session.status !== 'live') throw new Error(`Session ${sessionId} has ended`)
+
+    const sceneRow = db.select().from(scenesTable).where(eq(scenesTable.id, session.sceneId)).get()
+    if (!sceneRow) throw new Error(`Scene ${session.sceneId} not found`)
+
+    const memberRows = db
+      .select()
+      .from(membersTable)
+      .where(eq(membersTable.sessionId, sessionId))
+      .all()
+    const tokenRows = db
+      .select()
+      .from(tokensTable)
+      .where(eq(tokensTable.sceneId, session.sceneId))
+      .all()
+    const wallRows = db
+      .select()
+      .from(wallsTable)
+      .where(eq(wallsTable.sceneId, session.sceneId))
+      .all()
+    const lightRows = db
+      .select()
+      .from(lightsTable)
+      .where(eq(lightsTable.sceneId, session.sceneId))
+      .all()
+
+    return new SessionRoom(
+      sessionId,
+      session.campaignId,
+      session.rev,
+      toScene(sceneRow),
+      memberRows.map(toMember),
+      tokenRows.map(toToken),
+      wallRows.map(toWall),
+      lightRows.map(toLight),
+    )
+  }
+
+  /* ------------------------------ members ------------------------------- */
+
+  upsertMember(member: Member): void {
+    this.members.set(member.id, member)
+  }
+
+  attach(socketId: string, memberId: string): void {
+    const member = this.members.get(memberId)
+    if (!member) throw new Error(`Member ${memberId} is not in this room`)
+    this.seats.set(socketId, { memberId, role: member.role })
+  }
+
+  detach(socketId: string): void {
+    this.seats.delete(socketId)
+  }
+
+  get size(): number {
+    return this.seats.size
+  }
+
+  onlineMemberIds(): Set<string> {
+    return new Set([...this.seats.values()].map((seat) => seat.memberId))
+  }
+
+  /** Seated members with a live socket, in join order. */
+  presence(): Member[] {
+    const online = this.onlineMemberIds()
+    return [...this.members.values()].filter((member) => online.has(member.id))
+  }
+
+  hasGm(): boolean {
+    return [...this.seats.values()].some((seat) => seat.role === 'gm')
+  }
+
+  /* ------------------------------ read side ----------------------------- */
+
+  snapshot(selfMemberId: string, isGm: boolean): Snapshot {
+    return {
+      rev: this.rev,
+      scene: this.scene,
+      tokens: [...this.tokens.values()],
+      walls: [...this.walls.values()],
+      lights: [...this.lights.values()],
+      members: [...this.members.values()],
+      isGm,
+      selfMemberId,
+    }
+  }
+
+  /* ----------------------------- write side ----------------------------- */
+
+  private nextRev(): number {
+    const rev = this.rev + 1
+    db.update(sessionsTable).set({ rev }).where(eq(sessionsTable.id, this.sessionId)).run()
+    this.rev = rev
+    return rev
+  }
+
+  /** Commits `ops` to SQLite, then returns the patch revision. */
+  commit(ops: PatchOp[]): number {
+    db.transaction((tx) => {
+      for (const op of ops) {
+        if (op.op === 'put') {
+          if (op.coll === 'tokens') this.writeToken(tx, op.data as Token)
+          else if (op.coll === 'walls') this.writeWall(tx, op.data as Wall)
+          else if (op.coll === 'lights') this.writeLight(tx, op.data as Light)
+          else if (op.coll === 'scene') this.writeScene(tx, op.data as Scene)
+        } else if (op.coll === 'tokens') {
+          tx.delete(tokensTable).where(eq(tokensTable.id, op.id)).run()
+        } else if (op.coll === 'walls') {
+          tx.delete(wallsTable).where(eq(wallsTable.id, op.id)).run()
+        } else if (op.coll === 'lights') {
+          tx.delete(lightsTable).where(eq(lightsTable.id, op.id)).run()
+        }
+      }
+    })
+
+    for (const op of ops) {
+      if (op.op === 'put') {
+        if (op.coll === 'tokens') this.tokens.set(op.id, op.data as Token)
+        else if (op.coll === 'walls') this.walls.set(op.id, op.data as Wall)
+        else if (op.coll === 'lights') this.lights.set(op.id, op.data as Light)
+        else if (op.coll === 'scene') this.scene = op.data as Scene
+      } else if (op.coll === 'tokens') {
+        this.tokens.delete(op.id)
+      } else if (op.coll === 'walls') {
+        this.walls.delete(op.id)
+      } else if (op.coll === 'lights') {
+        this.lights.delete(op.id)
+      }
+    }
+
+    return this.nextRev()
+  }
+
+  private writeToken(tx: DbTx, token: Token): void {
+    const shared = {
+      name: token.name,
+      kind: token.kind,
+      assetId: token.assetId,
+      x: token.x,
+      y: token.y,
+      w: token.w,
+      h: token.h,
+      rotation: token.rotation,
+      z: token.z,
+      locked: token.locked,
+      ownerMemberId: token.ownerMemberId,
+      stats: token.stats,
+      conditions: token.conditions,
+      light: token.light,
+      updatedAt: token.updatedAt,
+    }
+    tx.insert(tokensTable)
+      .values({ id: token.id, sceneId: token.sceneId, createdAt: token.createdAt, ...shared })
+      .onConflictDoUpdate({ target: tokensTable.id, set: shared })
+      .run()
+  }
+
+  private writeWall(tx: DbTx, wall: Wall): void {
+    const shared = {
+      points: wall.points,
+      kind: wall.kind,
+      open: wall.open,
+      blocksLight: wall.blocksLight,
+      blocksMove: wall.blocksMove,
+    }
+    tx.insert(wallsTable)
+      .values({ id: wall.id, sceneId: wall.sceneId, createdAt: wall.createdAt, ...shared })
+      .onConflictDoUpdate({ target: wallsTable.id, set: shared })
+      .run()
+  }
+
+  private writeLight(tx: DbTx, light: Light): void {
+    const shared = {
+      x: light.x,
+      y: light.y,
+      radius: light.radius,
+      color: light.color,
+      intensity: light.intensity,
+      enabled: light.enabled,
+    }
+    tx.insert(lightsTable)
+      .values({ id: light.id, sceneId: light.sceneId, createdAt: light.createdAt, ...shared })
+      .onConflictDoUpdate({ target: lightsTable.id, set: shared })
+      .run()
+  }
+
+  private writeScene(tx: DbTx, scene: Scene): void {
+    tx.update(scenesTable)
+      .set({
+        name: scene.name,
+        sort: scene.sort,
+        mapAssetId: scene.mapAssetId,
+        gridType: scene.gridType,
+        gridSize: scene.gridSize,
+        offsetX: scene.offsetX,
+        offsetY: scene.offsetY,
+        width: scene.width,
+        height: scene.height,
+        ambientLight: scene.ambientLight,
+        updatedAt: scene.updatedAt,
+      })
+      .where(eq(scenesTable.id, scene.id))
+      .run()
+  }
+}
+
+type DbTx = Parameters<Parameters<typeof db.transaction>[0]>[0]
+
+/** GM seats are synthetic member rows so presence, chat and rolls share one shape. */
+export function ensureGmMember(sessionId: string, user: { id: string; name: string }): Member {
+  const now = Date.now()
+  const existing = db
+    .select()
+    .from(membersTable)
+    .where(and(eq(membersTable.sessionId, sessionId), eq(membersTable.userId, user.id)))
+    .get()
+
+  if (existing) {
+    if (existing.displayName !== user.name) {
+      db.update(membersTable)
+        .set({ displayName: user.name, lastSeen: now })
+        .where(eq(membersTable.id, existing.id))
+        .run()
+      return toMember({ ...existing, displayName: user.name, lastSeen: now })
+    }
+    return toMember(existing)
+  }
+
+  const id = newId('mem')
+  db.insert(membersTable)
+    .values({
+      id,
+      sessionId,
+      role: 'gm',
+      displayName: user.name,
+      color: '#c9a227',
+      diceTheme: 'obsidian',
+      guestKey: `gm_${user.id}`,
+      userId: user.id,
+      lastSeen: now,
+    })
+    .run()
+
+  return {
+    id,
+    sessionId,
+    role: 'gm',
+    displayName: user.name,
+    color: '#c9a227',
+    diceTheme: 'obsidian',
+    lastSeen: now,
+  }
+}

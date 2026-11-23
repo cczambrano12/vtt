@@ -49,6 +49,8 @@ export const Snapshot = z.object({
   members: z.array(Member),
   /** True when the recipient is the GM (drives the dimmed-shadow view). */
   isGm: z.boolean(),
+  /** The member row this socket is seated as (GM or player). */
+  selfMemberId: z.string(),
 })
 export type Snapshot = z.infer<typeof Snapshot>
 

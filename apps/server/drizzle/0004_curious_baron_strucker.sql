@@ -1,0 +1,1 @@
+ALTER TABLE `sessions` ADD `rev` integer DEFAULT 0 NOT NULL;

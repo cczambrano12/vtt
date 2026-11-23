@@ -1,23 +1,18 @@
+import type { Member } from '@vtt/shared'
+import { eq } from 'drizzle-orm'
 import type { FastifyInstance } from 'fastify'
 import { Server } from 'socket.io'
-import type { ClientToServerEvents, ServerToClientEvents } from '@vtt/shared'
+import { db } from '../db/client'
+import { toMember } from '../db/mappers'
+import { members } from '../db/schema'
+import { SocketAuthError, resolveSocketIdentity } from './identity'
+import { registerIntents } from './intents'
+import { dropRoom, getOrCreateRoom, setRealtimeServer } from './registry'
+import { ensureGmMember } from './room'
+import type { SocketData, VttIoServer } from './types'
 
-export type SocketData = {
-  memberId?: string
-  sessionId?: string
-}
+export type { SocketData }
 
-export type VttIoServer = Server<
-  ClientToServerEvents,
-  ServerToClientEvents,
-  Record<string, never>,
-  SocketData
->
-
-/**
- * Phase 0 wiring: proves the WebSocket path through Vite (dev) and Caddy (prod).
- * Phase 2 adds auth middleware, rooms, snapshots and patches here.
- */
 export function attachRealtime(app: FastifyInstance): VttIoServer {
   const io: VttIoServer = new Server(app.server, {
     serveClient: false,
@@ -27,17 +22,77 @@ export function attachRealtime(app: FastifyInstance): VttIoServer {
       skipMiddlewares: false,
     },
   })
+  setRealtimeServer(io)
+
+  io.use((socket, next) => {
+    try {
+      socket.data.identity = resolveSocketIdentity(socket.request, socket.handshake.auth)
+      next()
+    } catch (error) {
+      if (error instanceof SocketAuthError) {
+        next(new Error(error.code))
+        return
+      }
+      app.log.error({ err: error }, 'socket authentication failed')
+      next(new Error('unauthorized'))
+    }
+  })
 
   io.on('connection', (socket) => {
-    app.log.info({ id: socket.id }, 'socket connected')
-    socket.emit('host:status', { online: true })
+    const identity = socket.data.identity
+    if (!identity) {
+      socket.disconnect(true)
+      return
+    }
 
-    socket.on('ping', (payload) => {
-      socket.emit('pong', { at: payload.at, serverAt: Date.now() })
-    })
+    const member = seatMember(identity)
+    if (!member) {
+      socket.disconnect(true)
+      return
+    }
+
+    // The intents layer always has a concrete seat, GM included.
+    identity.memberId = member.id
+    identity.displayName = member.displayName
+
+    let room
+    try {
+      room = getOrCreateRoom(identity.sessionId)
+    } catch (error) {
+      app.log.warn({ err: error, sessionId: identity.sessionId }, 'could not open session room')
+      socket.emit('error', { code: 'not_found', message: 'That table is no longer open.' })
+      socket.disconnect(true)
+      return
+    }
+
+    room.upsertMember(member)
+    room.attach(socket.id, member.id)
+    void socket.join(room.name)
+
+    app.log.debug(
+      { socket: socket.id, sessionId: room.sessionId, member: member.id, role: member.role },
+      'socket joined table',
+    )
+
+    socket.emit('snapshot', room.snapshot(member.id, identity.role === 'gm'))
+    io.to(room.name).emit('presence', { members: room.presence() })
+    io.to(room.name).emit('host:status', { online: room.hasGm() })
+
+    registerIntents({ io, socket, room, identity, log: app.log })
 
     socket.on('disconnect', (reason) => {
-      app.log.info({ id: socket.id, reason }, 'socket disconnected')
+      room.detach(socket.id)
+      touchMember(member.id)
+
+      if (room.size === 0) {
+        dropRoom(room.sessionId, room)
+        app.log.debug({ sessionId: room.sessionId }, 'room closed (empty)')
+        return
+      }
+
+      io.to(room.name).emit('presence', { members: room.presence() })
+      io.to(room.name).emit('host:status', { online: room.hasGm() })
+      app.log.debug({ socket: socket.id, reason }, 'socket left table')
     })
   })
 
@@ -46,4 +101,28 @@ export function attachRealtime(app: FastifyInstance): VttIoServer {
   })
 
   return io
+}
+
+/** Ensures every socket maps to a persisted member row. */
+function seatMember(identity: {
+  role: 'gm' | 'player'
+  sessionId: string
+  userId: string | null
+  memberId: string | null
+  displayName: string
+}): Member | null {
+  if (identity.role === 'gm') {
+    if (!identity.userId) return null
+    return ensureGmMember(identity.sessionId, { id: identity.userId, name: identity.displayName })
+  }
+
+  if (!identity.memberId) return null
+  const row = db.select().from(members).where(eq(members.id, identity.memberId)).get()
+  if (!row || row.sessionId !== identity.sessionId) return null
+  touchMember(row.id)
+  return toMember(row)
+}
+
+function touchMember(memberId: string): void {
+  db.update(members).set({ lastSeen: Date.now() }).where(eq(members.id, memberId)).run()
 }
