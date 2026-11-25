@@ -1,0 +1,75 @@
+import type { StageReadout, Tool } from './stage'
+
+export type ToolbarProps = {
+  tool: Tool
+  onTool: (tool: Tool) => void
+  onFit: () => void
+  onZoomIn: () => void
+  onZoomOut: () => void
+  readout: StageReadout
+  fps: number
+  tokenCount: number
+}
+
+export function Toolbar({
+  tool,
+  onTool,
+  onFit,
+  onZoomIn,
+  onZoomOut,
+  readout,
+  fps,
+  tokenCount,
+}: ToolbarProps) {
+  return (
+    <div className="stage-toolbar" role="toolbar" aria-label="Map tools">
+      <button
+        type="button"
+        className={`tool-btn${tool === 'select' ? ' active' : ''}`}
+        aria-pressed={tool === 'select'}
+        title="Select and move (V)"
+        data-testid="tool-select"
+        onClick={() => onTool('select')}
+      >
+        ✥
+      </button>
+      <button
+        type="button"
+        className={`tool-btn${tool === 'measure' ? ' active' : ''}`}
+        aria-pressed={tool === 'measure'}
+        title="Measure (M)"
+        data-testid="tool-measure"
+        onClick={() => onTool('measure')}
+      >
+        ⟷
+      </button>
+      <span className="tool-sep" />
+      <button type="button" className="tool-btn" title="Zoom out (-)" onClick={onZoomOut}>
+        −
+      </button>
+      <span className="zoom-readout" data-testid="zoom-readout">
+        {Math.round(readout.scale * 100)}%
+      </span>
+      <button type="button" className="tool-btn" title="Zoom in (+)" onClick={onZoomIn}>
+        +
+      </button>
+      <button
+        type="button"
+        className="tool-btn"
+        title="Fit the map (0)"
+        data-testid="tool-fit"
+        onClick={onFit}
+      >
+        ⤢
+      </button>
+      <span className="tool-sep" />
+      <span className="tool-meta">
+        {tokenCount} token{tokenCount === 1 ? '' : 's'}
+        {fps > 0 ? ` · ${Math.round(fps)} fps` : ''}
+        {readout.cursor
+          ? ` · ${Math.round(readout.cursor.x)}, ${Math.round(readout.cursor.y)}`
+          : ''}
+      </span>
+    </div>
+  )
+}

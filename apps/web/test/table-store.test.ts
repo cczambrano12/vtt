@@ -201,11 +201,40 @@ describe('table store', () => {
     expect(useTableStore.getState().tokens.tok_missing).toBeUndefined()
   })
 
-  it('selects and clears a token', () => {
+  it('selects, extends and clears a token selection', () => {
+    useTableStore.getState().applySnapshot(
+      snapshot({
+        tokens: [token(), token({ id: 'tok_2', name: 'Ara', kind: 'pc' })],
+      }),
+    )
+
     useTableStore.getState().selectToken('tok_1')
-    expect(useTableStore.getState().selectedTokenId).toBe('tok_1')
+    expect(useTableStore.getState().selectedTokenIds).toEqual(['tok_1'])
+
+    useTableStore.getState().selectToken('tok_2', true)
+    expect(useTableStore.getState().selectedTokenIds).toEqual(['tok_1', 'tok_2'])
+
+    useTableStore.getState().selectToken('tok_1', true)
+    expect(useTableStore.getState().selectedTokenIds).toEqual(['tok_2'])
+
     useTableStore.getState().selectToken(null)
-    expect(useTableStore.getState().selectedTokenId).toBeNull()
+    expect(useTableStore.getState().selectedTokenIds).toEqual([])
+  })
+
+  it('drops deleted tokens from the selection', () => {
+    useTableStore
+      .getState()
+      .applySnapshot(
+        snapshot({ tokens: [token(), token({ id: 'tok_2', name: 'Ara', kind: 'pc' })] }),
+      )
+    useTableStore.getState().selectTokens(['tok_1', 'tok_2'])
+
+    useTableStore.getState().applyPatch({
+      rev: 5,
+      ops: [{ op: 'del', coll: 'tokens', id: 'tok_2' }],
+    })
+
+    expect(useTableStore.getState().selectedTokenIds).toEqual(['tok_1'])
   })
 
   it('ends the table with a reason', () => {

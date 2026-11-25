@@ -339,9 +339,18 @@ describe('Phase 2 realtime session', () => {
 
   it('tracks presence and host status', async () => {
     const gm = await gmSocket()
-    const firstPresence = once<{ members: { id: string }[] }>(gm.socket, 'presence')
+    // The GM's own join can deliver a presence event after `gmSocket` resolves;
+    // wait for the one that actually includes the joining player.
+    const presenceWithPlayer = new Promise<{ members: { id: string }[] }>((resolve) => {
+      const listener = (payload: { members: { id: string }[] }) => {
+        if (!payload.members.some((member) => member.id === playerMemberId)) return
+        gm.socket.off('presence', listener)
+        resolve(payload)
+      }
+      gm.socket.on('presence', listener)
+    })
     const player = await playerSocket()
-    const presence = await firstPresence
+    const presence = await presenceWithPlayer
     expect(presence.members.map((member) => member.id)).toContain(playerMemberId)
 
     const leavePromise = once<{ members: { id: string }[] }>(gm.socket, 'presence')

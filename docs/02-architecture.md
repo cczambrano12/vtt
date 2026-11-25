@@ -129,6 +129,29 @@ Every visual system splits into a **synced input** and a **local computation**:
 This is why shadows can be "synced" without streaming images: all clients run the same
 deterministic geometry against the same inputs.
 
+### The table stage (Phase 3)
+
+`apps/web/src/table/stage.ts` is the only place that talks to Pixi; React owns the chrome around
+it. The stage keeps a camera in screen space and a `world` container scaled by it, with map,
+grid and token layers inside and an unscaled HUD layer on top.
+
+- **Render on demand.** The ticker is stopped. State changes schedule one `requestAnimationFrame`;
+  a frame renders the HUD, then the stage. No change means no frame, which is what makes a static
+  map cheap on a tablet.
+- **The grid is cached world geometry.** It is rebuilt only when the calibration, scene size,
+  visibility or zoom bucket changes, not on every pan. Hex cells are pointy-top with a
+  half-cell row offset; the same math in `@vtt/shared` drives snapping and distance.
+- **Input is one state machine.** A pointer press records a candidate; movement past 4 px turns
+  it into a pan (empty space, Space held, middle button, second finger) or a token drag
+  (GM, or owner of an unlocked token). A 480 ms still press opens the context menu on touch.
+  Hit testing sorts by `z` and uses a minimum hit radius of 24 screen pixels.
+- **Previews are ephemeral.** Local and remote drag previews set a view's position directly and
+  expire after 1.4 s; the committed patch, not the preview, is the source of truth. Preview
+  events never enter the zustand store.
+- **Limits.** DPR is capped at 2, maps over 4096 px load their 2048 px preview, and token art is
+  cached in a 96-entry LRU. A lost WebGL context tears down textures and rebuilds the scene on
+  restore.
+
 ## 5. Lighting and shadows (FR-9)
 
 1. **Occluders** are polylines of segments: `wall | door | window | oneWay`, with
@@ -221,6 +244,7 @@ a versioned `hooks` field then — not before.
 | Map ready (2000×2000 webp) | < 2 s broadband |
 | Token move → remote paint | p95 < 400 ms |
 | Render | 60 fps desktop, ≥ 40 fps iPad, with 12 lights |
+| Table render (100 tokens) | 0.4–1.1 ms/frame measured on M1 Pro GPU; 59–60 fps moving-camera sample |
 | Texture memory | < 128 MB (iOS Safari tab kill threshold) |
 | Server RSS | < 300 MB with 8 players |
 | Bundle (initial) | < 350 KB gzip; dice/three lazy-loaded |

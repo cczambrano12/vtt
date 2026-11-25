@@ -1,0 +1,85 @@
+import { useEffect, useRef } from 'react'
+
+export type ContextAction = {
+  label: string
+  hint?: string
+  danger?: boolean
+  disabled?: boolean
+  onSelect: () => void
+}
+
+export type ContextMenuProps = {
+  x: number
+  y: number
+  bounds: { width: number; height: number }
+  title?: string
+  actions: ContextAction[]
+  onClose: () => void
+}
+
+const WIDTH = 216
+const ITEM_HEIGHT = 34
+
+export function ContextMenu({ x, y, bounds, title, actions, onClose }: ContextMenuProps) {
+  const ref = useRef<HTMLDivElement | null>(null)
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
+
+  useEffect(() => {
+    const onPointer = (event: PointerEvent) => {
+      if (ref.current && event.target instanceof Node && ref.current.contains(event.target)) return
+      closeRef.current()
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      closeRef.current()
+    }
+
+    // Defer the listener so the pointerdown that opened the menu does not
+    // immediately close it again. Escape is captured on `window` so it closes
+    // the menu before the stage's own key handler clears the selection.
+    const timer = window.setTimeout(() => {
+      window.addEventListener('pointerdown', onPointer)
+      window.addEventListener('keydown', onKey, true)
+    }, 0)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('pointerdown', onPointer)
+      window.removeEventListener('keydown', onKey, true)
+    }
+  }, [])
+
+  const height = actions.length * ITEM_HEIGHT + (title ? 30 : 12)
+  const left = Math.max(8, Math.min(x, bounds.width - WIDTH - 8))
+  const top = Math.max(8, Math.min(y, bounds.height - height - 8))
+
+  return (
+    <div
+      ref={ref}
+      className="context-menu"
+      style={{ left, top, width: WIDTH }}
+      role="menu"
+      aria-label={title ?? 'Token actions'}
+      data-testid="context-menu"
+    >
+      {title && <p className="context-title">{title}</p>}
+      {actions.map((action) => (
+        <button
+          key={action.label}
+          type="button"
+          role="menuitem"
+          className={`context-item${action.danger ? ' danger' : ''}`}
+          disabled={action.disabled}
+          onClick={() => {
+            action.onSelect()
+            closeRef.current()
+          }}
+        >
+          <span>{action.label}</span>
+          {action.hint && <span className="context-hint">{action.hint}</span>}
+        </button>
+      ))}
+    </div>
+  )
+}

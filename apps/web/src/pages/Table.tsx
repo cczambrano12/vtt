@@ -1,11 +1,25 @@
 import { useQuery } from '@tanstack/react-query'
-import type { Member, Scene, SessionDetail, Token } from '@vtt/shared'
-import { useEffect, useState, type FormEvent } from 'react'
-import { assetPreviewUrl, getSession, loadMember } from '../app/api'
+import type { Member, Scene, SessionDetail, Token, TokenPatch } from '@vtt/shared'
+import { useEffect, useRef, useState } from 'react'
+import { getSession, loadMember } from '../app/api'
 import { Link } from '../app/router'
 import { connectTable, disconnectTable, sendIntent } from '../app/socket'
+import { screenToWorld } from '../canvas/coords'
 import { useTableStore, type ConnectionStatus } from '../store/table'
-import { Board } from '../table/Board'
+import { ContextMenu, type ContextAction } from '../table/ContextMenu'
+import { installDebug } from '../table/debug'
+import { MeasureHud } from '../table/MeasureHud'
+import { Sidebar } from '../table/Sidebar'
+import { TableStage } from '../table/TableStage'
+import { Toolbar } from '../table/Toolbar'
+import type {
+  MeasureReadout,
+  MoveIntent,
+  StageContextTarget,
+  StageReadout,
+  TableStage as StageEngine,
+  Tool,
+} from '../table/stage'
 import { Loading } from '../ui/common'
 
 type Fallback = {
@@ -74,49 +88,6 @@ function useTableConnection(sessionId: string, memberToken?: string): void {
   }, [sessionId, memberToken])
 }
 
-function useMapImage(assetId: string | null, memberToken?: string): string | null {
-  const url = assetId ? assetPreviewUrl(assetId) : null
-  const [src, setSrc] = useState<string | null>(memberToken ? null : url)
-
-  useEffect(() => {
-    if (!url) {
-      setSrc(null)
-      return
-    }
-    if (!memberToken) {
-      setSrc(url)
-      return
-    }
-
-    let cancelled = false
-    let objectUrl: string | null = null
-
-    void fetch(url, {
-      credentials: 'include',
-      headers: { 'x-member-token': memberToken },
-    })
-      .then((response) => {
-        if (!response.ok) throw new Error(`map request failed (${response.status})`)
-        return response.blob()
-      })
-      .then((blob) => {
-        if (cancelled) return
-        objectUrl = URL.createObjectURL(blob)
-        setSrc(objectUrl)
-      })
-      .catch(() => {
-        if (!cancelled) setSrc(null)
-      })
-
-    return () => {
-      cancelled = true
-      if (objectUrl) URL.revokeObjectURL(objectUrl)
-    }
-  }, [url, memberToken])
-
-  return src
-}
-
 function TableScreen({
   sessionId,
   memberToken,
@@ -139,15 +110,95 @@ function TableScreen({
   const selfMemberId = useTableStore((state) => state.selfMemberId)
   const hostOnline = useTableStore((state) => state.hostOnline)
   const problem = useTableStore((state) => state.problem)
-  const selectedTokenId = useTableStore((state) => state.selectedTokenId)
-  const selectToken = useTableStore((state) => state.selectToken)
+  const selectedIds = useTableStore((state) => state.selectedTokenIds)
+  const selectTokens = useTableStore((state) => state.selectTokens)
+  const clearSelection = useTableStore((state) => state.clearSelection)
   const noteProblem = useTableStore((state) => state.noteProblem)
 
-  const mapSrc = useMapImage(scene.mapAssetId, memberToken)
   const tokenList = Object.values(tokens)
   const memberList = Object.values(members)
   const self = selfMemberId ? members[selfMemberId] : undefined
-  const selected = selectedTokenId ? tokens[selectedTokenId] : undefined
+
+  const stageRef = useRef<StageEngine | null>(null)
+  const debugCleanup = useRef<(() => void) | null>(null)
+
+  const [tool, setTool] = useState<Tool>('select')
+  const [measure, setMeasure] = useState<MeasureReadout | null>(null)
+  const [readout, setReadout] = useState<StageReadout>({ scale: 1, cursor: null })
+  const [fps, setFps] = useState(0)
+  const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [context, setContext] = useState<{
+    target: StageContextTarget
+    bounds: { width: number; height: number }
+  } | null>(null)
+
+  useEffect(
+    () => () => {
+      debugCleanup.current?.()
+      debugCleanup.current = null
+    },
+    [],
+  )
+
+  const handleStage = (stage: StageEngine | null) => {
+    stageRef.current = stage
+    debugCleanup.current?.()
+    debugCleanup.current = null
+    if (!stage) return
+    debugCleanup.current = installDebug(stage)
+    const camera = stage.getCamera()
+    setReadout({ scale: camera.scale, cursor: null })
+    setFps(stage.perf().fps)
+  }
+
+  const handleReadout = (next: StageReadout) => {
+    setReadout(next)
+    const nextFps = stageRef.current?.perf().fps ?? 0
+    setFps((previous) => (Math.abs(previous - nextFps) > 2 ? nextFps : previous))
+  }
+
+  const handleMove = (moves: MoveIntent[]) => {
+    const store = useTableStore.getState()
+    for (const move of moves) {
+      store.optimisticMove(move.id, move.x, move.y)
+      sendIntent('token:move', move)
+    }
+  }
+
+  const handleDeleteSelection = () => {
+    for (const id of selectedIds) sendIntent('token:remove', { id })
+    clearSelection()
+  }
+
+  const centerFor = () => {
+    const stage = stageRef.current
+    if (!stage) return { x: scene.width / 2, y: scene.height / 2 }
+    const size = stage.screenSize()
+    return screenToWorld({ x: size.width / 2, y: size.height / 2 }, stage.getCamera())
+  }
+
+  const openContext = (target: StageContextTarget) => {
+    const bounds = stageRef.current?.screenSize() ?? {
+      width: window.innerWidth,
+      height: window.innerHeight,
+    }
+    setContext({ target, bounds })
+  }
+
+  const contextToken = context?.target.tokenId ? tokens[context.target.tokenId] : undefined
+  const contextActions = context
+    ? buildContextActions(contextToken, {
+        isGm,
+        selfMemberId,
+        scene,
+        tokens: tokenList,
+        selectTokens,
+        clearSelection,
+        openSidebar: () => setSidebarOpen(true),
+        setTool,
+        fit: () => stageRef.current?.fit(),
+      })
+    : []
 
   return (
     <div className="table-screen">
@@ -182,19 +233,64 @@ function TableScreen({
               </span>
             )
           )}
+          <button
+            type="button"
+            className={`btn btn-ghost btn-sm${sidebarOpen ? ' active' : ''}`}
+            onClick={() => setSidebarOpen((open) => !open)}
+            aria-pressed={sidebarOpen}
+            aria-label="Toggle table panel"
+            data-testid="toggle-sidebar"
+          >
+            Panel
+          </button>
         </div>
       </div>
 
       <div className="table-stage">
-        <Board
+        <TableStage
           scene={scene}
-          mapSrc={mapSrc}
           tokens={tokenList}
+          selectedIds={selectedIds}
           isGm={isGm}
           selfMemberId={selfMemberId}
-          selectedTokenId={selectedTokenId}
-          onSelect={selectToken}
+          memberToken={memberToken}
+          tool={tool}
+          onSelect={selectTokens}
+          onContext={openContext}
+          onMeasure={setMeasure}
+          onMove={handleMove}
+          onPreview={(id, x, y) => sendIntent('drag:preview', { id, x, y })}
+          onReadout={handleReadout}
+          onToolChange={setTool}
+          onDeleteSelection={handleDeleteSelection}
+          onStage={handleStage}
         />
+
+        <Toolbar
+          tool={tool}
+          onTool={setTool}
+          onFit={() => stageRef.current?.fit()}
+          onZoomIn={() => stageRef.current?.zoomBy(1.2)}
+          onZoomOut={() => stageRef.current?.zoomBy(1 / 1.2)}
+          readout={readout}
+          fps={fps}
+          tokenCount={tokenList.length}
+        />
+
+        <MeasureHud measure={measure} active={tool === 'measure'} />
+
+        {sidebarOpen && (
+          <Sidebar
+            scene={scene}
+            tokens={tokenList}
+            selectedIds={selectedIds}
+            members={memberList}
+            isGm={isGm}
+            selfMemberId={selfMemberId}
+            center={centerFor}
+            onClose={() => setSidebarOpen(false)}
+          />
+        )}
 
         {tokenList.length === 0 && status === 'live' && (
           <div className="table-overlay">
@@ -208,8 +304,15 @@ function TableScreen({
           </div>
         )}
 
-        {isGm && status !== 'ended' && (
-          <GmTools scene={scene} members={memberList} selected={selected} />
+        {context && (
+          <ContextMenu
+            x={context.target.screen.x}
+            y={context.target.screen.y}
+            bounds={context.bounds}
+            title={contextToken?.name ?? 'Map'}
+            actions={contextActions}
+            onClose={() => setContext(null)}
+          />
         )}
 
         {problem && status !== 'ended' && (
@@ -246,6 +349,12 @@ function TableScreen({
         <span>
           {tokenList.length} token{tokenList.length === 1 ? '' : 's'}
         </span>
+        {selectedIds.length > 1 && (
+          <>
+            <span className="sep" />
+            <span>{selectedIds.length} selected</span>
+          </>
+        )}
         {!isGm && !hostOnline && (
           <>
             <span className="sep" />
@@ -261,6 +370,102 @@ function TableScreen({
   )
 }
 
+/* ------------------------------- context menu ----------------------------- */
+
+function buildContextActions(
+  token: Token | undefined,
+  options: {
+    isGm: boolean
+    selfMemberId: string | null
+    scene: Scene
+    tokens: Token[]
+    selectTokens: (ids: string[]) => void
+    clearSelection: () => void
+    openSidebar: () => void
+    setTool: (tool: Tool) => void
+    fit: () => void
+  },
+): ContextAction[] {
+  const {
+    isGm,
+    selfMemberId,
+    scene,
+    tokens,
+    selectTokens,
+    clearSelection,
+    openSidebar,
+    setTool,
+    fit,
+  } = options
+  const maxZ = tokens.reduce((highest, entry) => Math.max(highest, entry.z), 0)
+  const minZ = tokens.reduce((lowest, entry) => Math.min(lowest, entry.z), 0)
+
+  if (!token) {
+    return [
+      { label: 'Fit map', hint: '0', onSelect: fit },
+      { label: 'Measure from here', hint: 'M', onSelect: () => setTool('measure') },
+      { label: 'Clear selection', hint: 'Esc', onSelect: clearSelection },
+      ...(isGm ? [{ label: 'Grid calibration', onSelect: openSidebar }] : []),
+    ]
+  }
+
+  const owned = token.ownerMemberId !== null && token.ownerMemberId === selfMemberId
+  const patch = (value: TokenPatch) => sendIntent('token:update', { id: token.id, patch: value })
+
+  const actions: ContextAction[] = [
+    {
+      label: 'Open details',
+      onSelect: () => {
+        selectTokens([token.id])
+        openSidebar()
+      },
+    },
+  ]
+
+  if (isGm || (owned && !token.locked)) {
+    actions.push({
+      label: token.locked ? 'Unlock token' : 'Lock token',
+      onSelect: () => patch({ locked: !token.locked }),
+    })
+  }
+  if (isGm) {
+    actions.push(
+      { label: 'Bring to front', onSelect: () => patch({ z: maxZ + 1 }) },
+      { label: 'Send to back', onSelect: () => patch({ z: minZ - 1 }) },
+      {
+        label: 'Duplicate',
+        onSelect: () => {
+          const {
+            id: _id,
+            sceneId: _sceneId,
+            createdAt: _createdAt,
+            updatedAt: _updatedAt,
+            ...rest
+          } = token
+          sendIntent('token:add', {
+            token: {
+              ...rest,
+              x: Math.min(scene.width, token.x + scene.gridSize / 2),
+              y: Math.min(scene.height, token.y + scene.gridSize / 2),
+              z: maxZ + 1,
+            },
+          })
+        },
+      },
+      {
+        label: 'Remove token',
+        danger: true,
+        onSelect: () => {
+          sendIntent('token:remove', { id: token.id })
+          clearSelection()
+        },
+      },
+    )
+  }
+
+  return actions
+}
+
 function Presence({ members, online }: { members: Member[]; online: string[] }) {
   return (
     <span className="presence" aria-label="Players at the table">
@@ -273,125 +478,5 @@ function Presence({ members, online }: { members: Member[]; online: string[] }) 
         />
       ))}
     </span>
-  )
-}
-
-function GmTools({
-  scene,
-  members,
-  selected,
-}: {
-  scene: Scene
-  members: Member[]
-  selected: Token | undefined
-}) {
-  const [name, setName] = useState('')
-  const players = members.filter((member) => member.role === 'player')
-
-  const addToken = (event: FormEvent) => {
-    event.preventDefault()
-    const trimmed = name.trim()
-    if (!trimmed) return
-
-    const size = Math.max(24, scene.gridSize * 0.9)
-    const x = selected ? selected.x + selected.w : scene.width / 2
-    const y = selected ? selected.y : scene.height / 2
-    sendIntent('token:add', {
-      token: {
-        name: trimmed,
-        kind: 'npc',
-        assetId: null,
-        x: Math.min(x, scene.width),
-        y: Math.min(y, scene.height),
-        w: size,
-        h: size,
-        rotation: 0,
-        z: 0,
-        locked: false,
-        ownerMemberId: null,
-        stats: {},
-        conditions: [],
-        light: null,
-      },
-    })
-    setName('')
-  }
-
-  return (
-    <aside className="gm-tools">
-      <p className="eyebrow">Tokens</p>
-      <form className="row" onSubmit={addToken}>
-        <input
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          placeholder="Ogre"
-          maxLength={80}
-          aria-label="New token name"
-        />
-        <button className="btn btn-sm btn-primary" type="submit" disabled={!name.trim()}>
-          Add
-        </button>
-      </form>
-
-      {selected ? (
-        <div className="gm-selected">
-          <div className="row">
-            <strong className="gm-selected-name" title={selected.name}>
-              {selected.name}
-            </strong>
-            <span className="muted small">
-              {Math.round(selected.x)}, {Math.round(selected.y)}
-            </span>
-          </div>
-
-          <label className="gm-field">
-            <span className="muted small">Owner</span>
-            <select
-              value={selected.ownerMemberId ?? ''}
-              onChange={(event) =>
-                sendIntent('token:update', {
-                  id: selected.id,
-                  patch: { ownerMemberId: event.target.value || null },
-                })
-              }
-            >
-              <option value="">GM only</option>
-              {players.map((player) => (
-                <option key={player.id} value={player.id}>
-                  {player.displayName}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <div className="row wrap">
-            <button
-              className="btn btn-ghost btn-sm"
-              type="button"
-              onClick={() =>
-                sendIntent('token:update', {
-                  id: selected.id,
-                  patch: { locked: !selected.locked },
-                })
-              }
-            >
-              {selected.locked ? 'Unlock' : 'Lock'}
-            </button>
-            <button
-              className="btn btn-danger btn-sm"
-              type="button"
-              onClick={() => {
-                sendIntent('token:remove', { id: selected.id })
-                useTableStore.getState().selectToken(null)
-              }}
-            >
-              Remove
-            </button>
-          </div>
-        </div>
-      ) : (
-        <p className="muted small">Select a token to assign an owner, lock it, or remove it.</p>
-      )}
-    </aside>
   )
 }

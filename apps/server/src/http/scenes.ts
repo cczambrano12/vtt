@@ -5,6 +5,7 @@ import { requireGm } from '../auth/session'
 import { db } from '../db/client'
 import { toScene } from '../db/mappers'
 import { assets, campaigns, scenes } from '../db/schema'
+import { closeRoomsForScene, publishSceneUpdate } from '../realtime/registry'
 import { AppError } from './errors'
 
 export const sceneRoutes: FastifyPluginAsync = async (app) => {
@@ -70,11 +71,13 @@ export const sceneRoutes: FastifyPluginAsync = async (app) => {
 
     const updated = db.select().from(scenes).where(eq(scenes.id, id)).get()
     if (!updated) throw new AppError(404, 'not_found', 'Scene not found.')
+    publishSceneUpdate(toScene(updated))
     return { scene: toScene(updated) }
   })
 
   app.delete('/scenes/:id', { preHandler: requireGm }, async (request, reply) => {
     const { id } = request.params as { id: string }
+    closeRoomsForScene(id, 'The GM deleted this scene.')
     db.delete(scenes).where(eq(scenes.id, id)).run()
     reply.code(204)
   })

@@ -8,7 +8,7 @@ phase ends in something demoable.
 Phase 0  Foundation ................. 3 d   ← scaffolded, running
 Phase 1  Identity, campaigns, assets . 6 d   ← complete
 Phase 2  Realtime session ........... 6 d   ← complete
-Phase 3  Map, grid, tokens .......... 8 d
+Phase 3  Map, grid, tokens .......... 8 d   ← complete
 Phase 4  Walls & doors editor ....... 5 d
 Phase 5  Lighting & shadows ......... 9 d   ← schedule risk
 Phase 6  Dice ....................... 4 d
@@ -148,7 +148,7 @@ Deliverables:
 | `apps/server/drizzle/0004_*.sql` | persisted `sessions.rev` |
 | `apps/web/src/store/table.ts` | client mirror, rev-gap reducer, optimistic moves, presence |
 | `apps/web/src/app/socket.ts` | connection lifecycle, reconnect, resync, typed intents |
-| `apps/web/src/table/Board.tsx` | map, grid, tokens, pointer drag with ephemeral previews |
+| `apps/web/src/table/{TableStage,stage}.ts` | map, grid, tokens, pointer drag with ephemeral previews |
 | `apps/web/src/pages/Table.tsx` | table screen, presence, GM token tools, status and ended states |
 | `apps/server/test/phase2.test.ts` | 14 realtime integration tests |
 | `apps/web/test/table-store.test.ts` | 13 reducer/store tests |
@@ -189,19 +189,77 @@ Deliverables:
 **Demo checkpoint (end of week 2): the walking skeleton.** Campaign → map → session → link →
 two devices → synchronized tokens. Everything after this is additive.
 
-## Phase 3 — Map, grid, tokens (8 days)
+## Phase 3 — Map, grid, tokens (8 days) ✅ complete
 
-- Scene stage/layers: map, grid, tokens, overlays, UI.
-- Grid calibration UI (offset, cell size, square/hex) persisted on the scene.
-- Token CRUD with art, initials fallback, size presets, z-order, conditions row.
-- Drag with optimistic update + server reconciliation; GM drags anything.
-- Selection, multi-select (GM), context menu (right-click / long-press).
-- Measurement tool (Shadowdark: close/near/far + feet).
-- Touch: pinch-zoom, two-finger pan, hit radius ≥ 24 screen px, long-press menus.
-- Performance: cap DPR at 2, texture budget guard, `webglcontextlost` recovery.
+**Goal:** the table feels like a map, not a form: a calibrated grid, draggable tokens with art,
+selection and a measurement tool, on mouse and touch.
 
-**Acceptance:** 60 fps desktop / ≥ 40 fps iPad with 100 tokens; a 6000 px map usable on iPad;
-no accidental token drags when panning.
+Deliverables:
+
+| Path | Purpose |
+|---|---|
+| `packages/shared/src/grid.ts` | square/pointy-top-hex math, snapping, feet and Shadowdark range bands |
+| `apps/web/src/table/stage.ts` | the Pixi stage: map, cached grid, token views, HUD, one pointer state machine |
+| `apps/web/src/table/TableStage.tsx` | React↔engine bridge; subscribes to the drag-preview bus |
+| `apps/web/src/table/token-visuals.ts` | initials, kind colours, condition glyphs, size presets, radius |
+| `apps/web/src/table/{Toolbar,MeasureHud,ContextMenu,Sidebar}.tsx` | tool strip, measure readout, menu, token/grid panel |
+| `apps/web/src/table/{debug,preview}.ts` | opt-in `?debug=1` bridge; module-level preview bus |
+| `apps/web/src/canvas/coords.ts` | camera maths, fit/clamp, zoom-at-cursor, `MIN_SCALE` for large maps |
+| `apps/server/src/http/scenes.ts` | scene calibration validation, broadcast and persistence |
+| `apps/server/src/realtime/registry.ts` | close/kick helper used when a scene or session disappears |
+| `apps/server/test/phase3.test.ts` | grid patch broadcast + delete/kick server tests |
+| `apps/web/test/{camera,token-visuals}.test.ts` | camera bounds and token visual helpers |
+| `scripts/e2e.ts` | canvas acceptance run (see below) |
+
+**Acceptance** — verified by `pnpm e2e` (Chromium, production build, throwaway data dir, Metal
+ANGLE in headless mode):
+
+- A generated 6000×3500 map uploads, gets a 2048 px preview, and fills the stage; the player
+  receives the same map and calibration.
+- Fit, wheel/button zoom, empty-space pan, and Space+drag pan leave token positions untouched.
+- Token drag snaps to the cell centre and is visible to the other browser; a player drags only
+  their owned token and cannot move a locked one.
+- Right-click and long-press both open the token menu; lock/unlock, poison, shift-click and
+  marquee selection all round-trip through the server.
+- A 30 ft drag reads `30 ft · near`; hex calibration (pointy-top, 120 px) persists across a GM
+  reload and is seen by the player.
+- 100 extra tokens render at **0.4–1.1 ms/frame** (GPU bench, includes `gl.finish()`), a
+  moving-camera sample holds **59–60 fps**, and token textures stay far under the 96-texture
+  budget.
+- Zero console errors in both browsers; `pnpm typecheck`, `pnpm test` (76 tests) and `pnpm build`
+  are green.
+
+![GM canvas](assets/phase3-gm.png)
+
+| Player view | GM view |
+|---|---|
+| ![Player canvas](assets/phase3-player.png) | ![GM canvas](assets/phase3-gm.png) |
+
+### Phase 3 build notes
+
+- **On-demand rendering.** The Pixi ticker is stopped. A change schedules exactly one `rAF`, and
+  the frame-rate sample only counts consecutive renders, so an idle table costs nothing and the
+  FPS number is honest.
+- **The grid is world geometry, not a per-pan redraw.** It is cached by a signature (scene size,
+  grid type/size/offset, visibility, zoom bucket). Redrawing thousands of hex edges on every pan
+  frame was the first performance bug found by the 100-token run.
+- **One pointer path.** Mouse, pen and touch share the same state machine: 4 px drag threshold,
+  480 ms long-press, two-pointer pinch, Space+drag pan, Shift marquee. Hit testing uses a
+  ≥ 24 screen-pixel radius so a finger can grab a small token.
+- **Drag previews bypass React.** Local and remote previews travel on a tiny module bus, so a
+  30 Hz pointer stream never re-renders the sidebar or the table shell.
+- **Big maps stay inside GPU limits.** Maps over 4096 px load the 2048 px preview, DPR is capped
+  at 2, and the token-art texture cache is bounded at 96 with least-recently-used pruning.
+- **Context menu owns Escape.** Its key listener is capture-phase and runs before the stage's
+  handler, so dismissing the menu does not also clear the selection.
+- **Scene calibration is a normal patch.** The server validates the grid, persists it, and
+  broadcasts one patch op; clients apply it through the same `rev + 1` reducer as tokens. A
+  resized scene refits the camera, a grid-only change does not move it.
+- **Presence of the debug bridge is opt-in.** The E2E run drives real mouse and keyboard events;
+  `?debug=1` only exposes addressing (token centres, camera, benches) that a canvas cannot give
+  the DOM. Headless SwiftShader ran the same scene at ~10 fps; the default ANGLE/Metal headless
+  renderer reaches 60 fps, so the perf assertion measures the renderer directly.
+
 
 ## Phase 4 — Walls & doors editor (5 days)
 

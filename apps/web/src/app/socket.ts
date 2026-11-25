@@ -1,6 +1,7 @@
 import type { ClientToServerEvents, ServerToClientEvents } from '@vtt/shared'
 import { io, type Socket } from 'socket.io-client'
 import { useTableStore } from '../store/table'
+import { emitDragPreview } from '../table/preview'
 
 export type TableSocket = Socket<ServerToClientEvents, ClientToServerEvents>
 
@@ -79,6 +80,12 @@ export function connectTable(sessionId: string, memberToken?: string): TableSock
 
   socket.on('presence', ({ members }) => {
     useTableStore.getState().setPresence(members)
+  })
+
+  // Drag previews are cosmetic and ephemeral: they go straight to the canvas
+  // bus so a 30/s pointer stream never re-renders the table UI.
+  socket.on('drag:preview', ({ id, x, y }) => {
+    emitDragPreview({ id, x, y })
   })
 
   socket.on('host:status', ({ online }) => {

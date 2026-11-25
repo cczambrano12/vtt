@@ -22,7 +22,7 @@ export type TableState = Collections & {
   selfMemberId: string | null
   hostOnline: boolean
   problem: string | null
-  selectedTokenId: string | null
+  selectedTokenIds: string[]
 
   begin: (sessionId: string) => void
   setStatus: (status: ConnectionStatus, problem?: string | null) => void
@@ -30,7 +30,9 @@ export type TableState = Collections & {
   applyPatch: (patch: Patch) => PatchResult
   setPresence: (members: Member[]) => void
   setHostOnline: (online: boolean) => void
-  selectToken: (id: string | null) => void
+  selectToken: (id: string | null, additive?: boolean) => void
+  selectTokens: (ids: string[]) => void
+  clearSelection: () => void
   optimisticMove: (id: string, x: number, y: number) => void
   noteProblem: (message: string | null) => void
   end: (reason: string) => void
@@ -55,7 +57,7 @@ export const useTableStore = create<TableState>()((set, get) => ({
   selfMemberId: null,
   hostOnline: true,
   problem: null,
-  selectedTokenId: null,
+  selectedTokenIds: [],
 
   begin: (sessionId) =>
     set({
@@ -69,7 +71,7 @@ export const useTableStore = create<TableState>()((set, get) => ({
       selfMemberId: null,
       hostOnline: true,
       problem: null,
-      selectedTokenId: null,
+      selectedTokenIds: [],
     }),
 
   setStatus: (status, problem = null) => set({ status, problem }),
@@ -97,6 +99,7 @@ export const useTableStore = create<TableState>()((set, get) => ({
       selfMemberId: parsed.selfMemberId,
       online: [parsed.selfMemberId],
       problem: null,
+      selectedTokenIds: get().selectedTokenIds.filter((id) => tokens[id] !== undefined),
     })
   },
 
@@ -134,7 +137,15 @@ export const useTableStore = create<TableState>()((set, get) => ({
       return 'gap'
     }
 
-    set({ rev: patch.rev, tokens, walls, lights, members, scene })
+    set({
+      rev: patch.rev,
+      tokens,
+      walls,
+      lights,
+      members,
+      scene,
+      selectedTokenIds: current.selectedTokenIds.filter((id) => tokens[id] !== undefined),
+    })
     return 'ok'
   },
 
@@ -153,7 +164,26 @@ export const useTableStore = create<TableState>()((set, get) => ({
 
   setHostOnline: (hostOnline) => set({ hostOnline }),
 
-  selectToken: (selectedTokenId) => set({ selectedTokenId }),
+  selectToken: (id, additive = false) => {
+    if (id === null) {
+      set({ selectedTokenIds: [] })
+      return
+    }
+    const current = get().selectedTokenIds
+    if (!additive) {
+      set({ selectedTokenIds: [id] })
+      return
+    }
+    set({
+      selectedTokenIds: current.includes(id)
+        ? current.filter((entry) => entry !== id)
+        : [...current, id],
+    })
+  },
+
+  selectTokens: (selectedTokenIds) => set({ selectedTokenIds }),
+
+  clearSelection: () => set({ selectedTokenIds: [] }),
 
   optimisticMove: (id, x, y) => {
     const token = get().tokens[id]

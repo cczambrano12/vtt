@@ -46,6 +46,10 @@ log line or URL tells you the entity type at a glance. All timestamps are **epoc
 | ambient_light | real | 0..1, default 0 (dark) |
 | created_at / updated_at | integer | |
 
+`grid_size` is the square edge for `square` grids and the hex circumradius for `hex`; offsets are
+the world-pixel origin shift of the first cell. Hexes are pointy-top with a half-cell offset on
+odd rows, and the same `@vtt/shared` maths drives rendering, snapping and range measurement.
+
 ### assets
 | Column | Type | Notes |
 |---|---|---|
@@ -84,6 +88,10 @@ same `sha256` before unlinking the file.
 | conditions | text JSON | `string[]` |
 | light | text JSON, nullable | `{ enabled, radius, color, intensity }` |
 | created_at / updated_at | integer | |
+
+A player's patch is limited to `name`, `rotation`, `conditions` and `light`, and only on a token
+they own; a locked token accepts no move from a player at all. The GM may patch every field and
+drag any token. `z` must be an integer because it is used directly as the render sort key.
 
 ### walls
 | Column | Type | Notes |

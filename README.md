@@ -4,17 +4,17 @@ Browser-based virtual tabletop for playing **Shadowdark** (and other systems) re
 The GM runs it on their own laptop; players join with a link. Shared maps, tokens, 3D dice,
 dynamic shadows, and no cloud dependency.
 
-> **Status: Phase 2 — realtime table.** A GM can set up an account, create campaigns and
+> **Status: Phase 3 — map, grid and tokens.** A GM can set up an account, create campaigns and
 > scenes, upload maps, start a live session and mint invite links. Players join by link and
-> share a live table: tokens appear and move in both browsers within milliseconds, seats and
-> positions survive refresh, and the GM can lock, own or remove tokens. Dice, walls and
+> share a live table with a calibrated square or hex grid, draggable tokens with art and
+> conditions, multi-select, a Shadowdark range measure, and touch gestures. Dice, walls and
 > dynamic lighting arrive in Phases 4–6.
 
-![GM table](docs/assets/phase2-gm.png)
+![GM canvas](docs/assets/phase3-gm.png)
 
 | Player view | Invite screen |
 |---|---|
-| ![Player table](docs/assets/phase2-player.png) | ![Invite screen](docs/assets/phase1-join.png) |
+| ![Player canvas](docs/assets/phase3-player.png) | ![Invite screen](docs/assets/phase1-join.png) |
 
 ## What works now
 
@@ -32,13 +32,22 @@ dynamic shadows, and no cloud dependency.
 - **Live table** — Socket.IO room per session, snapshot + monotonic `rev` patches, presence and
   host status. GM drags anything; players drag only their own unlocked tokens. Optimistic local
   moves reconcile against the server patch; gaps trigger a resync.
-- **Survives a refresh** — `rev` and all token state live in SQLite; reconnect reloads a
-  snapshot and the same seat. Ending a session (or starting a new one) kicks every socket.
+- **Canvas map stage** — PixiJS map, grid and token layers with on-demand rendering. Square or
+  pointy-top hex calibration is persisted on the scene; fit, zoom-at-cursor, pan and Space+drag
+  all work on mouse and touch. Maps up to 6000 px load a 2048 px preview; DPR is capped at 2.
+- **Tokens** — add from the sidebar with kind, art or initials, size preset, z-order, lock and
+  owner; drag snaps to the cell centre; conditions show as glyphs on the token.
+- **Selection and menus** — click, shift-click and marquee multi-select, a token panel for the
+  current selection, right-click or long-press context menu, keyboard Escape.
+- **Measure** — drag a ruler to read feet plus the Shadowdark close/near/far band.
+- **Survives a refresh** — `rev`, calibration and all token state live in SQLite; reconnect
+  reloads a snapshot and the same seat. Ending a session (or starting a new one) kicks every
+  socket.
 - **TURN credentials** — `/api/turn` returns short-lived HMAC credentials when configured.
 
-The board is DOM/CSS-driven for Phase 2 (map, grid, tokens, pointer drag). The Phase 0 canvas
-in `apps/web/src/canvas/` is kept for the PixiJS map surface in Phase 3; the current bundle is
-~131 KB gzip.
+The table is a PixiJS canvas (`apps/web/src/table/stage.ts`) with React chrome around it. One
+change renders one frame, the grid is cached world geometry rather than a per-pan redraw, and
+100 tokens measure about 1 ms per frame on an M1 Pro. The initial bundle is ~230 KB gzip.
 
 ## Quickstart
 

@@ -66,12 +66,71 @@ export function snapToVertex(point: Point, grid: GridSpec): Point {
   return { x: grid.offsetX + nearestCol * grid.size, y: grid.offsetY + nearestRow * grid.size }
 }
 
+/* --------------------------------- hex ---------------------------------- */
+
+/**
+ * Pointy-top hexes: a vertex points up. `size` is the circumradius (centre to
+ * vertex), so the hex is `sqrt(3)·size` wide and `2·size` tall. Odd rows are
+ * shifted half a hex to the right, which is the common tabletop layout.
+ */
+export const HEX_WIDTH = Math.sqrt(3)
+
+export function hexCenter(col: number, row: number, grid: GridSpec): Point {
+  return {
+    x: grid.offsetX + grid.size * HEX_WIDTH * (col + row / 2),
+    y: grid.offsetY + grid.size * 1.5 * row,
+  }
+}
+
+export function worldToHex(point: Point, grid: GridSpec): { col: number; row: number } {
+  const x = (point.x - grid.offsetX) / grid.size
+  const y = (point.y - grid.offsetY) / grid.size
+  const q = (HEX_WIDTH / 3) * x - y / 3
+  const r = (2 / 3) * y
+  return roundHex(q, r)
+}
+
+/** Cube-coordinate rounding, which is exact at hex boundaries. */
+function roundHex(q: number, r: number): { col: number; row: number } {
+  const x = q
+  const z = r
+  const y = -x - z
+  let rx = Math.round(x)
+  let ry = Math.round(y)
+  let rz = Math.round(z)
+  const dx = Math.abs(rx - x)
+  const dy = Math.abs(ry - y)
+  const dz = Math.abs(rz - z)
+
+  if (dx > dy && dx > dz) rx = -ry - rz
+  else if (dy > dz) ry = -rx - rz
+  else rz = -rx - ry
+
+  return { col: rx, row: rz }
+}
+
+export function nearestHexCenter(point: Point, grid: GridSpec): Point {
+  const { col, row } = worldToHex(point, grid)
+  return hexCenter(col, row, grid)
+}
+
+/** Corner points of a pointy-top hex, useful for drawing. */
+export function hexCorners(center: Point, size: number): Point[] {
+  const points: Point[] = []
+  for (let i = 0; i < 6; i++) {
+    const angle = (Math.PI / 3) * i - Math.PI / 2
+    points.push({ x: center.x + Math.cos(angle) * size, y: center.y + Math.sin(angle) * size })
+  }
+  return points
+}
+
 export function clampToScene(point: Point, width: number, height: number): Point {
   return { x: clamp(point.x, 0, width), y: clamp(point.y, 0, height) }
 }
 
 export function snapPoint(point: Point, grid: GridSpec, mode: 'none' | 'vertex' | 'cell'): Point {
   if (grid.type === 'none' || mode === 'none') return point
+  if (grid.type === 'hex') return nearestHexCenter(point, grid)
   return mode === 'vertex' ? snapToVertex(point, grid) : snapToCellCenter(point, grid)
 }
 

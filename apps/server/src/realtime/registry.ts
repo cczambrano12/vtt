@@ -1,3 +1,4 @@
+import type { Scene } from '@vtt/shared'
 import { SessionRoom } from './room'
 import type { VttIoServer } from './types'
 
@@ -40,4 +41,30 @@ export function closeSessionRoom(sessionId: string, reason: string): void {
   server.to(room.name).emit('kicked', { reason })
   server.in(room.name).disconnectSockets(true)
   rooms.delete(sessionId)
+}
+
+/**
+ * Scene calibration lives on the HTTP side too (campaign editor). When the GM
+ * changes it while a table is open, push the same patch shape the socket
+ * intents use so clients stay at one revision.
+ */
+export function publishSceneUpdate(scene: Scene): void {
+  if (!server) return
+  for (const room of rooms.values()) {
+    if (room.scene.id !== scene.id) continue
+    const ops = [{ op: 'put' as const, coll: 'scene' as const, id: scene.id, data: scene }]
+    const rev = room.commit(ops)
+    server.to(room.name).emit('patch', { rev, ops })
+  }
+}
+
+/** Deleting a scene cascades its sessions, so close any rooms still attached. */
+export function closeRoomsForScene(sceneId: string, reason: string): void {
+  if (!server) return
+  for (const [sessionId, room] of rooms) {
+    if (room.scene.id !== sceneId) continue
+    server.to(room.name).emit('kicked', { reason })
+    server.in(room.name).disconnectSockets(true)
+    rooms.delete(sessionId)
+  }
 }

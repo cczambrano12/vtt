@@ -8,7 +8,7 @@ export type Camera = {
 
 export type Vec2 = { x: number; y: number }
 
-export const MIN_SCALE = 0.1
+export const MIN_SCALE = 0.02
 export const MAX_SCALE = 4
 
 export function screenToWorld(point: Vec2, camera: Camera): Vec2 {
@@ -33,6 +33,36 @@ export function zoomAt(camera: Camera, screenPoint: Vec2, factor: number): Camer
     scale,
     x: screenPoint.x - before.x * scale,
     y: screenPoint.y - before.y * scale,
+  }
+}
+
+/**
+ * Keeps the map from being panned completely out of view. When the world fits,
+ * it is centred; otherwise a margin of the map always stays on screen.
+ */
+export function clampCamera(
+  camera: Camera,
+  viewWidth: number,
+  viewHeight: number,
+  worldWidth: number,
+  worldHeight: number,
+  margin = 80,
+): Camera {
+  const spanX = worldWidth * camera.scale
+  const spanY = worldHeight * camera.scale
+  const minX = viewWidth - spanX - margin
+  const minY = viewHeight - spanY - margin
+
+  return {
+    scale: camera.scale,
+    x:
+      spanX + margin * 2 <= viewWidth
+        ? (viewWidth - spanX) / 2
+        : Math.min(margin, Math.max(minX, camera.x)),
+    y:
+      spanY + margin * 2 <= viewHeight
+        ? (viewHeight - spanY) / 2
+        : Math.min(margin, Math.max(minY, camera.y)),
   }
 }
 
