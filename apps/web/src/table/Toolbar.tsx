@@ -3,6 +3,8 @@ import type { StageReadout, Tool } from './stage'
 export type ToolbarProps = {
   tool: Tool
   isGm: boolean
+  diceOpen: boolean
+  onDice: () => void
   onTool: (tool: Tool) => void
   onFit: () => void
   onZoomIn: () => void
@@ -15,6 +17,8 @@ export type ToolbarProps = {
 export function Toolbar({
   tool,
   isGm,
+  diceOpen,
+  onDice,
   onTool,
   onFit,
   onZoomIn,
@@ -69,6 +73,16 @@ export function Toolbar({
           ☀
         </button>
       )}
+      <button
+        type="button"
+        className={`tool-btn${diceOpen ? ' active' : ''}`}
+        aria-pressed={diceOpen}
+        title="Dice (R)"
+        data-testid="tool-dice"
+        onClick={onDice}
+      >
+        ⚄
+      </button>
       <span className="tool-sep" />
       <button type="button" className="tool-btn" title="Zoom out (-)" onClick={onZoomOut}>
         −

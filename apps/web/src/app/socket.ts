@@ -1,4 +1,12 @@
-import type { ClientToServerEvents, ServerToClientEvents } from '@vtt/shared'
+import {
+  parseFormula,
+  randomToken,
+  type ClientToServerEvents,
+  type IntentPayloadMap,
+  type ServerToClientEvents,
+} from '@vtt/shared'
+import { playRoll } from '../dice/player'
+import { useDice } from '../dice/state'
 import { io, type Socket } from 'socket.io-client'
 import { useTableStore } from '../store/table'
 import { emitDragPreview } from '../table/preview'
@@ -6,6 +14,26 @@ import { emitDragPreview } from '../table/preview'
 export type TableSocket = Socket<ServerToClientEvents, ClientToServerEvents>
 
 let active: TableSocket | null = null
+
+/**
+ * Roll requests not yet answered, by request id. They are resent after a
+ * reconnect; the server answers a repeated id with the stored roll, so a roll
+ * made while the Wi-Fi blinked resolves exactly once.
+ */
+const pendingRolls = new Map<string, IntentPayloadMap['roll:request'] & { at: number }>()
+const PENDING_TTL_MS = 60_000
+
+function resendPendingRolls(socket: TableSocket): void {
+  const now = Date.now()
+  for (const [id, request] of pendingRolls) {
+    if (now - request.at > PENDING_TTL_MS) {
+      pendingRolls.delete(id)
+      continue
+    }
+    const { at: _at, ...payload } = request
+    socket.emit('roll:request', payload)
+  }
+}
 
 /** Map handshake failures to something a player can act on. */
 function explainConnectError(message: string): string {
@@ -56,6 +84,7 @@ export function connectTable(sessionId: string, memberToken?: string): TableSock
   socket.on('connect', () => {
     clearResync()
     useTableStore.getState().setStatus('live', null)
+    resendPendingRolls(socket)
   })
 
   socket.io.on('reconnect_attempt', () => {
@@ -87,6 +116,8 @@ export function connectTable(sessionId: string, memberToken?: string): TableSock
     clearResync()
     try {
       useTableStore.getState().applySnapshot(snapshot)
+      // History is shown as-is; only rolls that arrive live are animated.
+      useDice.getState().revealAll(snapshot.recentRolls.map((roll) => roll.id))
     } catch {
       useTableStore.getState().setStatus('reconnecting', 'Received a malformed table state.')
       resync()
@@ -96,6 +127,19 @@ export function connectTable(sessionId: string, memberToken?: string): TableSock
   socket.on('patch', (patch) => {
     const result = useTableStore.getState().applyPatch(patch)
     if (result === 'gap') resync()
+  })
+
+  socket.on('roll:result', ({ roll }) => {
+    pendingRolls.delete(roll.requestId)
+    let fresh = false
+    try {
+      fresh = useTableStore.getState().addRoll(roll)
+    } catch {
+      return
+    }
+    if (!fresh) return
+    // The card appears when the dice land, not before.
+    void playRoll(roll).then(() => useDice.getState().reveal(roll.id))
   })
 
   socket.on('presence', ({ members }) => {
@@ -133,6 +177,33 @@ export function disconnectTable(): void {
   active.removeAllListeners()
   active.disconnect()
   active = null
+}
+
+/**
+ * Asks the server for a roll. The formula is checked locally first so a typo
+ * gets an instant message instead of a round trip. Returns the request id, or
+ * an error message.
+ */
+export function requestRoll(input: {
+  formula: string
+  secret?: boolean
+  label?: string
+}): { requestId: string } | { error: string } {
+  try {
+    parseFormula(input.formula)
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : 'Cannot read that formula.' }
+  }
+  const request = {
+    requestId: `req_${randomToken(10)}`,
+    formula: input.formula,
+    secret: input.secret ?? false,
+    label: (input.label ?? '').slice(0, 60),
+  }
+  pendingRolls.set(request.requestId, { ...request, at: Date.now() })
+  // Offline is fine: the request waits and goes out on reconnect.
+  sendIntent('roll:request', request)
+  return { requestId: request.requestId }
 }
 
 /** Fire-and-forget intent. Returns false when the socket is not connected. */

@@ -87,6 +87,8 @@ export type StageOptions = {
   onLightRemove?: (id: string) => void
   /** The GM toggled "see what players see" (L). */
   onPreviewChange?: (on: boolean) => void
+  /** R: open the roll dialog. */
+  onRollShortcut?: () => void
 }
 
 type DragMember = { id: string; startX: number; startY: number }
@@ -1354,6 +1356,11 @@ export class TableStage {
     if ((key === 'l' || key === 'L') && this.isGm) {
       this.setPlayerPreview(!this.playerPreview)
       this.options.onPreviewChange?.(this.playerPreview)
+      return
+    }
+    if (key === 'r' || key === 'R') {
+      event.preventDefault()
+      this.options.onRollShortcut?.()
       return
     }
     if (key === 'g' || key === 'G') {

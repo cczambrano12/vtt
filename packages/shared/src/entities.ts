@@ -191,6 +191,8 @@ export type Session = z.infer<typeof Session>
 export const RollDie = z.object({
   sides: z.number().int().min(2).max(1000),
   face: z.number().int().min(1),
+  /** Rolled but not counted (the low die of an advantage roll). */
+  dropped: z.boolean().default(false),
 })
 export type RollDie = z.infer<typeof RollDie>
 
@@ -198,7 +200,10 @@ export const RollResult = z.object({
   id: z.string(),
   sessionId: z.string(),
   memberId: z.string(),
+  /** Normalised formula, e.g. `2d20kh1+3`. */
   formula: z.string(),
+  /** What the roll is for ("Attack", "STR check"); may be empty. */
+  label: z.string().max(60).default(''),
   dice: z.array(RollDie).min(1).max(100),
   modifier: z.number().int(),
   total: z.number().int(),

@@ -64,6 +64,7 @@ const snapshot = (overrides: Partial<Snapshot> = {}): Snapshot => ({
   members: [member()],
   isGm: false,
   selfMemberId: 'mem_player',
+  recentRolls: [],
   ...overrides,
 })
 
@@ -264,6 +265,28 @@ describe('table store', () => {
     useTableStore.getState().setStatus('reconnecting', 'Resyncing…')
     useTableStore.getState().applySnapshot(snapshot())
     expect(useTableStore.getState().problem).toBeNull()
+  })
+
+  it('keeps recent rolls from the snapshot and ignores a retried roll it already has', () => {
+    const roll = {
+      id: 'rol_1',
+      sessionId: SESSION,
+      memberId: 'mem_player',
+      formula: '1d20',
+      label: '',
+      dice: [{ sides: 20, face: 12, dropped: false }],
+      modifier: 0,
+      total: 12,
+      secret: false,
+      theme: 'ruby',
+      requestId: 'req_abcdefgh',
+      at: 5,
+    }
+    useTableStore.getState().applySnapshot(snapshot({ recentRolls: [roll] }))
+    expect(useTableStore.getState().rolls).toHaveLength(1)
+    expect(useTableStore.getState().addRoll(roll)).toBe(false)
+    expect(useTableStore.getState().addRoll({ ...roll, id: 'rol_2', total: 3 })).toBe(true)
+    expect(useTableStore.getState().rolls.map((entry) => entry.id)).toEqual(['rol_1', 'rol_2'])
   })
 
   it('ends the table with a reason', () => {

@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX `rolls_session_request_unique` ON `rolls` (`session_id`,`request_id`);

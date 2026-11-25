@@ -95,7 +95,7 @@ nothing is moving, dice canvas only mounted while rolling.
 | `Alt` held (wall tool) | Place points without snapping |
 | `Ctrl/⌘ Z`, `Ctrl/⌘ ⇧ Z` or `Ctrl Y` | Undo / redo wall edits (GM) |
 | `M` | Measure |
-| `R` | Open roll dialog _(Phase 6)_ |
+| `R` | Open the dice tray and focus the formula field |
 | `Esc` | Cancel current tool / close panel |
 | `Del` | Delete selection (GM) |
 

@@ -11,8 +11,8 @@ Phase 2  Realtime session ........... 6 d   ← complete
 Phase 3  Map, grid, tokens .......... 8 d   ← complete
 Phase 4  Walls, doors, table control . 6 d   ← complete
 Phase 5  Lighting & shadows ......... 9 d   ← complete
-Phase 6  Dice ....................... 4 d   ← next
-Phase 7  Screen share ............... 4 d
+Phase 6  Dice ....................... 4 d   ← complete
+Phase 7  Screen share ............... 4 d   ← next
 Phase 8  Hosting & hardening ........ 3 d
 Phase 9  Polish ..................... ongoing
                                    ≈ 49 d (≈ 10 weeks)
@@ -301,9 +301,9 @@ going in (typecheck, 76 tests, `pnpm e2e`); the fixes below are small and keep i
 |---|---|---|
 | GM cannot kick or ban a single member (only end the session or revoke invites) | FR-3 acceptance | ✅ Phase 4 |
 | Double-tap to fit and two-finger tap for the menu are not implemented | doc 06 §2 | ✅ Phase 4 |
-| `W`, `T`, `L`, `R` shortcuts not implemented (`M`, `G`, `0`/`F`, `+`/`-`, `Esc`, `Del` are) | doc 06 §7 | `W`/`T` ✅ Phase 4; `L` ✅ Phase 5; `R` Phase 6 |
+| `W`, `T`, `L`, `R` shortcuts not implemented (`M`, `G`, `0`/`F`, `+`/`-`, `Esc`, `Del` are) | doc 06 §7 | ✅ `W`/`T` Phase 4, `L` Phase 5, `R` Phase 6 |
 | Players can patch `tokens.light` with no radius or intensity cap | doc 03 tokens | ✅ Phase 5 (60 ft cap) |
-| `rolls` has no unique `(session_id, request_id)` index, so idempotency is not enforced yet | FR-7 | Phase 6 |
+| `rolls` has no unique `(session_id, request_id)` index, so idempotency is not enforced yet | FR-7 | ✅ Phase 6 |
 | A multi-token drag sends N `token:move` intents, so it produces N revisions | doc 02 §3 | ✅ Phase 4 (`token:moveMany`) |
 | Players receive every token, wall and light, so a determined player can read hidden monsters out of devtools | trust model | accepted for v1, see Risks |
 
@@ -493,41 +493,84 @@ Chromium; ≥ 40 fps on an iPad needs the manual matrix in doc 06.
 **Deferred:** explored-area memory (out of scope for v1). Per-token vision (darkvision, blinded) is
 also deferred: everyone sees by light only, as in Shadowdark's darkness rules.
 
-## Phase 6 — Dice (4 days)
+## Phase 6 — Dice (4 days) ✅ complete
 
-- Migration: unique index on `rolls(session_id, request_id)`; `roll:request` handler that returns
-  the stored roll when the same `requestId` comes back after a reconnect.
-- Formula parser in `@vtt/shared` (`NdM`, `+/-k`, `kh`/`kl` for advantage), shared by the roll
-  dialog and the server, with a cap on dice per roll.
-- Server-authoritative roll (`crypto.randomInt`), `roll:result` broadcast with per-die faces;
-  secret rolls go to the GM only, not to every socket in the room.
-- Lazy-loaded dice module, self-hosted assets, theme picker in member settings (`dice_theme`
-  already exists on `members`).
-- Cosmetic tumble + `settleToFace()` on every client; result card in a roll log. The snapshot
-  gains the last N rolls so a refreshed client sees recent history.
-- Advantage/disadvantage from the Shadowdark module; `R` opens the roll dialog.
-- Touch: tap-to-roll, no hover; audio behind first gesture.
+**Goal:** anyone rolls from a tray; everyone sees 3D dice in the roller's colours tumble and land
+on the same numbers, which the server decided.
 
-Notes carried in from Phases 4–5:
+Deliverables:
 
-- **Rolls are an event stream, not state.** `roll:result` is its own event, not a `rev` patch,
-  so a burst of rolls never forces a resync. The snapshot carries `recentRolls` for late joiners.
-  Give `roll:request` its own rate budget (e.g. 20 per 10 s) so rolling never eats the mutation
-  budget that wall and token edits share.
-- **Dice draw on their own canvas.** A DOM canvas above the Pixi stage (`pointer-events: none`),
-  mounted only while dice are on screen and disposed after they settle. It must not join the
-  Pixi render loop: the table renders on demand, and a second WebGL context on an iPad is only
-  affordable for the few seconds of a roll.
-- **Bundle headroom.** The initial bundle is ~248 KB gzip after lighting. The dice module must be
-  a dynamic `import()` (its own chunk), and the build should fail if the entry chunk passes
-  350 KB gzip, so the budget is checked by the build rather than by eye.
-- **Reduced motion** shows the result card without a tumble, like the door swing.
-- **E2E:** two browsers already run; add three socket-only clients (no extra pages, which slow
-  headless rAF) that record `roll:result` payloads, and compare all five for 100 rolls.
+| Path | Purpose |
+|---|---|
+| `packages/shared/src/dice.ts` | formula parser (`NdM`, `kh`/`kl`, `d%`, modifiers), evaluator with dropped dice, `quickFormula` (Shadowdark advantage), limits |
+| `packages/shared/src/{entities,events}.ts` | `RollDie.dropped`, `RollResult.label`, `Snapshot.recentRolls`, `roll:request.label`, `member:update` |
+| `apps/server/drizzle/0006_*.sql` | unique `rolls(session_id, request_id)` |
+| `apps/server/src/realtime/intents.ts` | idempotent `roll:request` (CSPRNG, own 20/10 s budget, secret routing), `member:update` (dice theme) |
+| `apps/server/src/realtime/room.ts` | `recentRolls` per recipient in every snapshot |
+| `apps/web/src/dice/geometry.ts` | d4–d20 polyhedra (d10 built by hand), per-face labels and UVs, `settleQuaternion` |
+| `apps/web/src/dice/overlay.ts` | the lazy 3D tray: own canvas, cosmetic tumble that lands on the server's face, self-disposal |
+| `apps/web/src/dice/{player,state}.ts` | lazy loading, reveal-after-landing, synthesized clatter behind the first gesture |
+| `apps/web/src/table/{DiceTray,DiceCards}.tsx` | roll dialog (`R`), result cards, roll log |
+| `apps/web/src/app/socket.ts` | `requestRoll` with resend-on-reconnect |
+| `scripts/check-bundle.ts` | `pnpm build` fails if first paint passes 350 KB gzip or contains three.js |
+| tests | `dice.test.ts` (8), `dice-geometry.test.ts` (14), `phase6.test.ts` (7), store (1) |
 
-**Acceptance:** five clients show identical numbers for 100 consecutive rolls; spectator sees the
-roller's theme; a roll during a reconnect resolves exactly once (idempotency key); a secret roll
-never reaches a player socket; the initial bundle stays under 350 KB gzip.
+**Acceptance** — verified by `pnpm e2e` and the integration tests:
+
+- **Five clients, 100 rolls, identical numbers.** The GM page, the player page and three bare
+  socket clients each rolled 20 times. All five saw the same 100 rolls, compared by id, faces,
+  total and theme.
+- **The spectator sees the roller's theme.** The player picks emerald; the GM's copy of their
+  roll carries `emerald`.
+- **A roll during a reconnect resolves once.** A client sends a request and drops its socket;
+  the new socket resends the same `requestId` and gets the same roll back. The GM sees exactly one
+  roll with that id. (Integration test: the retry is answered to the requester only.)
+- **Secret rolls never reach a player.** Checked live (E2E) and in snapshot history (integration).
+- **Dice are lazy and tidy.** The dice chunk is not loaded until the first roll. The canvas
+  appears for the roll, both result cards show the server's total, and the canvas and its WebGL
+  context are gone a few seconds later.
+- **Advantage** rolls `2d20kh1` and keeps the higher die.
+- **Bundle:** first paint 310 KB gzip (entry 243 KB plus the Pixi chunks it preloads); the dice
+  chunk with three.js is a separate 133 KB gzip. `pnpm build` enforces both.
+- Every face of every die settles toward the camera with its number upright (unit-tested per
+  face); opposite faces sum to n + 1.
+- `pnpm typecheck`, `pnpm test` (160 tests) and `pnpm build` are green; zero console errors.
+
+![Dice](assets/phase6-dice.png)
+
+### Phase 6 build notes
+
+- **three.js, not dice-box.** `@3d-dice/dice-box` decides results by physics and loads assets
+  from a CDN by default; both fight "server decides, self-host everything". Plain three.js
+  (one dependency) plus hand-built shapes gives a tumble that is constructed to end on the
+  server's face: rotation = `settle · spin(axis, angle · (1 − ease(t)))`, so the spin decays to
+  exactly the settle pose at t = 1. No physics engine, no assets; labels are canvas textures.
+- **The d10 is built, not imported.** three.js has no pentagonal trapezohedron. Two apexes and
+  two staggered rings of five vertices; the ring offset `a = h(1 − cos 36°)/(1 + cos 36°)` makes
+  each kite planar (the face-grouping test proves it: exactly 10 faces). A d100 is shown as tens
+  and units d10s; sizes with no physical die (d3, d7…) only appear on the card.
+- **Rolls are events, not state.** `roll:result` is its own event, outside `rev`, so a burst of
+  rolls never forces a resync. Snapshots carry the last 30 rolls the recipient may see.
+- **Idempotency lives in the database.** The unique `(session_id, request_id)` index backs the
+  check; a repeated id from the same member gets the stored roll, a repeated id from someone else
+  is refused. The client keeps unanswered requests and resends them on reconnect (for up to
+  60 s).
+- **Cards wait for the dice.** A live roll is "rolling…" in the log until its dice land; then the
+  card pops. History from a snapshot never animates or pops.
+- **Separate canvas, separate lifetime.** The overlay has its own WebGL context, lives only while
+  dice are on screen (1.6 s hold, 0.3 s fade), then disposes its renderer and forces context loss.
+  The Pixi table keeps rendering on demand underneath; neither loop drives the other.
+- **Formula typos are caught twice.** The tray parses locally for an instant message; the server
+  parses again because the client is not trusted. Digits split by a space (`1d20 2`) are an
+  error, not a d202.
+- **Themes come from the system definition** (`shadowdark.diceThemes`), as decision D-3 intends;
+  the server validates a theme against the campaign's system.
+- **Sound** is a few bursts of filtered noise synthesized with WebAudio (no files). The audio
+  context is only created on the first pointer gesture; a tray switch mutes it.
+- **Reduced motion** skips the tumble; the card appears at once.
+
+**Deferred:** rolling straight from a stat (no character sheet in v1); chat (`chat_messages` is
+ready); dice that collide with each other (cosmetic only, not needed for FR-7).
 
 ## Phase 7 — Screen share (4 days)
 
@@ -537,6 +580,24 @@ never reaches a player socket; the initial bundle stays under 350 KB gzip.
   connection-state UI.
 - Low-fps/high-detail constraints; pause/resume; stop broadcast on disconnect.
 - Fallback UX when UDP is blocked: "share this map as an image instead".
+
+Notes carried in from Phases 5–6:
+
+- **Targeted relays already exist.** `room.socketsWhere()` (added for secret rolls) addresses
+  one member's sockets; signalling uses it instead of broadcasting. A member with two tabs gets
+  one peer connection per socket, keyed by socket id, not member id.
+- **Own rate budget.** ICE candidates arrive in bursts that would trip the 50/s ephemeral budget
+  shared with drag previews; give `rtc:*` its own (e.g. 200 per 10 s), as rolls have theirs.
+- **Reconnects renegotiate from presence.** When a member's socket rejoins while a share is
+  live, the GM's client sees the presence change and sends that socket a fresh offer; the share
+  itself keeps running.
+- **A `<video>` overlay, not canvas.** The shared screen is a DOM `<video>` above the stage (like
+  the dice canvas, `pointer-events: none` except its own controls), so it costs nothing to the
+  Pixi or dice render loops.
+- **E2E with fake media.** Chromium's `--use-fake-device-for-media-stream`,
+  `--use-fake-ui-for-media-stream` and `--auto-select-desktop-capture-source` let the run share a
+  synthetic screen and assert decoded frames on the player (`getVideoPlaybackQuality`). TURN
+  relaying cannot be exercised on loopback; it stays in the manual pre-session checklist (doc 05).
 
 **Acceptance:** 720p @ 8 fps visible to 5 players with GM upload < 6 Mbps; survives a player
 reconnect without restarting the share.

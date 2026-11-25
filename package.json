@@ -11,7 +11,7 @@
     "dev": "pnpm --parallel --filter @vtt/server --filter @vtt/web dev",
     "dev:server": "pnpm --filter @vtt/server dev",
     "dev:web": "pnpm --filter @vtt/web dev",
-    "build": "pnpm --filter @vtt/web build",
+    "build": "pnpm --filter @vtt/web build && tsx scripts/check-bundle.ts",
     "start": "pnpm --filter @vtt/server start",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r --if-present test",

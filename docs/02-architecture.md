@@ -210,13 +210,24 @@ register).
 
 ## 6. Dice (FR-7)
 
-- Server rolls with `crypto.randomInt` per die, stores the roll, broadcasts `roll:result`
-  with formula, per-die faces, total, and the roller's dice theme.
-- Every client (including the roller) plays a cosmetic tumble and **settles each die to the
-  authoritative face**. No physics result is trusted.
-- Theme travels with the roll, so spectators see your dice in your colours.
-- Lazy-load the three.js/dice module on the first roll (≈ 600 KB gzip, keeps first paint fast).
-- Self-host dice-box assets (it defaults to a CDN).
+- The formula grammar lives in `@vtt/shared/dice` (`NdM`, `kh`/`kl`, `d%`, ± constants; at most
+  50 dice). The tray checks it locally; the server parses it again and rolls each die with
+  `crypto.randomInt`.
+- `roll:request` carries a client-chosen `requestId`. A unique `(session_id, request_id)` index
+  makes it idempotent: a request resent after a reconnect returns the stored roll to the sender
+  and nobody sees a second one. Rolling has its own rate budget (20 per 10 s).
+- `roll:result` is an event, not a `rev` patch. Public rolls go to the room; secret rolls only to
+  the GM's sockets and the roller's. Snapshots include the last 30 rolls the recipient may see.
+- Every client (including the roller) plays a cosmetic tumble whose rotation is constructed to
+  end on the authoritative face: `settle · spin(axis, angle · (1 − ease(t)))`. No physics result
+  is consulted, because there is no physics.
+- Dice shapes are built with three.js (d10 by hand); faces carry canvas-texture labels in the
+  roller's theme, taken from the campaign system's `diceThemes`.
+- The dice module (three.js included, ~133 KB gzip) is a dynamic import loaded on the first roll.
+  It draws on its own canvas, mounted while dice are on screen and disposed (renderer and WebGL
+  context) about two seconds after they land. `pnpm build` fails if three.js reaches the
+  first-paint bundle or that bundle passes 350 KB gzip.
+- The result card appears when the dice land; reduced motion shows it at once.
 
 Upgrade path if frame-identical tumbles are ever required: deterministic fixed-timestep
 physics + shared seed. Not planned.
@@ -278,7 +289,7 @@ a versioned `hooks` field then — not before.
 | Table render (100 tokens) | 0.4–1.1 ms/frame measured on M1 Pro GPU; 59–60 fps moving-camera sample |
 | Texture memory | < 128 MB (iOS Safari tab kill threshold) |
 | Server RSS | < 300 MB with 8 players |
-| Bundle (initial) | < 350 KB gzip; dice/three lazy-loaded |
+| Bundle (initial) | < 350 KB gzip (310 KB measured, enforced by `pnpm build`); dice/three lazy-loaded (133 KB) |
 
 ## 11. Failure modes and behaviour
 

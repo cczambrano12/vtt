@@ -186,9 +186,11 @@ disables redisplay without breaking joins.
 `rolls(id, session_id, member_id, request_id, formula, results_json, total, secret, created_at)`
 `chat_messages(id, session_id, member_id, body, roll_id, created_at)`
 
-`secret` marks GM-only rolls; the server sends them to the GM only. Phase 6 adds a unique index
-on `(session_id, request_id)` so a retried `roll:request` returns the stored roll instead of
-rolling again.
+`results_json` holds `{ dice: { sides, face, dropped }[], modifier, label, theme }`; the theme is
+captured at roll time so history keeps the colours it was rolled in. `formula` is normalised
+(`2d20kh1+3`). `secret` rolls are delivered to the GM and the roller only, live and in snapshot
+history. A unique index on `(session_id, request_id)` makes `roll:request` idempotent: a retried
+id from the same member returns the stored roll; from another member it is refused.
 
 ### users
 | Column | Type | Notes |
@@ -255,7 +257,8 @@ Everything crossing the boundary is validated on **both** sides from
 | `light:remove` | `{ id }` | GM |
 | `scene:update` | `{ patch }` | GM |
 | `member:kick` | `{ memberId }` | GM |
-| `roll:request` | `{ formula, secret? }` | any |
+| `roll:request` | `{ requestId, formula, secret?, label? }` | any; own rate budget |
+| `member:update` | `{ diceTheme }` | self |
 | `drag:preview` | `{ id, x, y }` | owner / GM | *ephemeral* |
 | `cursor` | `{ x, y }` | any | *ephemeral* |
 | `measure` | `{ from, to }` | any | *ephemeral* |
@@ -264,10 +267,10 @@ Everything crossing the boundary is validated on **both** sides from
 
 | Event | Payload |
 |---|---|
-| `snapshot` | `{ rev, scene, tokens, walls, lights, members, isGm, selfMemberId }` |
+| `snapshot` | `{ rev, scene, tokens, walls, lights, members, isGm, selfMemberId, recentRolls }` |
 | `patch` | `{ rev, ops: PatchOp[] }` |
 | `presence` | `{ members }` |
-| `roll:result` | `{ roll }` |
+| `roll:result` | `{ roll }` (an event, outside `rev`; secret rolls to GM + roller only) |
 | `host:status` | `{ online }` |
 | `kicked` | `{ reason }` |
 | `error` | `{ code, message }` |

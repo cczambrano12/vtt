@@ -22,6 +22,9 @@ import { MeasureHud } from '../table/MeasureHud'
 import { LightingPanel, Sidebar } from '../table/Sidebar'
 import { TableStage } from '../table/TableStage'
 import { Toolbar } from '../table/Toolbar'
+import { useDice } from '../dice/state'
+import { DiceCards } from '../table/DiceCards'
+import { DiceTray } from '../table/DiceTray'
 import { LightPanel } from '../table/LightPanel'
 import { WallPanel } from '../table/WallPanel'
 import type { WallEditor, WallEditorState } from '../table/walls/editor'
@@ -117,6 +120,8 @@ function TableScreen({
   const tokens = useTableStore((state) => state.tokens)
   const walls = useTableStore((state) => state.walls)
   const lights = useTableStore((state) => state.lights)
+  const rolls = useTableStore((state) => state.rolls)
+  const diceOpen = useDice((state) => state.trayOpen)
   const members = useTableStore((state) => state.members)
   const online = useTableStore((state) => state.online)
   const status = useTableStore((state) => state.status)
@@ -342,11 +347,14 @@ function TableScreen({
           onLightSelect={setSelectedLightId}
           onLightRemove={(id) => sendIntent('light:remove', { id })}
           onPreviewChange={setPlayerPreview}
+          onRollShortcut={() => useDice.getState().openForTyping()}
         />
 
         <Toolbar
           tool={tool}
           isGm={isGm}
+          diceOpen={diceOpen}
+          onDice={() => useDice.getState().setTray(!diceOpen)}
           onTool={setTool}
           onFit={() => stageRef.current?.fit()}
           onZoomIn={() => stageRef.current?.zoomBy(1.2)}
@@ -357,6 +365,17 @@ function TableScreen({
         />
 
         <MeasureHud measure={measure} active={tool === 'measure'} />
+
+        {diceOpen && (
+          <DiceTray
+            isGm={isGm}
+            self={self}
+            members={members}
+            rolls={rolls}
+            onClose={() => useDice.getState().setTray(false)}
+          />
+        )}
+        <DiceCards rolls={rolls} members={members} />
 
         {sidebarOpen && (
           <Sidebar

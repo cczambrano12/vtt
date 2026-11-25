@@ -4,18 +4,21 @@ Browser-based virtual tabletop for playing **Shadowdark** (and other systems) re
 The GM runs it on their own laptop; players join with a link. Shared maps, tokens, 3D dice,
 dynamic shadows, and no cloud dependency.
 
-> **Status: Phase 5 — dynamic lighting.** A GM can set up an account, create campaigns and
+> **Status: Phase 6 — dice.** A GM can set up an account, create campaigns and
 > scenes, upload maps, start a live session and mint invite links. Players join by link and share
 > a live table with a calibrated grid, draggable tokens, a Shadowdark range measure and touch
 > gestures. The GM draws walls and doors; the map starts dark, torches and fixed lights reveal
 > it, walls and closed doors cast shadows, and players see black outside the light while the GM
-> sees a dimmed map. Dice arrive in Phase 6.
+> sees a dimmed map. Everyone rolls 3D dice in their own colours, and every screen shows the same
+> server-decided numbers. Screen share and hosting hardening arrive in Phases 7–8.
 
 | Player view (torch, door shadow) | GM view (dimmed) |
 |---|---|
 | ![Player canvas](docs/assets/phase5-player.png) | ![GM canvas](docs/assets/phase5-gm.png) |
 
-![GM drawing walls](docs/assets/phase4-gm.png)
+| Dice | GM drawing walls |
+|---|---|
+| ![Dice](docs/assets/phase6-dice.png) | ![GM drawing walls](docs/assets/phase4-gm.png) |
 
 ## What works now
 
@@ -54,6 +57,11 @@ dynamic shadows, and no cloud dependency.
   through. Players see black outside the light and cannot see or select tokens in the dark; the
   GM sees a dimmed map and can press `L` to see exactly what players see. Ambient levels: dark,
   dim, twilight, day.
+- **Dice** — a tray (`R` or the ⚄ button) with one-tap d4–d100, Shadowdark advantage and
+  disadvantage, a modifier, and any formula (`2d6+1`, `4d6kh3`, `d%`). The server rolls with a
+  CSPRNG; everyone sees the same 3D dice tumble and land on those numbers, in the roller's chosen
+  theme, then a result card. GM-only secret rolls, a roll log, and a reconnect never doubles a
+  roll. The 3D module loads on the first roll and unloads after the dice settle.
 - **Table control** — GM roster with a two-tap kick; a kicked device cannot rejoin the session.
   Double-tap fits the map; a two-finger tap opens the menu on touch screens.
 - **Survives a refresh** — `rev`, calibration and all token state live in SQLite; reconnect
@@ -66,7 +74,8 @@ routes input, one module per layer (map, grid, walls, tokens), a HUD, and a wall
 no Pixi in it, and a lightmap layer. One change renders one frame, grid and walls are cached
 world geometry rather than a per-pan redraw, and shadow polygons are recomputed only when a light
 or a nearby wall changes. 12 lights, 2000 wall segments and 100 tokens measure about 2.6 ms per
-frame on an M1 Pro. The initial bundle is ~248 KB gzip.
+frame on an M1 Pro. First paint is ~310 KB gzip (budget 350, enforced by `pnpm build`); the dice
+module with three.js is a separate ~133 KB chunk loaded on the first roll.
 
 ## Quickstart
 
@@ -90,7 +99,7 @@ pnpm preflight
 | Command | What it does |
 |---|---|
 | `pnpm dev` | Server (`:3000`) + Vite web (`:5173`) in watch mode |
-| `pnpm build` | Build the web app into `apps/web/dist` |
+| `pnpm build` | Build the web app into `apps/web/dist` and check the first-paint bundle budget |
 | `pnpm start` | Start the server (serves `apps/web/dist` if present) |
 | `pnpm serve` | Build if needed, then run the server under `caffeinate` (macOS) |
 | `pnpm test` | Vitest across packages |

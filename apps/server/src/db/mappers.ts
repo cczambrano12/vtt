@@ -1,6 +1,27 @@
-import type { Asset, Campaign, Light, Member, Scene, Session, Token, Wall } from '@vtt/shared'
+import type {
+  Asset,
+  Campaign,
+  Light,
+  Member,
+  RollDie,
+  RollResult,
+  Scene,
+  Session,
+  Token,
+  Wall,
+} from '@vtt/shared'
 import type { InferSelectModel } from 'drizzle-orm'
-import type { assets, campaigns, lights, members, scenes, sessions, tokens, walls } from './schema'
+import type {
+  assets,
+  campaigns,
+  lights,
+  members,
+  rolls,
+  scenes,
+  sessions,
+  tokens,
+  walls,
+} from './schema'
 
 type CampaignRow = InferSelectModel<typeof campaigns>
 type SceneRow = InferSelectModel<typeof scenes>
@@ -10,6 +31,28 @@ type MemberRow = InferSelectModel<typeof members>
 type TokenRow = InferSelectModel<typeof tokens>
 type WallRow = InferSelectModel<typeof walls>
 type LightRow = InferSelectModel<typeof lights>
+type RollRow = InferSelectModel<typeof rolls>
+
+/** What `rolls.results` holds: everything about a roll that is not its own column. */
+export type StoredRoll = { dice: RollDie[]; modifier: number; label: string; theme: string }
+
+export function toRoll(row: RollRow): RollResult {
+  const stored = row.results as Partial<StoredRoll>
+  return {
+    id: row.id,
+    sessionId: row.sessionId,
+    memberId: row.memberId,
+    formula: row.formula,
+    label: stored.label ?? '',
+    dice: stored.dice ?? [],
+    modifier: stored.modifier ?? 0,
+    total: row.total,
+    secret: row.secret,
+    theme: stored.theme ?? 'ruby',
+    requestId: row.requestId,
+    at: row.createdAt,
+  }
+}
 
 export function toCampaign(row: CampaignRow): Campaign {
   return {

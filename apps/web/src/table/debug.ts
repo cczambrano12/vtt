@@ -1,6 +1,8 @@
-import type { TokenCreate } from '@vtt/shared'
+import type { RollResult, TokenCreate } from '@vtt/shared'
 import { screenToWorld } from '../canvas/coords'
-import { sendIntent } from '../app/socket'
+import { requestRoll, sendIntent } from '../app/socket'
+import { diceOverlayActive } from '../dice/player'
+import { useDice } from '../dice/state'
 import { useTableStore } from '../store/table'
 import { TableStage, type Tool } from './stage'
 import { tokenSizeForCells } from './token-visuals'
@@ -30,6 +32,11 @@ export type VttDebug = {
   canSee: (x: number, y: number) => boolean
   preview: (on: boolean) => void
   input: () => ReturnType<TableStage['inputState']>
+  roll: (formula: string, secret?: boolean) => string | null
+  diceActive: () => boolean
+  revealed: () => Record<string, number>
+  /** Every roll this page has received, beyond the store's 50-roll history. */
+  allRolls: () => RollResult[]
   screenSize: () => { width: number; height: number }
   perf: () => ReturnType<TableStage['perf']>
   bench: (frames?: number) => ReturnType<TableStage['bench']>
@@ -48,6 +55,13 @@ declare global {
 export function installDebug(stage: TableStage): () => void {
   if (typeof window === 'undefined') return () => {}
   if (!new URLSearchParams(window.location.search).has('debug')) return () => {}
+
+  const seenRolls = new Map<string, RollResult>()
+  const record = (rolls: RollResult[]) => {
+    for (const roll of rolls) seenRolls.set(roll.id, roll)
+  }
+  record(useTableStore.getState().rolls)
+  const stopRecording = useTableStore.subscribe((state) => record(state.rolls))
 
   const api: VttDebug = {
     ready: () => stage.isReady(),
@@ -83,6 +97,13 @@ export function installDebug(stage: TableStage): () => void {
     canSee: (x, y) => stage.canSee({ x, y }),
     preview: (on) => stage.setPlayerPreview(on),
     input: () => stage.inputState(),
+    roll: (formula, secret) => {
+      const result = requestRoll({ formula, secret })
+      return 'requestId' in result ? result.requestId : null
+    },
+    diceActive: () => diceOverlayActive(),
+    revealed: () => useDice.getState().revealed,
+    allRolls: () => [...seenRolls.values()],
     screenSize: () => stage.screenSize(),
     perf: () => stage.perf(),
     bench: (frames) => stage.bench(frames),
@@ -120,6 +141,7 @@ export function installDebug(stage: TableStage): () => void {
 
   window.__vtt = api
   return () => {
+    stopRecording()
     if (window.__vtt === api) delete window.__vtt
   }
 }

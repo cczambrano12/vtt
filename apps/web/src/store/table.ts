@@ -1,4 +1,4 @@
-import { Light, Member, Patch, Scene, Snapshot, Token, Wall } from '@vtt/shared'
+import { Light, Member, Patch, RollResult, Scene, Snapshot, Token, Wall } from '@vtt/shared'
 import { create } from 'zustand'
 
 export type ConnectionStatus = 'connecting' | 'live' | 'reconnecting' | 'offline' | 'ended'
@@ -23,6 +23,8 @@ export type TableState = Collections & {
   hostOnline: boolean
   problem: string | null
   selectedTokenIds: string[]
+  /** Recent rolls this client may see, oldest first. */
+  rolls: RollResult[]
 
   begin: (sessionId: string) => void
   setStatus: (status: ConnectionStatus, problem?: string | null) => void
@@ -35,8 +37,12 @@ export type TableState = Collections & {
   clearSelection: () => void
   optimisticMove: (id: string, x: number, y: number) => void
   noteProblem: (message: string | null) => void
+  /** Adds a live roll; returns false when it is already known (a retried request). */
+  addRoll: (roll: RollResult) => boolean
   end: (reason: string) => void
 }
+
+const ROLL_HISTORY = 50
 
 const emptyCollections = (): Collections => ({ tokens: {}, walls: {}, lights: {}, members: {} })
 
@@ -58,6 +64,7 @@ export const useTableStore = create<TableState>()((set, get) => ({
   hostOnline: true,
   problem: null,
   selectedTokenIds: [],
+  rolls: [],
 
   begin: (sessionId) =>
     set({
@@ -72,6 +79,7 @@ export const useTableStore = create<TableState>()((set, get) => ({
       hostOnline: true,
       problem: null,
       selectedTokenIds: [],
+      rolls: [],
     }),
 
   setStatus: (status, problem = null) => set({ status, problem }),
@@ -102,6 +110,7 @@ export const useTableStore = create<TableState>()((set, get) => ({
       // recovering from a reconnect clears the stale connection message.
       problem: get().status === 'live' ? get().problem : null,
       selectedTokenIds: get().selectedTokenIds.filter((id) => tokens[id] !== undefined),
+      rolls: parsed.recentRolls,
     })
   },
 
@@ -199,6 +208,13 @@ export const useTableStore = create<TableState>()((set, get) => ({
   },
 
   noteProblem: (problem) => set({ problem }),
+
+  addRoll: (roll) => {
+    const parsed = RollResult.parse(roll)
+    if (get().rolls.some((entry) => entry.id === parsed.id)) return false
+    set({ rolls: [...get().rolls, parsed].slice(-ROLL_HISTORY) })
+    return true
+  },
 
   end: (reason) => set({ status: 'ended', problem: reason }),
 }))

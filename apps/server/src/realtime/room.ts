@@ -1,10 +1,12 @@
-import type { Light, Member, PatchOp, Scene, Snapshot, Token, Wall } from '@vtt/shared'
+import type { Light, Member, PatchOp, RollResult, Scene, Snapshot, Token, Wall } from '@vtt/shared'
 import { newId } from '@vtt/shared'
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, desc, eq, isNull } from 'drizzle-orm'
 import { db } from '../db/client'
-import { toLight, toMember, toScene, toToken, toWall } from '../db/mappers'
+import { toLight, toMember, toRoll, toScene, toToken, toWall } from '../db/mappers'
 import {
+  campaigns as campaignsTable,
   lights as lightsTable,
+  rolls as rollsTable,
   members as membersTable,
   scenes as scenesTable,
   sessions as sessionsTable,
@@ -26,6 +28,8 @@ type SocketSeat = {
 export class SessionRoom {
   readonly name: string
   readonly campaignId: string
+  /** The campaign's ruleset, for dice themes and anything else system-driven. */
+  readonly systemId: string
   rev: number
   scene: Scene
   readonly tokens = new Map<string, Token>()
@@ -37,6 +41,7 @@ export class SessionRoom {
   private constructor(
     readonly sessionId: string,
     campaignId: string,
+    systemId: string,
     rev: number,
     scene: Scene,
     members: Member[],
@@ -46,6 +51,7 @@ export class SessionRoom {
   ) {
     this.name = `session:${sessionId}`
     this.campaignId = campaignId
+    this.systemId = systemId
     this.rev = rev
     this.scene = scene
     for (const member of members) this.members.set(member.id, member)
@@ -83,9 +89,16 @@ export class SessionRoom {
       .where(eq(lightsTable.sceneId, session.sceneId))
       .all()
 
+    const campaign = db
+      .select({ systemId: campaignsTable.systemId })
+      .from(campaignsTable)
+      .where(eq(campaignsTable.id, session.campaignId))
+      .get()
+
     return new SessionRoom(
       sessionId,
       session.campaignId,
+      campaign?.systemId ?? 'shadowdark',
       session.rev,
       toScene(sceneRow),
       memberRows.map(toMember),
@@ -114,6 +127,11 @@ export class SessionRoom {
   /** Socket ids currently seated as `memberId`. */
   socketsOf(memberId: string): string[] {
     return [...this.seats].filter(([, seat]) => seat.memberId === memberId).map(([id]) => id)
+  }
+
+  /** Socket ids whose seat matches, e.g. the GM's sockets for a secret roll. */
+  socketsWhere(match: (seat: { memberId: string; role: Member['role'] }) => boolean): string[] {
+    return [...this.seats].filter(([, seat]) => match(seat)).map(([id]) => id)
   }
 
   get size(): number {
@@ -146,7 +164,24 @@ export class SessionRoom {
       members: [...this.members.values()],
       isGm,
       selfMemberId,
+      recentRolls: this.recentRolls(selfMemberId, isGm),
     }
+  }
+
+  /** The last rolls this member may see: secret ones only for the GM and the roller. */
+  recentRolls(selfMemberId: string, isGm: boolean, limit = 30): RollResult[] {
+    const rows = db
+      .select()
+      .from(rollsTable)
+      .where(eq(rollsTable.sessionId, this.sessionId))
+      .orderBy(desc(rollsTable.createdAt), desc(rollsTable.id))
+      .limit(limit * 2)
+      .all()
+    return rows
+      .map(toRoll)
+      .filter((roll) => !roll.secret || isGm || roll.memberId === selfMemberId)
+      .slice(0, limit)
+      .reverse()
   }
 
   /* ----------------------------- write side ----------------------------- */

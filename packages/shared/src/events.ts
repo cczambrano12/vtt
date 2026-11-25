@@ -51,6 +51,8 @@ export const Snapshot = z.object({
   isGm: z.boolean(),
   /** The member row this socket is seated as (GM or player). */
   selfMemberId: z.string(),
+  /** Latest rolls this recipient may see, oldest first (secret ones only for the GM and roller). */
+  recentRolls: z.array(RollResult).max(50).default([]),
 })
 export type Snapshot = z.infer<typeof Snapshot>
 
@@ -91,11 +93,19 @@ export const IntentPayloads = {
   'scene:update': z.object({ patch: ScenePatch }),
   /** GM removes a player; their seat is refused for the rest of the session. */
   'member:kick': z.object({ memberId: z.string() }),
+  /**
+   * A roll. `requestId` is chosen by the client and makes the request
+   * idempotent: resending it after a reconnect returns the stored roll.
+   * `secret` rolls reach only the GM and the roller.
+   */
   'roll:request': z.object({
     requestId: z.string().min(8).max(64),
     formula: z.string().min(1).max(120),
     secret: z.boolean().default(false),
+    label: z.string().max(60).default(''),
   }),
+  /** A member changes their own seat settings. */
+  'member:update': z.object({ diceTheme: z.string().max(40) }),
   // Ephemeral — never persisted, never part of `rev`.
   'drag:preview': z.object({ id: z.string(), x: z.number(), y: z.number() }),
   cursor: z.object({ x: z.number(), y: z.number() }),

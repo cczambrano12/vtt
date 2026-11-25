@@ -205,7 +205,11 @@ export const rolls = sqliteTable(
     secret: integer('secret', { mode: 'boolean' }).notNull().default(false),
     createdAt: integer('created_at').notNull().$defaultFn(now),
   },
-  (t) => [index('rolls_session_idx').on(t.sessionId)],
+  (t) => [
+    index('rolls_session_idx').on(t.sessionId),
+    // A retried request (same client-chosen id) must find the stored roll.
+    uniqueIndex('rolls_session_request_unique').on(t.sessionId, t.requestId),
+  ],
 )
 
 export const chatMessages = sqliteTable(

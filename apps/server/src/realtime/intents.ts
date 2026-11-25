@@ -1,7 +1,12 @@
 import {
+  evaluateFormula,
   feetToPixels,
   firstBlockingWall,
+  FormulaError,
+  getSystem,
   IntentPayloads,
+  parseFormula,
+  type RollResult,
   PLAYER_LIGHT_MAX_FEET,
   newId,
   type PatchOp,
@@ -11,7 +16,8 @@ import {
   type Wall,
   type Light,
 } from '@vtt/shared'
-import { eq } from 'drizzle-orm'
+import { randomInt } from 'node:crypto'
+import { and, eq } from 'drizzle-orm'
 import type { FastifyBaseLogger } from 'fastify'
 import type { z } from 'zod'
 import { db } from '../db/client'
@@ -19,8 +25,10 @@ import {
   assets,
   lights as lightsTable,
   members as membersTable,
+  rolls as rollsTable,
   walls as wallsTable,
 } from '../db/schema'
+import { toRoll, type StoredRoll } from '../db/mappers'
 import { IntentError } from './errors'
 import type { SessionRoom } from './room'
 import type { SocketIdentity } from './identity'
@@ -65,6 +73,8 @@ export function registerIntents(ctx: IntentContext): void {
   // Resync has its own budget: a client that hit the mutation limit must still
   // be able to fetch a snapshot and recover.
   const resyncBudget = bucket(10, 10_000)
+  // Rolling has its own budget so a dice-happy table never starves edits.
+  const rollBudget = bucket(20, 10_000)
 
   const fail = (code: ServerErrorCode, message: string) => socket.emit('error', { code, message })
 
@@ -385,7 +395,109 @@ export function registerIntents(ctx: IntentContext): void {
     emitPatch([{ op: 'put', coll: 'scene', id: next.id, data: next }])
   })
 
+  /* --------------------------------- dice --------------------------------- */
+
+  /** Public rolls go to the room; secret ones to the GM's sockets and the roller's. */
+  function deliverRoll(roll: RollResult): void {
+    if (!roll.secret) {
+      io.to(room.name).emit('roll:result', { roll })
+      return
+    }
+    const targets = room.socketsWhere(
+      (seat) => seat.role === 'gm' || seat.memberId === roll.memberId,
+    )
+    for (const id of targets) io.sockets.sockets.get(id)?.emit('roll:result', { roll })
+  }
+
+  on(
+    'roll:request',
+    (payload) => {
+      const self = requireMemberId()
+
+      // Idempotency: a request retried after a reconnect gets the stored roll
+      // back instead of a second, different result.
+      const existing = db
+        .select()
+        .from(rollsTable)
+        .where(
+          and(
+            eq(rollsTable.sessionId, room.sessionId),
+            eq(rollsTable.requestId, payload.requestId),
+          ),
+        )
+        .get()
+      if (existing) {
+        if (existing.memberId !== self) throw new IntentError('invalid', 'That roll id is taken.')
+        socket.emit('roll:result', { roll: toRoll(existing) })
+        return
+      }
+
+      let parsed
+      try {
+        parsed = parseFormula(payload.formula)
+      } catch (error) {
+        if (error instanceof FormulaError) throw new IntentError('invalid', error.message)
+        throw error
+      }
+      // The only source of truth for the numbers: a CSPRNG on the server.
+      const result = evaluateFormula(parsed, (sides) => randomInt(1, sides + 1))
+      const roll: RollResult = {
+        id: newId('rol'),
+        sessionId: room.sessionId,
+        memberId: self,
+        formula: parsed.text,
+        label: payload.label.trim(),
+        dice: result.dice,
+        modifier: result.modifier,
+        total: result.total,
+        secret: payload.secret,
+        theme: room.members.get(self)?.diceTheme ?? 'ruby',
+        requestId: payload.requestId,
+        at: Date.now(),
+      }
+      const stored: StoredRoll = {
+        dice: roll.dice,
+        modifier: roll.modifier,
+        label: roll.label,
+        theme: roll.theme,
+      }
+      db.insert(rollsTable)
+        .values({
+          id: roll.id,
+          sessionId: roll.sessionId,
+          memberId: roll.memberId,
+          requestId: roll.requestId,
+          formula: roll.formula,
+          results: stored,
+          total: roll.total,
+          secret: roll.secret,
+          createdAt: roll.at,
+        })
+        .run()
+      deliverRoll(roll)
+    },
+    rollBudget,
+  )
+
   /* ------------------------------- members -------------------------------- */
+
+  on('member:update', (payload) => {
+    const self = requireMemberId()
+    const member = room.members.get(self)
+    if (!member) throw new IntentError('not_found', 'You are not seated at this table.')
+    const themes = getSystem(room.systemId).diceThemes
+    if (!themes.some((theme) => theme.id === payload.diceTheme)) {
+      throw new IntentError('invalid', 'Unknown dice theme.')
+    }
+    if (member.diceTheme === payload.diceTheme) return
+    db.update(membersTable)
+      .set({ diceTheme: payload.diceTheme })
+      .where(eq(membersTable.id, self))
+      .run()
+    const next = { ...member, diceTheme: payload.diceTheme }
+    room.upsertMember(next)
+    emitPatch([{ op: 'put', coll: 'members', id: self, data: next }])
+  })
 
   on('member:kick', (payload) => {
     requireGm()

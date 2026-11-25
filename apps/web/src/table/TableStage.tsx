@@ -42,6 +42,7 @@ export type TableStageProps = {
   onLightSelect?: (id: string | null) => void
   onLightRemove?: (id: string) => void
   onPreviewChange?: (on: boolean) => void
+  onRollShortcut?: () => void
 }
 
 /**
@@ -84,6 +85,7 @@ export function TableStage(props: TableStageProps) {
       onLightSelect: (id) => latest.current.onLightSelect?.(id),
       onLightRemove: (id) => latest.current.onLightRemove?.(id),
       onPreviewChange: (on) => latest.current.onPreviewChange?.(on),
+      onRollShortcut: () => latest.current.onRollShortcut?.(),
       onContextLost: (lost) => {
         if (!disposed) setContextLost(lost)
       },

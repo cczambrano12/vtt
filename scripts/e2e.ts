@@ -18,6 +18,7 @@ import { createServer } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { createRequire } from 'node:module'
 import { inflateSync } from 'node:zlib'
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core'
 
@@ -57,7 +58,18 @@ type DebugScene = {
   mapAssetId: string | null
 }
 
-type DebugMember = { id: string; role: string; displayName: string }
+type DebugMember = { id: string; role: string; displayName: string; diceTheme?: string }
+
+type DebugRoll = {
+  id: string
+  memberId: string
+  requestId: string
+  formula: string
+  dice: { sides: number; face: number; dropped: boolean }[]
+  total: number
+  secret: boolean
+  theme: string
+}
 
 type DebugWall = {
   id: string
@@ -78,6 +90,7 @@ type DebugState = {
   members: Record<string, DebugMember>
   walls: Record<string, DebugWall>
   lights: Record<string, { id: string; x: number; y: number }>
+  rolls: DebugRoll[]
   selectedTokenIds: string[]
   problem: string | null
 }
@@ -110,6 +123,10 @@ declare global {
       lightPolygons(): Record<string, [number, number][]>
       canSee(x: number, y: number): boolean
       preview(on: boolean): void
+      roll(formula: string, secret?: boolean): string | null
+      diceActive(): boolean
+      revealed(): Record<string, number>
+      allRolls(): DebugRoll[]
       screenSize(): { width: number; height: number }
       perf(): Perf
       bench(frames?: number): { ms: number; fps: number; frames: number }
@@ -269,6 +286,7 @@ async function readState(page: Page): Promise<DebugState | null> {
       members: state.members,
       walls: state.walls,
       lights: state.lights,
+      rolls: state.rolls,
       selectedTokenIds: state.selectedTokenIds,
       problem: state.problem,
     }
@@ -1359,6 +1377,91 @@ async function main(): Promise<void> {
       console.log('• (WEBGL_lose_context unavailable; skipped the context-loss check)')
     }
 
+    /* --------------------------- Phase 6: dice ---------------------------- */
+
+    const overlayLoaded = (page: Page) =>
+      page.evaluate(() =>
+        performance
+          .getEntriesByType('resource')
+          .some((entry) => /\/assets\/overlay-[^/]+\.js$/.test(entry.name)),
+      )
+    assert(!(await overlayLoaded(playerPage)), 'the dice module loaded before anyone rolled')
+
+    // The player picks emerald dice and rolls a d20 from the tray (R opens it).
+    await playerPage.locator('.vtt-stage canvas').click({ position: { x: 5, y: 5 } })
+    await playerPage.keyboard.press('r')
+    await playerPage.getByTestId('dice-tray').waitFor()
+    await playerPage.getByTestId('dice-theme-emerald').click()
+    await waitForState(
+      gmPage,
+      `s.members[${JSON.stringify(playerMember.id)}].diceTheme === 'emerald'`,
+      'the player dice theme on the GM',
+    )
+    const rollsBefore = (await readState(gmPage))!.rolls.length
+    await playerPage.getByTestId('dice-d20').click()
+    await playerPage.locator('.dice-overlay').waitFor({ timeout: 5000 })
+    assert(await overlayLoaded(playerPage), 'the dice chunk was not loaded on demand')
+    await waitForState(gmPage, `s.rolls.length > ${rollsBefore}`, 'the roll on the GM')
+    const firstRoll = (await readState(gmPage))!.rolls.at(-1)!
+    assert(firstRoll.memberId === playerMember.id, 'the roll is not attributed to the player')
+    assert(firstRoll.theme === 'emerald', `the GM sees ${firstRoll.theme} dice, not emerald`)
+    // The card appears when the dice land: same total on both screens.
+    const playerCard = playerPage.locator(`.dice-card [data-roll-id="${firstRoll.id}"] .roll-total`)
+    const gmCard = gmPage.locator(`.dice-card [data-roll-id="${firstRoll.id}"] .roll-total`)
+    await playerCard.waitFor({ timeout: 6000 })
+    await gmCard.waitFor({ timeout: 6000 })
+    assert(
+      (await playerCard.innerText()) === String(firstRoll.total) &&
+        (await gmCard.innerText()) === String(firstRoll.total),
+      'the result cards disagree with the server roll',
+    )
+    // The 3D tray tears itself down once the dice have rested.
+    await playerPage.locator('.dice-overlay').waitFor({ state: 'detached', timeout: 6000 })
+    assert(
+      !(await playerPage.evaluate(() => window.__vtt?.diceActive())),
+      'the dice overlay kept its WebGL context after the roll',
+    )
+    console.log(
+      `• player rolled d20 = ${firstRoll.total} in emerald; both cards agree; the dice chunk loaded on demand and the tray tore down`,
+    )
+
+    // Advantage keeps the higher of two d20s.
+    await playerPage.getByTestId('dice-mode-advantage').click()
+    await playerPage.getByTestId('dice-d20').click()
+    await waitForState(gmPage, `s.rolls.length > ${rollsBefore + 1}`, 'the advantage roll')
+    const advantage = (await readState(gmPage))!.rolls.at(-1)!
+    assert(advantage.formula === '2d20kh1', `advantage rolled ${advantage.formula}`)
+    const keptDie = advantage.dice.find((die) => !die.dropped)!
+    assert(
+      advantage.dice.filter((die) => die.dropped).length === 1 &&
+        keptDie.face === Math.max(...advantage.dice.map((die) => die.face)) &&
+        advantage.total === keptDie.face,
+      'advantage did not keep the higher die',
+    )
+    await playerPage.getByTestId('dice-mode-normal').click()
+
+    // A secret GM roll never reaches the player.
+    await gmPage.locator('.vtt-stage canvas').click({ position: { x: 5, y: 5 } })
+    await gmPage.getByTestId('tool-dice').click()
+    await gmPage.getByTestId('dice-secret').check()
+    await gmPage.getByTestId('dice-d6').click()
+    await waitForState(gmPage, `s.rolls.some((r) => r.secret)`, 'the secret roll on the GM')
+    const secretRoll = (await readState(gmPage))!.rolls.find((roll) => roll.secret)!
+    await playerPage.waitForTimeout(600)
+    assert(
+      !(await playerPage.evaluate(
+        (id) => window.__vtt?.allRolls().some((roll) => roll.id === id),
+        secretRoll.id,
+      )),
+      'a secret GM roll reached the player',
+    )
+    await gmPage.getByTestId('dice-secret').uncheck()
+    await gmPage.getByTestId('tool-dice').click()
+    await playerPage.keyboard.press('Escape')
+    console.log(
+      `• advantage kept ${keptDie.face} of [${advantage.dice.map((d) => d.face).join(', ')}]; a secret GM roll stayed off the player`,
+    )
+
     /* ------------------------------ persistence -------------------------- */
 
     const gmBeforeReload = await readState(gmPage)
@@ -1476,7 +1579,22 @@ async function main(): Promise<void> {
       await playerPage.evaluate((id) => window.__vtt?.select([id]), ogre.id)
       await playerPage.waitForTimeout(250)
       await playerPage.screenshot({ path: path.join(assets, 'phase5-player.png') })
-      console.log('• screenshots written to docs/assets/phase4-gm.png and phase5-*.png')
+      // Dice: catch them resting, the moment the result card appears.
+      await playerPage.keyboard.press('r')
+      await playerPage.getByTestId('dice-tray').waitFor()
+      await playerPage.getByTestId('dice-mod-plus').click()
+      await playerPage.getByTestId('dice-mode-advantage').click()
+      await playerPage.getByTestId('dice-d20').click()
+      await playerPage.getByTestId('dice-d6').click()
+      await playerPage.locator('.dice-card').last().waitFor({ timeout: 8000 })
+      await playerPage.waitForTimeout(150)
+      await playerPage.screenshot({ path: path.join(assets, 'phase6-dice.png') })
+      await playerPage.getByTestId('dice-mode-normal').click()
+      await playerPage.getByTestId('dice-mod-minus').click()
+      await playerPage.keyboard.press('Escape')
+      console.log(
+        '• screenshots written to docs/assets/phase4-gm.png, phase5-*.png and phase6-dice.png',
+      )
     }
 
     /* ---------------------------- 100-token perf ------------------------- */
@@ -1712,12 +1830,150 @@ async function main(): Promise<void> {
       'a door toggle recomputed every light instead of the nearby ones',
     )
 
+    /* ------------------------ five clients, 100 rolls --------------------- */
+
+    // Three extra seats as bare sockets (more pages would slow headless rAF).
+    const requireWeb = createRequire(path.join(repoRoot, 'apps/web/package.json'))
+    const { io: connectSocket } = requireWeb(
+      'socket.io-client',
+    ) as typeof import('socket.io-client')
+    type Recorder = {
+      name: string
+      rolls: Map<string, DebugRoll>
+      socket: ReturnType<typeof connectSocket>
+      token: string
+    }
+    const recorders: Recorder[] = []
+    for (const name of ['Cora', 'Dain', 'Esk']) {
+      const joined = await fetch(`${base}/api/join/${inviteCode}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          displayName: name,
+          guestKey: `guest-e2e-${name.toLowerCase()}-0001`,
+        }),
+      })
+      assert(joined.ok, `${name} could not join (${joined.status})`)
+      const { memberToken } = (await joined.json()) as { memberToken: string }
+      const socket = connectSocket(base, {
+        path: '/socket.io',
+        transports: ['websocket'],
+        reconnection: false,
+        auth: { token: memberToken, sessionId },
+      })
+      const recorder: Recorder = { name, rolls: new Map(), socket, token: memberToken }
+      socket.on('roll:result', ({ roll }: { roll: DebugRoll }) => recorder.rolls.set(roll.id, roll))
+      await new Promise<void>((resolve, reject) => {
+        socket.once('connect', () => resolve())
+        socket.once('connect_error', reject)
+      })
+      recorders.push(recorder)
+    }
+
+    // Each of the five clients rolls 20 times: 100 rolls, inside every rate budget.
+    await gmPage.waitForTimeout(10_500)
+    const gmBefore = new Set(
+      (await gmPage.evaluate(() => window.__vtt!.allRolls())).map((r) => r.id),
+    )
+    const fire = (page: Page) =>
+      page.evaluate(() => {
+        for (let index = 0; index < 20; index++) window.__vtt?.roll('1d20+1d6')
+      })
+    await Promise.all([fire(gmPage), fire(playerPage)])
+    let sequence = 0
+    for (const recorder of recorders) {
+      for (let index = 0; index < 20; index++) {
+        recorder.socket.emit('roll:request', {
+          requestId: `req_e2e_${recorder.name}_${(sequence++).toString().padStart(4, '0')}`,
+          formula: '1d20+1d6',
+          secret: false,
+          label: '',
+        })
+      }
+    }
+    const fresh = async (page: Page) =>
+      (await page.evaluate(() => window.__vtt!.allRolls())).filter((roll) => !gmBefore.has(roll.id))
+    await waitFor(
+      async () => ((await fresh(gmPage)).length >= 100 ? true : null),
+      'the GM to receive 100 rolls',
+      30_000,
+    )
+    await waitFor(
+      async () =>
+        (await fresh(playerPage)).length >= 100 && recorders.every((r) => r.rolls.size >= 100)
+          ? true
+          : null,
+      'every client to receive 100 rolls',
+      30_000,
+    )
+    const signature = (roll: DebugRoll) =>
+      JSON.stringify([roll.id, roll.formula, roll.dice.map((d) => d.face), roll.total, roll.theme])
+    const reference = new Map((await fresh(gmPage)).map((roll) => [roll.id, signature(roll)]))
+    const views: [string, DebugRoll[]][] = [
+      ['player', await fresh(playerPage)],
+      ...recorders.map((r): [string, DebugRoll[]] => [r.name, [...r.rolls.values()]]),
+    ]
+    assert(reference.size === 100, `the GM saw ${reference.size} new rolls, not 100`)
+    for (const [name, rolls] of views) {
+      const mine = rolls.filter((roll) => reference.has(roll.id))
+      assert(mine.length === 100, `${name} saw ${mine.length} of the 100 rolls`)
+      for (const roll of mine) {
+        assert(signature(roll) === reference.get(roll.id), `${name} disagrees on roll ${roll.id}`)
+      }
+    }
+    const faces = [...reference.values()].length
+    console.log(
+      `• five clients (GM, player, 3 sockets) saw identical numbers for all ${faces} rolls`,
+    )
+
+    // A roll whose sender drops mid-request resolves exactly once on retry.
+    await gmPage.waitForTimeout(10_500)
+    const retryId = 'req_e2e_retry_0001'
+    const flaky = recorders[0]!
+    flaky.socket.emit('roll:request', {
+      requestId: retryId,
+      formula: 'd20',
+      secret: false,
+      label: '',
+    })
+    flaky.socket.disconnect()
+    const again = connectSocket(base, {
+      path: '/socket.io',
+      transports: ['websocket'],
+      reconnection: false,
+      auth: { token: flaky.token, sessionId },
+    })
+    const retried = await new Promise<DebugRoll>((resolve, reject) => {
+      again.on('roll:result', ({ roll }: { roll: DebugRoll }) => {
+        if (roll.requestId === retryId) resolve(roll)
+      })
+      again.once('connect', () =>
+        again.emit('roll:request', {
+          requestId: retryId,
+          formula: 'd20',
+          secret: false,
+          label: '',
+        }),
+      )
+      again.once('connect_error', reject)
+      setTimeout(() => reject(new Error('no answer to the retried roll')), 5000)
+    })
+    await gmPage.waitForTimeout(400)
+    const copies = (await gmPage.evaluate(() => window.__vtt!.allRolls())).filter(
+      (roll) => roll.requestId === retryId,
+    )
+    assert(copies.length === 1, `the retried roll exists ${copies.length} times on the GM`)
+    assert(copies[0]!.id === retried.id, 'the retry returned a different roll')
+    again.disconnect()
+    for (const recorder of recorders) recorder.socket.disconnect()
+    console.log(`• a roll retried after a dropped connection resolved once (${retried.total})`)
+
     /* ------------------------------ console check ------------------------ */
 
     await gmPage.waitForTimeout(300)
     if (errors.length > 0) fail(`browser errors:\n  ${errors.join('\n  ')}`)
 
-    console.log('\n✓ Phase 3, 4 and 5 acceptance passed')
+    console.log('\n✓ Phase 3–6 acceptance passed')
   } finally {
     for (const context of contexts) await context.close().catch(() => {})
     await browser?.close().catch(() => {})
