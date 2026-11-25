@@ -76,8 +76,18 @@ export const sceneRoutes: FastifyPluginAsync = async (app) => {
     if (!updated) throw new AppError(404, 'not_found', 'Scene not found.')
     // A new cell size keeps tokens and lights the same number of cells.
     const scale = gridScale(
-      { type: scene.gridType as GridType, size: scene.gridSize },
-      { type: updated.gridType as GridType, size: updated.gridSize },
+      {
+        type: scene.gridType as GridType,
+        size: scene.gridSize,
+        width: scene.width,
+        height: scene.height,
+      },
+      {
+        type: updated.gridType as GridType,
+        size: updated.gridSize,
+        width: updated.width,
+        height: updated.height,
+      },
     )
     const live = publishSceneUpdate(toScene(updated), scale)
     if (!live) rescaleStoredScene(id, scale)

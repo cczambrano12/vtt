@@ -907,6 +907,28 @@ async function main(): Promise<void> {
     const ogreWidthBefore = before.tokens[ogre.id]!.w
     const cellBefore = before.scene!.gridSize
     await sidebar.getByTestId('grid-calibrate').click()
+    // Map scale: nudge the image by 0.1 % steps (aspect kept), and Fit to a
+    // counted number of cells; then back to 100 % for the rest of the run.
+    const worldWidth = sidebar.getByLabel('Scene width')
+    await sidebar.getByRole('button', { name: 'Map +0.1' }).click()
+    await sidebar.getByRole('button', { name: 'Map +0.1' }).click()
+    assert(
+      (await worldWidth.inputValue()) === '6012',
+      `map scale gave W ${await worldWidth.inputValue()}`,
+    )
+    assert(
+      (await sidebar.getByLabel('Scene height').inputValue()) === '3507',
+      'map scale lost the aspect ratio',
+    )
+    await sidebar.getByTestId('grid-size').fill('100')
+    await sidebar.getByTestId('grid-cells-across').fill('59')
+    await sidebar.getByTestId('grid-fit').click()
+    assert(
+      (await worldWidth.inputValue()) === '5900',
+      `Fit gave W ${await worldWidth.inputValue()}`,
+    )
+    await sidebar.getByTestId('grid-map-scale').fill('100')
+    assert((await worldWidth.inputValue()) === '6000', 'map scale did not return to 100 %')
     await sidebar.getByTestId('grid-type').selectOption('hex')
     await sidebar.getByTestId('grid-size').fill('120')
     await gmPage.waitForTimeout(150)

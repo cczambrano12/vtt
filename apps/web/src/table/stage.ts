@@ -365,9 +365,20 @@ export class TableStage {
 
   /** Show draft calibration values over the map (GM), or `null` to stop. */
   setGridPreview(preview: GridPreview | null): void {
+    this.gridPreview = preview
     this.grid.setPreview(preview)
     this.grid.update(this.scene, this.camera.scale)
+    // The draft world size stretches the map image, so the GM sees the
+    // picture move under the grid while scaling it.
+    if (this.scene) this.map.setScene(this.mapScene(this.scene))
     this.requestRender()
+  }
+
+  private gridPreview: GridPreview | null = null
+
+  private mapScene(scene: Scene): Scene {
+    const preview = this.gridPreview
+    return preview ? { ...scene, width: preview.width, height: preview.height } : scene
   }
 
   setScene(scene: Scene): void {
@@ -377,7 +388,7 @@ export class TableStage {
       previous !== null && (previous.width !== scene.width || previous.height !== scene.height)
     if (previous && previous.id !== scene.id) this.walls.resetHistory()
 
-    this.map.setScene(scene)
+    this.map.setScene(this.mapScene(scene))
     this.walls.setGrid(this.gridSpec())
     this.grid.update(scene, this.camera.scale)
 

@@ -142,6 +142,44 @@ describe('grid recalibration rescales tokens and lights', () => {
     expect(light.radius).toBe(600)
   })
 
+  it('moves walls, tokens and lights with the map image when it is resized', async () => {
+    const sceneId = await scene('Stretch')
+    await patchScene(sceneId, { gridType: 'square', gridSize: 100, width: 4000, height: 2000 })
+    const { socket, tokenId, lightId } = await seat(sceneId)
+    const next = once<{ ops: { data: { id: string } }[] }>(socket, 'patch')
+    socket.emit('walls:batch', {
+      put: [
+        {
+          points: [
+            [1000, 500],
+            [2000, 500],
+          ],
+          kind: 'wall',
+          open: false,
+          blocksLight: true,
+          blocksMove: true,
+        },
+      ],
+      del: [],
+    })
+    const wallId = (await next).ops[0]!.data.id
+
+    // Map scaled to 101.5 %: the image (and so everything on it) stretches.
+    const patch = once<{ ops: { coll: string; id: string; data: any }[] }>(socket, 'patch')
+    await patchScene(sceneId, { width: 4060, height: 2030 })
+    const { ops } = await patch
+    const token = ops.find((op) => op.coll === 'tokens' && op.id === tokenId)!.data
+    expect([token.x, token.y]).toEqual([507.5, 406])
+    expect([token.w, token.light.radius]).toEqual([180, 600]) // cells and feet unchanged
+    const light = ops.find((op) => op.coll === 'lights' && op.id === lightId)!.data
+    expect([light.x, light.y, light.radius]).toEqual([304.5, 304.5, 1200])
+    expect(ops.find((op) => op.coll === 'walls' && op.id === wallId)!.data.points).toEqual([
+      [1015, 507.5],
+      [2030, 507.5],
+    ])
+    socket.disconnect()
+  })
+
   it('keeps token sizes but rescales light reach when only the grid type changes', async () => {
     const sceneId = await scene('Type')
     await patchScene(sceneId, { gridType: 'square', gridSize: 100 })

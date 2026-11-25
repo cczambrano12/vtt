@@ -84,8 +84,28 @@ export const sidebar = {
   'grid.calibrate': m('Calibrate', 'Calibrar'),
   'grid.done': m('Done', 'Listo'),
   'grid.help': m(
-    'The cyan lines are your draft, drawn over the map as you type. Line the gold cell up with a square on the map, then match the cell size. Apply saves it for everyone.',
-    'Las líneas cian son tu borrador, dibujado sobre el mapa mientras escribes. Alinea la celda dorada con una casilla del mapa y ajusta el tamaño de celda. Aplicar lo guarda para todos.',
+    'The cyan lines are your draft, drawn over the map as you type. Line the gold cell up with a square on the map, then match the cell size. If the printed squares are not a whole number of pixels, keep a round cell size and nudge the map scale instead, or count the squares across and press Fit. Apply saves it for everyone.',
+    'Las líneas cian son tu borrador, dibujado sobre el mapa mientras escribes. Alinea la celda dorada con una casilla del mapa y ajusta el tamaño de celda. Si las casillas impresas no miden un número entero de píxeles, deja un tamaño de celda redondo y ajusta la escala del mapa, o cuenta las casillas a lo ancho y pulsa Ajustar. Aplicar lo guarda para todos.',
+  ),
+  'grid.mapScale': m('Map', 'Mapa'),
+  'grid.mapScaleLabel': m(
+    'Map image scale in percent',
+    'Escala de la imagen del mapa en porcentaje',
+  ),
+  'grid.cellsAcross': m('Cells across', 'Celdas de ancho'),
+  'grid.cellsAcrossLabel': m(
+    'Number of grid cells printed across the map',
+    'Número de celdas impresas a lo ancho del mapa',
+  ),
+  'grid.fit': m('Fit', 'Ajustar'),
+  'grid.fitHint': m(
+    'Scale the map so exactly this many cells span its width, at the cell size above',
+    'Escala el mapa para que exactamente estas celdas ocupen su ancho, con el tamaño de celda de arriba',
+  ),
+  'grid.imageSize': m(
+    (p: { w: number; h: number }) =>
+      `Image: ${p.w}×${p.h} px. Walls, tokens and lights move with the map when you apply.`,
+    (p) => `Imagen: ${p.w}×${p.h} px. Los muros, fichas y luces se mueven con el mapa al aplicar.`,
   ),
   'grid.saving': m('Saving…', 'Guardando…'),
   'grid.apply': m('Apply grid', 'Aplicar cuadrícula'),

@@ -10,6 +10,7 @@ import type { VttIoServer } from './types'
  * SQLite, so a reload rebuilds the room at the persisted `rev`.
  */
 const rooms = new Map<string, SessionRoom>()
+const PATCH_CHUNK = 900
 let server: VttIoServer | null = null
 
 export function setRealtimeServer(io: VttIoServer): void {
@@ -61,9 +62,13 @@ export function publishSceneUpdate(scene: Scene, gridScale: GridScale = NO_SCALE
     // in the same patch (one revision) as the new calibration.
     const ops: PatchOp[] = [
       { op: 'put', coll: 'scene', id: scene.id, data: scene },
-      ...rescaleOps(room.tokens.values(), room.lights.values(), gridScale),
+      ...rescaleOps(room, gridScale),
     ]
-    publish(server, room, ops)
+    // A patch carries at most 1000 ops; a large dungeon's walls go in
+    // consecutive revisions, the new calibration first.
+    for (let start = 0; start < ops.length; start += PATCH_CHUNK) {
+      publish(server, room, ops.slice(start, start + PATCH_CHUNK))
+    }
     live = true
   }
   return live

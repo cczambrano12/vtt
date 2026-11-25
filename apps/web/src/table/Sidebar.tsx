@@ -1,5 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
+  HEX_WIDTH,
   feetToPixels,
   LIGHT_PRESETS,
   PLAYER_LIGHT_MAX_FEET,
@@ -548,8 +549,54 @@ function GridPanel({
   }, [open])
 
   const nudge = (value: string, setValue: (next: string) => void, delta: number, min?: number) => {
-    const next = (Number(value) || 0) + delta
+    const next = round2((Number(value) || 0) + delta)
     setValue(String(min === undefined ? next : Math.max(min, next)))
+  }
+
+  // Map scale: the image's pixel size is fixed, the world size stretches it.
+  // Resizing it by a fraction of a percent lines a printed grid up with whole
+  // pixels; the aspect ratio is kept.
+  const campaign = useQuery({
+    queryKey: ['campaign', scene.campaignId],
+    queryFn: () => getCampaign(scene.campaignId),
+    staleTime: 30_000,
+  })
+  const mapAsset = campaign.data?.assets.find((asset) => asset.id === scene.mapAssetId)
+  // A map attached after the campaign was cached (another tab, the API): fetch again.
+  const refetchCampaign = campaign.refetch
+  const missingMap = open && Boolean(scene.mapAssetId) && campaign.isSuccess && !mapAsset
+  useEffect(() => {
+    if (missingMap) void refetchCampaign()
+  }, [missingMap, refetchCampaign])
+  const natural = mapAsset && mapAsset.width > 0 ? { w: mapAsset.width, h: mapAsset.height } : null
+  const percentOf = (worldWidth: string) =>
+    natural ? round2(((Number(worldWidth) || natural.w) / natural.w) * 100) : 100
+  const [scaleText, setScaleText] = useState(() => String(percentOf(width)))
+  const [cellsAcross, setCellsAcross] = useState('')
+  useEffect(() => {
+    // Follow World W when it changes elsewhere (typed, reset, fitted).
+    if (natural && Math.abs(Number(scaleText) - percentOf(width)) > 0.005) {
+      setScaleText(String(percentOf(width)))
+    }
+  }, [width, natural?.w])
+  const applyScale = (text: string) => {
+    setScaleText(text)
+    const percent = Number(text)
+    if (!natural || !(percent > 0)) return
+    setWidth(String(round2((natural.w * percent) / 100)))
+    setHeight(String(round2((natural.h * percent) / 100)))
+  }
+  const pitch = gridType === 'hex' ? cell * HEX_WIDTH : cell
+  const fitCells = () => {
+    const count = Number(cellsAcross)
+    if (!natural || !(count > 0)) return
+    // The map becomes exactly `count` cells wide (no rounding through the
+    // percentage, so the grid is pixel-exact); height keeps the aspect.
+    const fitted = count * pitch
+    setWidth(String(round2(fitted)))
+    setHeight(String(round2((natural.h * fitted) / natural.w)))
+    setOffsetX('0')
+    setOffsetY('0')
   }
 
   if (!open) {
@@ -625,6 +672,48 @@ function GridPanel({
         onNudge={(delta) => nudge(offsetY, setOffsetY, delta)}
         testId="grid-offset-y"
       />
+      {natural && (
+        <>
+          <NudgeField
+            label={t('grid.mapScale')}
+            aria={t('grid.mapScaleLabel')}
+            value={scaleText}
+            onChange={applyScale}
+            onNudge={(delta) => {
+              const next = round2((Number(scaleText) || 100) + delta)
+              if (next > 0) applyScale(String(next))
+            }}
+            steps={[0.1, 1]}
+            suffix="%"
+            testId="grid-map-scale"
+          />
+          <div className="row">
+            <label className="inline-field grow">
+              <span>{t('grid.cellsAcross')}</span>
+              <input
+                type="number"
+                min={1}
+                inputMode="numeric"
+                value={cellsAcross}
+                onChange={(event) => setCellsAcross(event.target.value)}
+                aria-label={t('grid.cellsAcrossLabel')}
+                data-testid="grid-cells-across"
+              />
+            </label>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={fitCells}
+              disabled={!(Number(cellsAcross) > 0)}
+              title={t('grid.fitHint')}
+              data-testid="grid-fit"
+            >
+              {t('grid.fit')}
+            </button>
+          </div>
+          <p className="muted small">{t('grid.imageSize', { w: natural.w, h: natural.h })}</p>
+        </>
+      )}
       <div className="row">
         <label className="inline-field">
           <span>{t('grid.worldW')}</span>
@@ -676,7 +765,9 @@ function GridPanel({
   )
 }
 
-/** A number with −10 −1 / +1 +10 steps: fine-tuning by tap while watching the map. */
+/** A number with small and large steps: fine-tuning by tap while watching the map. */
+const round2 = (value: number) => Math.round(value * 100) / 100
+
 function NudgeField({
   label,
   aria,
@@ -684,6 +775,8 @@ function NudgeField({
   onChange,
   onNudge,
   testId,
+  steps = [1, 10],
+  suffix,
 }: {
   label: string
   aria: string
@@ -691,20 +784,32 @@ function NudgeField({
   onChange: (value: string) => void
   onNudge: (delta: number) => void
   testId: string
+  /** Small and large step. */
+  steps?: [number, number]
+  suffix?: string
 }) {
+  const [small, large] = steps
   return (
     <div className="nudge-field">
-      <span className="nudge-label">{label}</span>
+      <span className="nudge-label">
+        {label}
+        {suffix ? ` ${suffix}` : ''}
+      </span>
       <button
         type="button"
         className="chip"
-        onClick={() => onNudge(-10)}
-        aria-label={`${label} −10`}
+        onClick={() => onNudge(-large)}
+        aria-label={`${label} −${large}`}
       >
-        −10
+        −{large}
       </button>
-      <button type="button" className="chip" onClick={() => onNudge(-1)} aria-label={`${label} −1`}>
-        −1
+      <button
+        type="button"
+        className="chip"
+        onClick={() => onNudge(-small)}
+        aria-label={`${label} −${small}`}
+      >
+        −{small}
       </button>
       <input
         type="number"
@@ -713,16 +818,21 @@ function NudgeField({
         aria-label={aria}
         data-testid={testId}
       />
-      <button type="button" className="chip" onClick={() => onNudge(1)} aria-label={`${label} +1`}>
-        +1
+      <button
+        type="button"
+        className="chip"
+        onClick={() => onNudge(small)}
+        aria-label={`${label} +${small}`}
+      >
+        +{small}
       </button>
       <button
         type="button"
         className="chip"
-        onClick={() => onNudge(10)}
-        aria-label={`${label} +10`}
+        onClick={() => onNudge(large)}
+        aria-label={`${label} +${large}`}
       >
-        +10
+        +{large}
       </button>
     </div>
   )
