@@ -7,6 +7,7 @@ import {
 } from '@vtt/shared'
 import { playRoll } from '../dice/player'
 import { useDice } from '../dice/state'
+import { attachShare, detachShare } from '../share/session'
 import { io, type Socket } from 'socket.io-client'
 import { useTableStore } from '../store/table'
 import { emitDragPreview } from '../table/preview'
@@ -62,6 +63,7 @@ export function connectTable(sessionId: string, memberToken?: string): TableSock
     auth: { sessionId, token: memberToken },
   })
   active = socket
+  attachShare(socket, memberToken)
 
   // One snapshot request at a time: a burst of out-of-order patches or errors
   // must not turn into a burst of full snapshots. The guard clears when a
@@ -174,6 +176,7 @@ export function connectTable(sessionId: string, memberToken?: string): TableSock
 
 export function disconnectTable(): void {
   if (!active) return
+  detachShare()
   active.removeAllListeners()
   active.disconnect()
   active = null

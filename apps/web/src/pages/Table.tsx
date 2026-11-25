@@ -26,6 +26,7 @@ import { useDice } from '../dice/state'
 import { DiceCards } from '../table/DiceCards'
 import { DiceTray } from '../table/DiceTray'
 import { LightPanel } from '../table/LightPanel'
+import { ShareBar, ShareView } from '../table/ShareBar'
 import { WallPanel } from '../table/WallPanel'
 import type { WallEditor, WallEditorState } from '../table/walls/editor'
 import type {
@@ -376,6 +377,8 @@ function TableScreen({
           />
         )}
         <DiceCards rolls={rolls} members={members} />
+        {isGm && <ShareBar members={members} />}
+        <ShareView />
 
         {sidebarOpen && (
           <Sidebar

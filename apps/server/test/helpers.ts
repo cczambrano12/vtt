@@ -17,14 +17,19 @@ export type TestContext = {
  * Boots a fully migrated, isolated app. Must set environment variables before
  * importing the app modules, so each test file gets its own DATA_DIR.
  */
-export async function createTestApp(): Promise<TestContext> {
+export async function createTestApp(options: { turn?: boolean } = {}): Promise<TestContext> {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'vtt-test-'))
   process.env.NODE_ENV = 'test'
   process.env.DATA_DIR = dataDir
   process.env.SESSION_SECRET = 'test-session-secret-not-for-production'
   process.env.APP_URL = 'http://localhost:5173'
-  delete process.env.TURN_HOST
-  delete process.env.TURN_SECRET
+  if (options.turn) {
+    process.env.TURN_HOST = 'turn.test.invalid'
+    process.env.TURN_SECRET = 'test-turn-secret-not-for-production'
+  } else {
+    delete process.env.TURN_HOST
+    delete process.env.TURN_SECRET
+  }
 
   const { runMigrations } = await import('../src/db/migrate')
   const { buildApp } = await import('../src/app')

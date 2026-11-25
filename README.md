@@ -4,13 +4,14 @@ Browser-based virtual tabletop for playing **Shadowdark** (and other systems) re
 The GM runs it on their own laptop; players join with a link. Shared maps, tokens, 3D dice,
 dynamic shadows, and no cloud dependency.
 
-> **Status: Phase 6 — dice.** A GM can set up an account, create campaigns and
+> **Status: Phase 7 — screen share.** A GM can set up an account, create campaigns and
 > scenes, upload maps, start a live session and mint invite links. Players join by link and share
 > a live table with a calibrated grid, draggable tokens, a Shadowdark range measure and touch
 > gestures. The GM draws walls and doors; the map starts dark, torches and fixed lights reveal
 > it, walls and closed doors cast shadows, and players see black outside the light while the GM
 > sees a dimmed map. Everyone rolls 3D dice in their own colours, and every screen shows the same
-> server-decided numbers. Screen share and hosting hardening arrive in Phases 7–8.
+> server-decided numbers. The GM can share a screen, window or tab with every player, peer to
+> peer. Hosting hardening arrives in Phase 8.
 
 | Player view (torch, door shadow) | GM view (dimmed) |
 |---|---|
@@ -19,6 +20,10 @@ dynamic shadows, and no cloud dependency.
 | Dice | GM drawing walls |
 |---|---|
 | ![Dice](docs/assets/phase6-dice.png) | ![GM drawing walls](docs/assets/phase4-gm.png) |
+
+| Player watching the GM's screen | GM sharing |
+|---|---|
+| ![Screen share](docs/assets/phase7-share.png) | ![GM sharing](docs/assets/phase7-gm.png) |
 
 ## What works now
 
@@ -62,6 +67,11 @@ dynamic shadows, and no cloud dependency.
   CSPRNG; everyone sees the same 3D dice tumble and land on those numbers, in the roller's chosen
   theme, then a result card. GM-only secret rolls, a roll log, and a reconnect never doubles a
   roll. The 3D module loads on the first roll and unloads after the dice settle.
+- **Screen share** — the GM shares a screen, window or tab (a PDF handout, a map in another app)
+  with the ▣ button. Each player gets a peer-to-peer stream tuned for detail (≤ 10 fps, capped
+  per viewer: five players cost the GM well under 1 Mbps for static content). Pause freezes
+  the picture, a reconnecting player gets it back on their own, and anyone whose network blocks
+  it is told to ask for the map as an image instead. Tablets can watch; sharing needs a desktop.
 - **Table control** — GM roster with a two-tap kick; a kicked device cannot rejoin the session.
   Double-tap fits the map; a two-finger tap opens the menu on touch screens.
 - **Survives a refresh** — `rev`, calibration and all token state live in SQLite; reconnect

@@ -12,8 +12,8 @@ Phase 3  Map, grid, tokens .......... 8 d   ← complete
 Phase 4  Walls, doors, table control . 6 d   ← complete
 Phase 5  Lighting & shadows ......... 9 d   ← complete
 Phase 6  Dice ....................... 4 d   ← complete
-Phase 7  Screen share ............... 4 d   ← next
-Phase 8  Hosting & hardening ........ 3 d
+Phase 7  Screen share ............... 4 d   ← complete
+Phase 8  Hosting & hardening ........ 3 d   ← next
 Phase 9  Polish ..................... ongoing
                                    ≈ 49 d (≈ 10 weeks)
 ```
@@ -572,35 +572,79 @@ Deliverables:
 **Deferred:** rolling straight from a stat (no character sheet in v1); chat (`chat_messages` is
 ready); dice that collide with each other (cosmetic only, not needed for FR-7).
 
-## Phase 7 — Screen share (4 days)
+## Phase 7 — Screen share (4 days) ✅ complete
 
-- `getDisplayMedia` + per-player `RTCPeerConnection`, signalling over the session socket
-  (new relayed, non-persisted events `rtc:offer|answer|ice`, GM↔one member only).
-- `/api/turn` ephemeral credentials (already implemented); `iceServers` injection;
-  connection-state UI.
-- Low-fps/high-detail constraints; pause/resume; stop broadcast on disconnect.
-- Fallback UX when UDP is blocked: "share this map as an image instead".
+**Goal:** the GM shares a screen, window or tab (a PDF handout, a map in another app) with every
+player, peer to peer, at a frame rate tuned for detail rather than motion.
 
-Notes carried in from Phases 5–6:
+Deliverables:
 
-- **Targeted relays already exist.** `room.socketsWhere()` (added for secret rolls) addresses
-  one member's sockets; signalling uses it instead of broadcasting. A member with two tabs gets
-  one peer connection per socket, keyed by socket id, not member id.
-- **Own rate budget.** ICE candidates arrive in bursts that would trip the 50/s ephemeral budget
-  shared with drag previews; give `rtc:*` its own (e.g. 200 per 10 s), as rolls have theirs.
-- **Reconnects renegotiate from presence.** When a member's socket rejoins while a share is
-  live, the GM's client sees the presence change and sends that socket a fresh offer; the share
-  itself keeps running.
-- **A `<video>` overlay, not canvas.** The shared screen is a DOM `<video>` above the stage (like
-  the dice canvas, `pointer-events: none` except its own controls), so it costs nothing to the
-  Pixi or dice render loops.
-- **E2E with fake media.** Chromium's `--use-fake-device-for-media-stream`,
-  `--use-fake-ui-for-media-stream` and `--auto-select-desktop-capture-source` let the run share a
-  synthetic screen and assert decoded frames on the player (`getVideoPlaybackQuality`). TURN
-  relaying cannot be exercised on loopback; it stays in the manual pre-session checklist (doc 05).
+| Path | Purpose |
+|---|---|
+| `packages/shared/src/events.ts` | `share:start/stop`, `rtc:signal` (offer/answer/ICE, size-capped), `share:state`, `share:viewer`, `share:viewer-left` |
+| `apps/server/src/realtime/{intents,io,room}.ts` | sharer per room, sharer↔viewer-only relay with its own budget, viewers announced on join/rejoin, share ends when the sharer leaves |
+| `apps/server/src/http/turn.ts` | TURN credentials refused to a kicked seat |
+| `apps/web/src/share/session.ts` | host: one `RTCPeerConnection` per viewer socket, 1.1 Mbps / 10 fps caps, `contentHint: 'detail'`, pause by `replaceTrack(null)`; viewer: answer, ICE queueing, 15 s failure timeout |
+| `apps/web/src/share/state.ts` | share UI store, `canShareScreen()` |
+| `apps/web/src/table/ShareBar.tsx` | GM bar (watching count, pause, stop, failed viewers named) and the viewer panel (small/large/hidden, fallback message) |
+| `apps/web/src/table/Toolbar.tsx` | GM share button, disabled without `getDisplayMedia` |
+| `apps/server/test/phase7.test.ts` | 6 tests: GM-only start, viewer list, relay rules, reconnect, sharer leave/stop, TURN minting and the kicked-seat refusal |
+| `scripts/e2e.ts` | five browser viewers, real WebRTC |
 
-**Acceptance:** 720p @ 8 fps visible to 5 players with GM upload < 6 Mbps; survives a player
-reconnect without restarting the share.
+**Acceptance** — verified by `pnpm e2e` (Chromium, five viewer pages plus the GM):
+
+- **720p at 8 fps to 5 players, GM upload 0.77–0.85 Mbps** across five runs (budget 6 Mbps).
+  Each viewer decoded 1280×720 at 7.7–8.3 fps over a 4 s window.
+- **Survives a player reconnect without restarting the share.** A viewer reloads and decodes the
+  stream again; the other four keep receiving frames throughout and the GM's share never stops.
+- **Pause** freezes every viewer on the last frame (no new frames for 1.5 s); **resume** brings
+  frames back without renegotiating. **Stop** closes the panel for everyone.
+- `pnpm typecheck`, `pnpm test` (166 tests) and `pnpm build` are green; first paint 313 KB gzip;
+  zero console errors.
+
+Not automated: the browser's screen picker (the run shares an animated 1280×720 canvas through
+the same code path after the picker); TURN relaying across real NATs (loopback needs none). Both
+are in the pre-session checklist (doc 05).
+
+| Player watching (large) | GM sharing |
+|---|---|
+| ![Player view](assets/phase7-share.png) | ![GM view](assets/phase7-gm.png) |
+
+### Phase 7 build notes
+
+- **One peer connection per viewer socket.** Keyed by socket id, so a player with two tabs, or a
+  GM watching from a second tab, simply counts as two viewers. The server only relays between
+  the sharing socket and one viewer, and refuses viewer-to-viewer messages.
+- **Viewers are announced, not polled.** `share:start` returns every seated socket to the GM as
+  `share:viewer`; a socket that joins or rejoins during a share is announced the same way, and a
+  leaving one as `share:viewer-left`. That is the whole reconnect story: the GM's client makes a
+  fresh offer for the new socket id and nothing else changes.
+- **Upload is capped per viewer.** `maxBitrate` 1.1 Mbps and `maxFramerate` 10 on each sender,
+  `degradationPreference: 'maintain-resolution'`, so five players can never exceed ~5.5 Mbps.
+  Static content encodes far below the cap (~0.8 Mbps total in the test).
+- **Pause is `replaceTrack(null)`.** Connections stay up, viewers keep the last frame, and resume
+  is instant. A viewer who joins during a pause gets the connection and waits for frames.
+- **Failure is explicit.** If a viewer is not connected after 15 s (or ICE fails), they see why
+  and what to do instead, and the GM's bar names who cannot connect. The game itself never
+  depends on the share.
+- **No public STUN.** ICE servers come only from `/api/turn` (the host's coturn). Without TURN
+  configured, sharing works on a LAN or loopback; across the internet it needs the runbook's
+  coturn setup. Google's STUN servers would be a third-party dependency (NFR-6).
+- **Chromium hides local IPs behind mDNS names** by default; two headless contexts cannot
+  resolve them, so the E2E browser runs with `--disable-features=WebRtcHideLocalIpsWithMdns`.
+  Real browsers on real networks are unaffected.
+- **Stale sockets show as "connecting", not as missing viewers.** A page that navigates away can
+  leave its socket on the server until the ping timeout (up to ~45 s), and `share:start` lists it
+  as a viewer. The bar therefore says "5 watching · 1 connecting" rather than "5/6", and the E2E
+  run counts connected peers from WebRTC stats. This was the cause of one intermittent E2E
+  failure.
+- **The large viewer letterboxes** to stay above the status bar on small screens (found in the
+  E2E screenshot).
+- **Tablets watch, they do not share.** The share button is disabled where `getDisplayMedia` is
+  missing (iOS and Android browsers), with a tooltip explaining why.
+
+**Deferred:** sharing audio (voice stays on Discord); a GM-side preview of what is being sent;
+SFU relaying for larger tables (not needed at 1 + 8).
 
 ## Phase 8 — Hosting & hardening (3 days)
 
@@ -610,6 +654,24 @@ reconnect without restarting the share.
 - Rate-limit review (doc 05 §10 lists the current values), CSP, dependency audit, secret handling.
 - Run `pnpm e2e` in CI (it currently runs locally only; needs a Chromium in the runner).
 - Runbook dry run: fresh laptop → playable in 20 minutes.
+
+Notes carried in from Phases 6–7:
+
+- **The full E2E now takes ~10 minutes** (rate-limit waits, 100 animated rolls, six browsers for
+  the share). Split it by phase (`E2E_ONLY=3,4` style) so CI runs a fast slice on every push and
+  the full run nightly or before a release. Keep `E2E_MIN_FPS` for battery-powered runs.
+- **Preflight should prove TURN works, not just that the port is open.** Send a STUN binding
+  request to `TURN_HOST:3478` over UDP and check the mapped address; connect to `:5349` over TLS;
+  and mint credentials from `/api/turn` to confirm the shared secret matches coturn's. A full
+  TURN Allocate would need a STUN client library; the binding test plus a two-browser share
+  over mobile data (already in the checklist) covers the rest.
+- **CSP:** `connect-src 'self' wss:`; `img-src 'self' blob: data:` (map blobs, canvas textures);
+  `media-src 'self' blob:` is not needed for `srcObject` but harmless; no `unsafe-eval` (three.js
+  and Pixi run without it). Verify in the production build with the E2E run.
+- **Data growth:** `rolls` gains a row per roll (a 3-hour session is a few hundred). Add
+  retention to `scripts/backup.ts` or a boot task: keep the last N sessions' rolls.
+- **Security review items already closed:** signalling only flows sharer↔viewer with its own
+  budget; TURN credentials are refused to kicked seats; secret rolls are filtered on the server.
 
 ## Phase 9 — Polish (ongoing)
 

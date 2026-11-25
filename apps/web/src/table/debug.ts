@@ -3,6 +3,7 @@ import { screenToWorld } from '../canvas/coords'
 import { requestRoll, sendIntent } from '../app/socket'
 import { diceOverlayActive } from '../dice/player'
 import { useDice } from '../dice/state'
+import { shareStats, startShareWithStream, stopShare } from '../share/session'
 import { useTableStore } from '../store/table'
 import { TableStage, type Tool } from './stage'
 import { tokenSizeForCells } from './token-visuals'
@@ -37,6 +38,10 @@ export type VttDebug = {
   revealed: () => Record<string, number>
   /** Every roll this page has received, beyond the store's 50-roll history. */
   allRolls: () => RollResult[]
+  /** Shares a 1280×720 animated canvas at 8 fps, standing in for the screen picker. */
+  shareCanvas: () => boolean
+  stopShare: () => void
+  shareStats: () => ReturnType<typeof shareStats>
   screenSize: () => { width: number; height: number }
   perf: () => ReturnType<TableStage['perf']>
   bench: (frames?: number) => ReturnType<TableStage['bench']>
@@ -104,6 +109,35 @@ export function installDebug(stage: TableStage): () => void {
     diceActive: () => diceOverlayActive(),
     revealed: () => useDice.getState().revealed,
     allRolls: () => [...seenRolls.values()],
+    shareCanvas: () => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 1280
+      canvas.height = 720
+      const context = canvas.getContext('2d')
+      if (!context || typeof canvas.captureStream !== 'function') return false
+      let frame = 0
+      const draw = () => {
+        // A handout-like test card: text, a grid and something that moves.
+        context.fillStyle = '#20202a'
+        context.fillRect(0, 0, 1280, 720)
+        context.strokeStyle = '#3a3a4a'
+        for (let x = 0; x < 1280; x += 64) context.strokeRect(x, 0, 64, 720)
+        context.fillStyle = '#e6c65a'
+        context.font = '700 64px sans-serif'
+        context.fillText(`Handout · frame ${frame}`, 80, 140)
+        context.fillStyle = '#8ab4f8'
+        context.fillRect(80 + ((frame * 24) % 1040), 400, 120, 120)
+        frame += 1
+      }
+      draw()
+      const timer = setInterval(draw, 125)
+      const stream = canvas.captureStream(8)
+      stream.getVideoTracks()[0]?.addEventListener('ended', () => clearInterval(timer))
+      startShareWithStream(stream)
+      return true
+    },
+    stopShare: () => stopShare(),
+    shareStats: () => shareStats(),
     screenSize: () => stage.screenSize(),
     perf: () => stage.perf(),
     bench: (frames) => stage.bench(frames),

@@ -3,6 +3,9 @@ import type { TurnResponse } from '@vtt/shared'
 import type { FastifyPluginAsync } from 'fastify'
 import { memberTokenFromHeader, verifyMemberToken } from '../auth/member'
 import { resolveGm } from '../auth/session'
+import { eq } from 'drizzle-orm'
+import { db } from '../db/client'
+import { members } from '../db/schema'
 import { env } from '../env'
 import { AppError } from './errors'
 
@@ -23,6 +26,14 @@ export const turnRoutes: FastifyPluginAsync = async (app) => {
     const token = verifyMemberToken(memberTokenFromHeader(request.headers['x-member-token']) ?? '')
     if (!gm && !token) {
       throw new AppError(401, 'unauthorized', 'Join a session first.')
+    }
+
+    if (!gm && token) {
+      // A kicked seat keeps a valid signature; it must not keep relay access.
+      const member = db.select().from(members).where(eq(members.id, token.memberId)).get()
+      if (!member || member.bannedAt !== null) {
+        throw new AppError(403, 'banned', 'Your seat is no longer at this table.')
+      }
     }
 
     const identity = gm ? `gm_${gm.id}` : (token?.memberId ?? 'anon')

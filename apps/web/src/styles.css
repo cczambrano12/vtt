@@ -1800,3 +1800,112 @@ textarea:focus {
     border-radius: 14px 14px 0 0;
   }
 }
+
+/* ----------------------------- screen share ------------------------------ */
+
+.share-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 60px;
+  z-index: 6;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  max-width: min(640px, calc(100% - 28px));
+  padding: 8px 12px;
+  border: 1px solid rgba(224, 82, 82, 0.5);
+  border-radius: 10px;
+  background: rgba(10, 10, 15, 0.94);
+  transform: translateX(-50%);
+  font-size: 13px;
+}
+
+.share-bar-error {
+  border-color: var(--bad);
+  color: #ffd7d7;
+}
+
+.share-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #e05252;
+  box-shadow: 0 0 8px rgba(224, 82, 82, 0.8);
+}
+
+.share-dot.paused {
+  background: var(--gold);
+  box-shadow: none;
+}
+
+.share-warn {
+  flex-basis: 100%;
+  color: #ffd7d7;
+}
+
+.share-view {
+  position: absolute;
+  top: 70px;
+  left: 14px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  width: min(380px, calc(100% - 28px));
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #000;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+}
+
+.share-view.large {
+  left: 50%;
+  width: min(1100px, calc(100% - 28px));
+  transform: translateX(-50%);
+}
+
+.share-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 10px;
+  background: rgba(10, 10, 15, 0.94);
+  font-size: 12px;
+}
+
+.share-head .spacer {
+  flex: 1;
+}
+
+.share-view video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  /* Never taller than the stage: on a small screen the large view letterboxes. */
+  max-height: calc(100dvh - 220px);
+  background: #000;
+  object-fit: contain;
+}
+
+.share-fail {
+  margin: 0;
+  padding: 14px;
+  color: #ffd7d7;
+  background: #140808;
+}
+
+.share-pill {
+  position: absolute;
+  top: 70px;
+  left: 14px;
+  z-index: 5;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: rgba(10, 10, 15, 0.94);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}

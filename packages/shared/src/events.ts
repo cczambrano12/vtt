@@ -56,6 +56,26 @@ export const Snapshot = z.object({
 })
 export type Snapshot = z.infer<typeof Snapshot>
 
+/**
+ * WebRTC signalling for screen share. The server relays these between the
+ * sharing GM socket and one viewer socket; media never touches the server.
+ */
+export const RtcSignal = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('offer'), sdp: z.string().max(100_000) }),
+  z.object({ type: z.literal('answer'), sdp: z.string().max(100_000) }),
+  z.object({
+    type: z.literal('ice'),
+    candidate: z
+      .object({
+        candidate: z.string().max(2_000),
+        sdpMid: z.string().max(64).nullable(),
+        sdpMLineIndex: z.number().int().min(0).max(64).nullable(),
+      })
+      .nullable(),
+  }),
+])
+export type RtcSignal = z.infer<typeof RtcSignal>
+
 export const IntentPayloads = {
   'session:join': z.object({
     code: z.string().min(1).max(200),
@@ -104,6 +124,11 @@ export const IntentPayloads = {
     secret: z.boolean().default(false),
     label: z.string().max(60).default(''),
   }),
+  /** GM starts or stops sharing their screen (desktop only). */
+  'share:start': z.object({}),
+  'share:stop': z.object({}),
+  /** Relay a signalling message to one socket (sharer ↔ viewer only). */
+  'rtc:signal': z.object({ to: z.string().min(1).max(64), data: RtcSignal }),
   /** A member changes their own seat settings. */
   'member:update': z.object({ diceTheme: z.string().max(40) }),
   // Ephemeral — never persisted, never part of `rev`.
@@ -118,6 +143,13 @@ export const ServerEventPayloads = {
   patch: Patch,
   presence: z.object({ members: z.array(Member) }),
   'roll:result': z.object({ roll: RollResult }),
+  /** Whether a screen share is live, and which socket is sending it. */
+  'share:state': z.object({ active: z.boolean(), sharer: z.string().nullable() }),
+  /** To the sharer: a viewer socket that needs an offer (new, or reconnected). */
+  'share:viewer': z.object({ socketId: z.string(), memberId: z.string() }),
+  /** To the sharer: a viewer socket went away; close its peer connection. */
+  'share:viewer-left': z.object({ socketId: z.string() }),
+  'rtc:signal': z.object({ from: z.string(), data: RtcSignal }),
   'host:status': z.object({ online: z.boolean() }),
   kicked: z.object({ reason: z.string() }),
   error: z.object({ code: z.string(), message: z.string() }),

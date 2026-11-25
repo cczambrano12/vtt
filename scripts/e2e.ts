@@ -60,6 +60,12 @@ type DebugScene = {
 
 type DebugMember = { id: string; role: string; displayName: string; diceTheme?: string }
 
+type ShareStats = {
+  hosting: boolean
+  peers: { socketId: string; state: string; bytesSent: number; framesEncoded: number }[]
+  viewer: { state: string; framesDecoded: number; width: number; height: number } | null
+}
+
 type DebugRoll = {
   id: string
   memberId: string
@@ -127,6 +133,9 @@ declare global {
       diceActive(): boolean
       revealed(): Record<string, number>
       allRolls(): DebugRoll[]
+      shareCanvas(): boolean
+      stopShare(): void
+      shareStats(): Promise<ShareStats>
       screenSize(): { width: number; height: number }
       perf(): Perf
       bench(frames?: number): { ms: number; fps: number; frames: number }
@@ -522,6 +531,9 @@ async function main(): Promise<void> {
     browser = await chromium.launch({
       executablePath: findChromium(),
       headless: true,
+      // WebRTC between two local pages: use real host candidates instead of
+      // mDNS names, which do not resolve between headless contexts.
+      args: ['--disable-features=WebRtcHideLocalIpsWithMdns'],
     })
     const errors: string[] = []
     console.log('• browser launched')
@@ -1968,12 +1980,152 @@ async function main(): Promise<void> {
     for (const recorder of recorders) recorder.socket.disconnect()
     console.log(`• a roll retried after a dropped connection resolved once (${retried.total})`)
 
+    /* ------------------------ Phase 7: screen share ----------------------- */
+
+    // Four more players join in their own browsers: five viewers with Ara.
+    const viewers: { name: string; page: Page }[] = [{ name: 'Ara', page: playerPage }]
+    for (const name of ['Fin', 'Gale', 'Hale', 'Ivo']) {
+      const context = await browser.newContext({ viewport: { width: 800, height: 600 } })
+      contexts.push(context)
+      await installTranspileShim(context)
+      const page = await context.newPage()
+      watchConsole(page, name.toLowerCase(), errors)
+      await page.goto(`${base}/j/${inviteCode}`)
+      await page.getByLabel('Your name at the table').fill(name)
+      await page.getByRole('button', { name: 'Join the table' }).click()
+      await page.locator('.table-status .conn-live').waitFor()
+      await page.goto(`${base}/s/${sessionId}?debug=1`)
+      await page.locator('.table-status .conn-live').waitFor()
+      await waitReady(page, name)
+      viewers.push({ name, page })
+    }
+    const viewerStats = (page: Page) => page.evaluate(() => window.__vtt!.shareStats())
+    const decoded = async (page: Page) => (await viewerStats(page)).viewer?.framesDecoded ?? 0
+
+    // The GM shares a 1280×720 test card at 8 fps (stands in for the screen picker).
+    assert(await gmPage.evaluate(() => window.__vtt!.shareCanvas()), 'canvas capture unavailable')
+    await gmPage.getByTestId('share-bar').waitFor()
+    for (const viewer of viewers) {
+      await waitFor(
+        async () => ((await decoded(viewer.page)) > 10 ? true : null),
+        `${viewer.name} to decode the shared screen`,
+        20_000,
+      )
+      await viewer.page.locator('[data-testid="share-view"][data-status="live"]').waitFor()
+    }
+    // A socket left behind by a page navigation can linger until its ping
+    // timeout and show up as one more viewer "connecting"; count connected peers.
+    await waitFor(
+      async () => {
+        const stats = await gmPage.evaluate(() => window.__vtt!.shareStats())
+        return stats.peers.filter((peer) => peer.state === 'connected').length === 5 ? true : null
+      },
+      'the GM to have five connected viewers',
+      10_000,
+    )
+    await waitFor(
+      async () =>
+        (await gmPage.getByTestId('share-count').innerText()).startsWith('5 watching')
+          ? true
+          : null,
+      'the share bar to say five are watching',
+      5_000,
+    )
+
+    // Measure 4 s of steady state: GM upload across five peers, frames on a viewer.
+    const sentBytes = async () =>
+      (await gmPage.evaluate(() => window.__vtt!.shareStats())).peers.reduce(
+        (sum, peer) => sum + peer.bytesSent,
+        0,
+      )
+    const bytes0 = await sentBytes()
+    const frames0 = await Promise.all(viewers.map((viewer) => decoded(viewer.page)))
+    const started = Date.now()
+    await gmPage.waitForTimeout(4000)
+    const seconds = (Date.now() - started) / 1000
+    const mbps = (((await sentBytes()) - bytes0) * 8) / seconds / 1_000_000
+    const frames1 = await Promise.all(viewers.map((viewer) => decoded(viewer.page)))
+    const fps = frames1.map((frames, index) => (frames - frames0[index]!) / seconds)
+    const size = (await viewerStats(playerPage)).viewer!
+    console.log(
+      `  share: ${size.width}×${size.height}, viewer fps ${fps.map((f) => f.toFixed(1)).join(' / ')}, GM upload ${mbps.toFixed(2)} Mbps to 5 viewers`,
+    )
+    assert(
+      size.width === 1280 && size.height === 720,
+      `viewers decode ${size.width}×${size.height}`,
+    )
+    assert(
+      fps.every((f) => f >= 5),
+      `a viewer fell below 5 fps (${fps.join(', ')})`,
+    )
+    assert(mbps < 6, `GM upload ${mbps.toFixed(2)} Mbps exceeds the 6 Mbps budget`)
+    console.log(
+      `• 720p share reached 5 viewers at ~${Math.round(Math.min(...fps))}+ fps with ${mbps.toFixed(2)} Mbps GM upload`,
+    )
+
+    // A viewer reloads: they get the screen back and nobody else notices.
+    const othersBefore = await Promise.all(viewers.slice(1).map((viewer) => decoded(viewer.page)))
+    await playerPage.reload()
+    await playerPage.locator('.table-status .conn-live').waitFor()
+    await waitReady(playerPage, 'player after reload')
+    await waitFor(
+      async () => ((await decoded(playerPage)) > 5 ? true : null),
+      'the reloaded player to see the share again',
+      20_000,
+    )
+    const othersAfter = await Promise.all(viewers.slice(1).map((viewer) => decoded(viewer.page)))
+    assert(
+      othersAfter.every((frames, index) => frames > othersBefore[index]!),
+      'other viewers stalled while one reconnected',
+    )
+    assert((await gmPage.evaluate(() => window.__vtt!.shareStats())).hosting, 'the share restarted')
+    console.log(
+      '• a viewer reloaded and got the screen back; the share and the other viewers kept going',
+    )
+
+    // Pause freezes the last frame for everyone; resume picks up without renegotiating.
+    await gmPage.getByTestId('share-pause').click()
+    await gmPage.waitForTimeout(800)
+    const pausedAt = await decoded(viewers[1]!.page)
+    await gmPage.waitForTimeout(1500)
+    const stillPaused = await decoded(viewers[1]!.page)
+    await gmPage.getByTestId('share-pause').click()
+    await waitFor(
+      async () => ((await decoded(viewers[1]!.page)) > stillPaused + 4 ? true : null),
+      'frames after resume',
+      10_000,
+    )
+    assert(
+      stillPaused - pausedAt <= 2,
+      `frames kept arriving while paused (${stillPaused - pausedAt})`,
+    )
+    console.log('• pause froze the picture and resume brought it back')
+
+    if (process.env.E2E_SCREENSHOTS !== '0') {
+      const ivo = viewers[4]!.page
+      await ivo.getByTestId('share-size').click()
+      await ivo.waitForTimeout(400)
+      await ivo.screenshot({ path: path.join(repoRoot, 'docs/assets/phase7-share.png') })
+      await gmPage.screenshot({ path: path.join(repoRoot, 'docs/assets/phase7-gm.png') })
+      console.log('• screenshots written to docs/assets/phase7-*.png')
+    }
+
+    // Stop: every viewer's panel goes away.
+    await gmPage.getByTestId('share-stop').click()
+    for (const viewer of viewers) {
+      await viewer.page
+        .locator('[data-testid="share-view"]')
+        .waitFor({ state: 'detached', timeout: 5000 })
+    }
+    for (const viewer of viewers.slice(1)) await viewer.page.context().close()
+    console.log('• stopping the share closed it for every viewer')
+
     /* ------------------------------ console check ------------------------ */
 
     await gmPage.waitForTimeout(300)
     if (errors.length > 0) fail(`browser errors:\n  ${errors.join('\n  ')}`)
 
-    console.log('\n✓ Phase 3–6 acceptance passed')
+    console.log('\n✓ Phase 3–7 acceptance passed')
   } finally {
     for (const context of contexts) await context.close().catch(() => {})
     await browser?.close().catch(() => {})

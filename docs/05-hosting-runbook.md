@@ -167,6 +167,8 @@ back, `pnpm db:migrate`, start. Drill the restore once before you need it.
 | Socket connects then drops every ~60 s | Idle timeout at router/ISP | Caddy keeps WSS alive; check router ALG/firewall |
 | Screen share black or fails | UDP blocked / TURN down | Verify 3478, relay range; test `/api/turn` creds; try TURN/TLS 5349 |
 | Screen share works for some, not others | Symmetric NAT on one side | TURN is mandatory for those peers; confirm relay range |
+| GM's bar says a player "cannot connect" | Their network blocks UDP and TURN is not configured or not reachable | Configure `TURN_HOST`/`TURN_SECRET` (§5) and forward 3478/5349 + relay range; meanwhile share the map as an image |
+| Share works on the LAN, not for remote players | No TURN: the app uses no public STUN servers by design | Set up coturn (§4–5); `curl -s https://<host>/api/turn` with a member token should return `enabled: true` |
 | Everything freezes at random | Laptop sleep | `caffeinate`, disable "sleep on battery", check `pmset -g` |
 | iPad tab reloads during play | Texture memory | Use tiled maps, cap DPR, reduce simultaneous lights |
 | Players see stale tokens after wake | Missed snapshots | Client auto-resyncs on `rev` gap; reload to force |

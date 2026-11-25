@@ -37,6 +37,8 @@ export class SessionRoom {
   readonly lights = new Map<string, Light>()
   readonly members = new Map<string, Member>()
   private readonly seats = new Map<string, SocketSeat>()
+  /** Socket id of the GM currently sharing their screen, if any. Not persisted. */
+  sharer: string | null = null
 
   private constructor(
     readonly sessionId: string,
@@ -127,6 +129,15 @@ export class SessionRoom {
   /** Socket ids currently seated as `memberId`. */
   socketsOf(memberId: string): string[] {
     return [...this.seats].filter(([, seat]) => seat.memberId === memberId).map(([id]) => id)
+  }
+
+  /** Every seated socket with its seat. */
+  seatEntries(): [string, SocketSeat][] {
+    return [...this.seats]
+  }
+
+  hasSocket(socketId: string): boolean {
+    return this.seats.has(socketId)
   }
 
   /** Socket ids whose seat matches, e.g. the GM's sockets for a secret roll. */

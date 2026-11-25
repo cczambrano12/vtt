@@ -234,15 +234,22 @@ physics + shared seed. Not planned.
 
 ## 7. Screen share (FR-3/FR-5 support)
 
-- GM calls `getDisplayMedia` (desktop only), creates one `RTCPeerConnection` per player.
-- Signalling rides the existing Socket.IO session; ICE servers come from `/api/turn` with
-  short-lived HMAC credentials.
-- Constraints: 1280–1920 px wide, **5–10 fps**, `contentHint: 'detail'`. Maps and handouts are
-  static, so low frame rate looks fine and keeps GM upload at a few Mbps.
-- GM upload cost = bitrate × players. At 3 Mbps and 5 players that is 15 Mbps up — acceptable
-  on most home fibre, documented as a limit.
-- If ICE fails (symmetric NAT, no TURN reachable), the UI explains it and suggests sharing the
-  map as an image instead (which every client renders natively).
+- The GM calls `getDisplayMedia` (desktop only; the button is disabled elsewhere) and the client
+  opens one `RTCPeerConnection` per viewer **socket**.
+- Signalling rides the session socket: `share:start` makes the server announce every seated
+  socket to the sharer (`share:viewer`), and later joins/rejoins are announced the same way, so
+  a reconnecting player simply gets a fresh offer. `rtc:signal` is relayed only between the
+  sharing socket and one viewer, on its own rate budget. The share ends when the sharer stops or
+  disconnects.
+- ICE servers come from `/api/turn` (short-lived HMAC credentials for the host's coturn; refused
+  to kicked seats). There is no public STUN fallback (NFR-6).
+- Each sender is capped at 1.1 Mbps and 10 fps with `contentHint: 'detail'` and
+  `maintain-resolution`: maps and handouts are static, so a low frame rate looks fine. Measured:
+  720p at 8 fps to five viewers costs the GM **~0.8 Mbps** of upload.
+- Pause swaps the track for `null` (viewers keep the last frame; resume is instant). A viewer
+  not connected after 15 s sees the fallback advice ("ask the GM to share the map as an image");
+  the GM's bar names viewers whose connection failed.
+- The video is a DOM `<video>` panel above the stage, independent of the Pixi and dice loops.
 
 ## 8. Shadowdark system module (FR-8/D-3)
 

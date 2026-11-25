@@ -1,3 +1,5 @@
+import { startShare, stopShare } from '../share/session'
+import { canShareScreen, useShare } from '../share/state'
 import type { StageReadout, Tool } from './stage'
 
 export type ToolbarProps = {
@@ -27,6 +29,8 @@ export function Toolbar({
   fps,
   tokenCount,
 }: ToolbarProps) {
+  const hosting = useShare((state) => state.hosting)
+  const shareSupported = canShareScreen()
   return (
     <div className="stage-toolbar" role="toolbar" aria-label="Map tools">
       <button
@@ -83,6 +87,25 @@ export function Toolbar({
       >
         ⚄
       </button>
+      {isGm && (
+        <button
+          type="button"
+          className={`tool-btn${hosting ? ' active' : ''}`}
+          aria-pressed={hosting}
+          disabled={!shareSupported && !hosting}
+          title={
+            shareSupported
+              ? hosting
+                ? 'Stop sharing your screen'
+                : 'Share your screen with the players'
+              : 'Screen sharing needs a desktop browser'
+          }
+          data-testid="tool-share"
+          onClick={() => (hosting ? stopShare() : void startShare())}
+        >
+          ▣
+        </button>
+      )}
       <span className="tool-sep" />
       <button type="button" className="tool-btn" title="Zoom out (-)" onClick={onZoomOut}>
         −

@@ -57,7 +57,8 @@ never pans the map, and panning never moves a token.
 | Issue | Handling |
 |---|---|
 | Canvas area/memory limits (tab kill) | Tiled maps, DPR capped at 2, texture budget guard, unload off-screen scenes |
-| `getDisplayMedia` unavailable | GM is on desktop; tablet users only consume streams (`ontrack`) |
+| `getDisplayMedia` unavailable | GM is on desktop; the share button is disabled with an explanation on tablets, which only watch (`ontrack`) |
+| Video autoplay | The shared-screen `<video>` is `muted playsinline autoplay`, which iOS allows without a gesture |
 | WebGL context loss on backgrounding | `webglcontextlost` → rebuild renderer from state, restore camera |
 | Audio requires a gesture | Dice/UI audio unlocked on first tap, never on load |
 | `100vh` includes browser chrome | `dvh` + safe-area insets |

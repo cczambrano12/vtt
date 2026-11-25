@@ -75,6 +75,8 @@ export function registerIntents(ctx: IntentContext): void {
   const resyncBudget = bucket(10, 10_000)
   // Rolling has its own budget so a dice-happy table never starves edits.
   const rollBudget = bucket(20, 10_000)
+  // ICE candidates come in bursts; signalling must not share the drag-preview budget.
+  const rtcBudget = bucket(300, 10_000)
 
   const fail = (code: ServerErrorCode, message: string) => socket.emit('error', { code, message })
 
@@ -477,6 +479,43 @@ export function registerIntents(ctx: IntentContext): void {
       deliverRoll(roll)
     },
     rollBudget,
+  )
+
+  /* ----------------------------- screen share ----------------------------- */
+
+  on('share:start', () => {
+    requireGm()
+    room.sharer = socket.id
+    io.to(room.name).emit('share:state', { active: true, sharer: socket.id })
+    // Everyone else seated now is a viewer that needs an offer.
+    for (const [socketId, seat] of room.seatEntries()) {
+      if (socketId !== socket.id) socket.emit('share:viewer', { socketId, memberId: seat.memberId })
+    }
+  })
+
+  on('share:stop', () => {
+    requireGm()
+    if (room.sharer !== socket.id) return
+    room.sharer = null
+    io.to(room.name).emit('share:state', { active: false, sharer: null })
+  })
+
+  on(
+    'rtc:signal',
+    (payload) => {
+      const sharer = room.sharer
+      if (!sharer) throw new IntentError('invalid', 'No screen is being shared.')
+      // Signalling only flows between the sharer and one viewer, never viewer ↔ viewer.
+      const fromSharer = socket.id === sharer
+      if (!fromSharer && payload.to !== sharer) {
+        throw new IntentError('forbidden', 'You can only talk to the screen being shared.')
+      }
+      if (!room.hasSocket(payload.to)) return
+      io.sockets.sockets
+        .get(payload.to)
+        ?.emit('rtc:signal', { from: socket.id, data: payload.data })
+    },
+    rtcBudget,
   )
 
   /* ------------------------------- members -------------------------------- */

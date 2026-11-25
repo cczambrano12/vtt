@@ -80,9 +80,26 @@ export function attachRealtime(app: FastifyInstance): VttIoServer {
 
     registerIntents({ io, socket, room, identity, log: app.log })
 
+    // Joining (or rejoining) while a screen is shared: this socket is a viewer
+    // the sharer has not met yet. The share itself keeps running.
+    if (room.sharer && room.sharer !== socket.id) {
+      socket.emit('share:state', { active: true, sharer: room.sharer })
+      io.sockets.sockets
+        .get(room.sharer)
+        ?.emit('share:viewer', { socketId: socket.id, memberId: member.id })
+    }
+
     socket.on('disconnect', (reason) => {
       room.detach(socket.id)
       touchMember(member.id)
+
+      if (room.sharer === socket.id) {
+        // The sharer left: stop the broadcast for everyone.
+        room.sharer = null
+        io.to(room.name).emit('share:state', { active: false, sharer: null })
+      } else if (room.sharer) {
+        io.sockets.sockets.get(room.sharer)?.emit('share:viewer-left', { socketId: socket.id })
+      }
 
       if (room.size === 0) {
         dropRoom(room.sessionId, room)

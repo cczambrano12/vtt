@@ -236,7 +236,8 @@ Enforced server-side, in one place (`realtime/intents.ts`):
 
 ## 4. Wire contracts (shared Zod)
 
-Everything crossing the boundary is validated on **both** sides from
+Screen-share state is not persisted: it lives on the room (`sharer` socket id) and ends with the
+sharer's socket. Everything crossing the boundary is validated on **both** sides from
 `packages/shared/src/events.ts`.
 
 ### Intents (client → server)
@@ -259,6 +260,8 @@ Everything crossing the boundary is validated on **both** sides from
 | `member:kick` | `{ memberId }` | GM |
 | `roll:request` | `{ requestId, formula, secret?, label? }` | any; own rate budget |
 | `member:update` | `{ diceTheme }` | self |
+| `share:start` / `share:stop` | `{}` | GM |
+| `rtc:signal` | `{ to: socketId, data: offer \| answer \| ice }` | sharer ↔ one viewer; own rate budget |
 | `drag:preview` | `{ id, x, y }` | owner / GM | *ephemeral* |
 | `cursor` | `{ x, y }` | any | *ephemeral* |
 | `measure` | `{ from, to }` | any | *ephemeral* |
@@ -271,6 +274,9 @@ Everything crossing the boundary is validated on **both** sides from
 | `patch` | `{ rev, ops: PatchOp[] }` |
 | `presence` | `{ members }` |
 | `roll:result` | `{ roll }` (an event, outside `rev`; secret rolls to GM + roller only) |
+| `share:state` | `{ active, sharer }` (to everyone; also on join while a share is live) |
+| `share:viewer` / `share:viewer-left` | `{ socketId, memberId? }` (to the sharer only) |
+| `rtc:signal` | `{ from: socketId, data }` (relayed to one socket) |
 | `host:status` | `{ online }` |
 | `kicked` | `{ reason }` |
 | `error` | `{ code, message }` |
