@@ -11,7 +11,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { getCampaign, assetThumbUrl, updateScene } from '../app/api'
 import { sendIntent } from '../app/socket'
 import { useTableStore } from '../store/table'
-import { ErrorNote } from '../ui/common'
+import { ConfirmButton, ErrorNote } from '../ui/common'
 import { KIND_CSS, KIND_LABEL, SIZE_PRESETS, tokenSizeForCells } from './token-visuals'
 
 type TokenKind = Token['kind']
@@ -397,16 +397,14 @@ function MultiSelection({ tokens, selectedIds }: { tokens: Token[]; selectedIds:
           Send back
         </button>
       </div>
-      <button
-        className="btn btn-danger btn-sm"
-        type="button"
-        onClick={() => {
+      <ConfirmButton
+        onConfirm={() => {
           for (const token of selected) sendIntent('token:remove', { id: token.id })
           useTableStore.getState().clearSelection()
         }}
       >
         Remove {selected.length}
-      </button>
+      </ConfirmButton>
       <p className="muted small">Drag any selected token to move the group.</p>
     </section>
   )
@@ -650,17 +648,15 @@ function TokenPanel({
       )}
 
       {isGm && (
-        <button
-          type="button"
-          className="btn btn-danger btn-sm"
-          onClick={() => {
+        <ConfirmButton
+          onConfirm={() => {
             sendIntent('token:remove', { id: token.id })
             useTableStore.getState().clearSelection()
           }}
           data-testid="token-remove"
         >
           Remove token
-        </button>
+        </ConfirmButton>
       )}
     </section>
   )

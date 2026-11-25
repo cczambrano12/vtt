@@ -397,6 +397,12 @@ textarea:focus {
   border-color: var(--bad);
 }
 
+.btn-danger.armed {
+  color: #fff;
+  background: rgba(224, 82, 82, 0.55);
+  border-color: var(--bad);
+}
+
 .btn-sm {
   min-height: 30px;
   padding: 0 10px;
@@ -1489,6 +1495,11 @@ textarea:focus {
 
 .context-item.danger:hover {
   background: rgba(224, 82, 82, 0.14);
+}
+
+.context-item.danger.armed {
+  color: #fff;
+  background: rgba(224, 82, 82, 0.45);
 }
 
 .context-hint {

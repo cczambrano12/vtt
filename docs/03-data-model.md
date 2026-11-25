@@ -106,6 +106,9 @@ drag any token. `z` must be an integer because it is used directly as the render
 | created_at | integer | |
 
 One polyline row per drawn stroke; the lighting engine expands it into segments at load.
+The GM client may pre-assign the id (for undo/redo); it must match the server format
+(`wal_` + 20 hex) and be either new or already in this scene. The same rule applies to lights
+(`lit_…`).
 
 ### lights
 | Column | Type | Notes |
@@ -148,7 +151,8 @@ instead of rewinding clients that already applied later patches.
 | last_seen | integer | |
 
 Unique on `(session_id, guest_key)`, which is what makes a refresh reuse the same seat instead
-of creating a duplicate member. The member token handed to the browser is a signed
+of creating a duplicate member. Phase 4 adds a nullable `banned_at`: a kicked member's token and
+`guestKey` are refused for that session. The member token handed to the browser is a signed
 `memberId.guestKey` pair, not a DB column.
 
 The GM also gets a member row, created on socket connect with `role = 'gm'`, `user_id` set and
@@ -172,10 +176,12 @@ lookup; `code_cipher` exists so the GM can see and re-copy links later. Deleting
 disables redisplay without breaking joins.
 
 ### rolls / chat_messages
-`rolls(id, session_id, member_id, formula, results_json, total, secret, created_at)`
+`rolls(id, session_id, member_id, request_id, formula, results_json, total, secret, created_at)`
 `chat_messages(id, session_id, member_id, body, roll_id, created_at)`
 
-`secret` marks GM-only rolls; the server omits them from player patches.
+`secret` marks GM-only rolls; the server sends them to the GM only. Phase 6 adds a unique index
+on `(session_id, request_id)` so a retried `roll:request` returns the stored roll instead of
+rolling again.
 
 ### users
 | Column | Type | Notes |
@@ -212,7 +218,8 @@ Enforced server-side, in one place (`realtime/intents.ts`):
 4. A door may only toggle `open`; its geometry never changes at runtime.
 5. `rev` is monotonic per session and increments exactly once per accepted mutation batch; it is
    persisted on `sessions.rev` so restarts never regress it.
-6. Every persisted mutation also bumps `scenes.updated_at`.
+6. Every persisted mutation also bumps `scenes.updated_at`, in the same transaction as the rows
+   and `sessions.rev`.
 7. Deleting a scene cascades tokens/walls/lights; assets are never deleted implicitly.
 
 ## 4. Wire contracts (shared Zod)

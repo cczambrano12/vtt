@@ -34,13 +34,23 @@ export function connectTable(sessionId: string, memberToken?: string): TableSock
   })
   active = socket
 
+  // One snapshot request at a time: a burst of out-of-order patches or errors
+  // must not turn into a burst of full snapshots. The guard clears when a
+  // snapshot lands, on reconnect, or after a timeout in case the reply is lost.
+  let resyncTimer: ReturnType<typeof setTimeout> | null = null
+  const clearResync = () => {
+    if (resyncTimer) clearTimeout(resyncTimer)
+    resyncTimer = null
+  }
   const resync = () => {
-    if (!socket.connected) return
+    if (!socket.connected || resyncTimer) return
+    resyncTimer = setTimeout(clearResync, 3000)
     useTableStore.getState().setStatus('reconnecting', 'Resyncing…')
     socket.emit('session:join', { code: sessionId })
   }
 
   socket.on('connect', () => {
+    clearResync()
     useTableStore.getState().setStatus('live', null)
   })
 
@@ -65,6 +75,7 @@ export function connectTable(sessionId: string, memberToken?: string): TableSock
   })
 
   socket.on('snapshot', (snapshot) => {
+    clearResync()
     try {
       useTableStore.getState().applySnapshot(snapshot)
     } catch {
@@ -95,6 +106,8 @@ export function connectTable(sessionId: string, memberToken?: string): TableSock
   socket.on('error', ({ message }) => {
     useTableStore.getState().noteProblem(message)
     // A rejected intent may have raced an optimistic move; snap back to truth.
+    // The resync guard keeps this to one request in flight, so a rate-limited
+    // client cannot ping-pong errors and snapshot requests with the server.
     resync()
   })
 

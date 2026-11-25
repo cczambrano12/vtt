@@ -21,10 +21,10 @@ interaction (300 ms delay on older iOS), hover-only affordances.
 | One-finger drag on own token | Move token (GM: any token) |
 | Two-finger pinch | Zoom about the midpoint |
 | Two-finger drag | Pan |
-| Double-tap empty map | Zoom to fit |
-| Long-press (500 ms) | Context menu (GM: token/wall actions) |
+| Double-tap empty map | Zoom to fit _(Phase 4)_ |
+| Long-press (480 ms) | Context menu (GM: token/wall actions) |
 | Right-click / ctrl-click | Context menu (desktop) |
-| Two-finger tap | Same as long-press (iOS-friendly alternative) |
+| Two-finger tap | Same as long-press (iOS-friendly alternative) _(Phase 4)_ |
 
 Gesture arbitration: the first `pointerdown` decides the mode for that pointer stream; a second
 pointer arriving within 300 ms cancels any token drag and switches to pinch. Dragging a token
@@ -36,6 +36,8 @@ never pans the map, and panning never moves a token.
 - Wall/vertex handles: 12 px minimum, 16 px on coarse pointers (`pointer: coarse`).
 - Toolbar buttons: ≥ 44 × 44 CSS px.
 - Destructive GM actions (delete token, end session) require a second tap, never a long-press.
+  The first tap arms the control ("Tap again to confirm"); it disarms after 3 s. The desktop
+  `Del` key is immediate.
 
 ## 4. Layout
 
@@ -78,13 +80,13 @@ nothing is moving, dice canvas only mounted while rolling.
 | Key | Action |
 |---|---|
 | `Space` + drag | Pan (alternative to middle-mouse) |
-| `+` / `-` / `0` | Zoom in / out / fit |
+| `+` / `-` / `0` (or `F`) | Zoom in / out / fit |
 | `G` | Toggle grid |
-| `L` | Toggle lighting preview (GM) |
-| `W` | Wall tool (GM) |
-| `T` | Token tool (GM) |
+| `L` | Toggle lighting preview (GM) _(Phase 5)_ |
+| `W` | Wall tool (GM) _(Phase 4)_ |
+| `T` | Token tool (GM) _(Phase 4)_ |
 | `M` | Measure |
-| `R` | Open roll dialog |
+| `R` | Open roll dialog _(Phase 6)_ |
 | `Esc` | Cancel current tool / close panel |
 | `Del` | Delete selection (GM) |
 

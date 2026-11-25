@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { ApiError } from '../app/api'
 
 export function errorMessage(error: unknown): string {
@@ -75,5 +75,50 @@ export function Field({
       {children}
       {hint && <span className="field-hint">{hint}</span>}
     </label>
+  )
+}
+
+/**
+ * Destructive actions take two taps (doc 06 §3): the first arms the button,
+ * the second runs it. It disarms itself after a few seconds.
+ */
+export function ConfirmButton({
+  onConfirm,
+  children,
+  confirmLabel = 'Tap again to confirm',
+  className = 'btn btn-danger btn-sm',
+  ...rest
+}: {
+  onConfirm: () => void
+  children: ReactNode
+  confirmLabel?: string
+  className?: string
+  'data-testid'?: string
+}) {
+  const [armed, setArmed] = useState(false)
+
+  useEffect(() => {
+    if (!armed) return
+    const timer = window.setTimeout(() => setArmed(false), 3000)
+    return () => window.clearTimeout(timer)
+  }, [armed])
+
+  return (
+    <button
+      type="button"
+      className={`${className}${armed ? ' armed' : ''}`}
+      aria-live="polite"
+      onClick={() => {
+        if (!armed) {
+          setArmed(true)
+          return
+        }
+        setArmed(false)
+        onConfirm()
+      }}
+      {...rest}
+    >
+      {armed ? confirmLabel : children}
+    </button>
   )
 }

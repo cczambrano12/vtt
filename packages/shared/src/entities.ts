@@ -137,8 +137,15 @@ export const Wall = z.object({
 })
 export type Wall = z.infer<typeof Wall>
 
+/** Client-chosen ids must look like server ids (`wal_…`, `lit_…`). */
+const ClientId = (prefix: string) =>
+  z
+    .string()
+    .regex(new RegExp(`^${prefix}_[0-9a-f]{20}$`), `Expected a ${prefix}_ id`)
+    .optional()
+
 export const WallCreate = Wall.omit({ id: true, sceneId: true, createdAt: true }).extend({
-  id: z.string().optional(),
+  id: ClientId('wal'),
 })
 export type WallCreate = z.infer<typeof WallCreate>
 
@@ -156,7 +163,7 @@ export const Light = z.object({
 export type Light = z.infer<typeof Light>
 
 export const LightCreate = Light.omit({ id: true, sceneId: true, createdAt: true }).extend({
-  id: z.string().optional(),
+  id: ClientId('lit'),
 })
 export type LightCreate = z.infer<typeof LightCreate>
 

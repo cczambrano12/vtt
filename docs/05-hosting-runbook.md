@@ -178,6 +178,8 @@ back, `pnpm db:migrate`, start. Drill the restore once before you need it.
 - Invite links: 128-bit codes, hashed at rest, 24 h TTL default, usage-capped, revocable.
 - Players cannot upload files or create assets.
 - All socket payloads validated with Zod; ownership checked server-side (never trust the client).
-- Rate limits: joins 10/min/IP, socket messages 30/s/socket, uploads 5/min.
+- Rate limits: HTTP 300 req/min/IP overall; joins 10/min/IP (invite preview 30/min);
+  uploads 20/min. Per socket: 120 mutations per 10 s, 50 ephemeral events (drag preview,
+  cursor, measure) per second, 10 resyncs per 10 s.
 - No third-party scripts, fonts, or analytics. CSP allows `self` plus `blob:` for workers.
 - GM password: scrypt (OWASP parameters); consider TOTP in Phase 9.

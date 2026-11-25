@@ -337,6 +337,40 @@ describe('Phase 2 realtime session', () => {
     expect((await errorPromise).code).toBe('invalid')
   })
 
+  it('accepts client-chosen wall ids only in the server id format', async () => {
+    const gm = await gmSocket()
+    const wall = {
+      points: [
+        [10, 10],
+        [10, 90],
+      ] as [number, number][],
+      kind: 'wall' as const,
+      open: false,
+      blocksLight: true,
+      blocksMove: true,
+    }
+
+    const badPromise = once<{ code: string }>(gm.socket, 'error')
+    gm.socket.emit('wall:save', { wall: { ...wall, id: 'not-a-wall-id' } })
+    expect((await badPromise).code).toBe('invalid')
+
+    const id = 'wal_0123456789abcdef0123'
+    const savedPromise = once<Patch>(gm.socket, 'patch')
+    gm.socket.emit('wall:save', { wall: { ...wall, id } })
+    const saved = await savedPromise
+    expect(saved.ops[0]?.id).toBe(id)
+
+    // Saving the same id again edits the wall in place instead of failing.
+    const editPromise = once<Patch>(gm.socket, 'patch')
+    gm.socket.emit('wall:save', { wall: { ...wall, id, kind: 'window' } })
+    const edited = (await editPromise).ops[0]
+    if (!edited || edited.op !== 'put') throw new Error('expected a wall put')
+    expect((edited.data as Wall).kind).toBe('window')
+    expect(edited.data as Wall).toMatchObject({
+      createdAt: (saved.ops[0] as { data: Wall }).data.createdAt,
+    })
+  })
+
   it('tracks presence and host status', async () => {
     const gm = await gmSocket()
     // The GM's own join can deliver a presence event after `gmSocket` resolves;
@@ -360,9 +394,15 @@ describe('Phase 2 realtime session', () => {
     expect(afterLeave.members.length).toBeGreaterThan(0)
 
     const secondPlayer = await playerSocket()
-    const hostOffline = once<{ online: boolean }>(secondPlayer.socket, 'host:status')
+    // The player's own join also broadcasts `host:status { online: true }`,
+    // possibly after its snapshot; wait specifically for the offline event.
+    const hostOffline = new Promise<boolean>((resolve) => {
+      secondPlayer.socket.on('host:status', ({ online }: { online: boolean }) => {
+        if (!online) resolve(online)
+      })
+    })
     gm.socket.disconnect()
-    expect((await hostOffline).online).toBe(false)
+    expect(await hostOffline).toBe(false)
   })
 
   it('reloads persisted tokens at the persisted revision', async () => {

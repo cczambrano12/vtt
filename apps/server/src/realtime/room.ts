@@ -146,22 +146,25 @@ export class SessionRoom {
 
   /* ----------------------------- write side ----------------------------- */
 
-  private nextRev(): number {
-    const rev = this.rev + 1
-    db.update(sessionsTable).set({ rev }).where(eq(sessionsTable.id, this.sessionId)).run()
-    this.rev = rev
-    return rev
-  }
-
-  /** Commits `ops` to SQLite, then returns the patch revision. */
+  /**
+   * Commits `ops` to SQLite, then returns the patch revision. The rows, the new
+   * `sessions.rev` and `scenes.updated_at` are written in one transaction, so a
+   * crash can never persist a batch without its revision (or vice versa).
+   */
   commit(ops: PatchOp[]): number {
+    const rev = this.rev + 1
+    const now = Date.now()
+    let sceneWritten = false
     db.transaction((tx) => {
       for (const op of ops) {
         if (op.op === 'put') {
           if (op.coll === 'tokens') this.writeToken(tx, op.data as Token)
           else if (op.coll === 'walls') this.writeWall(tx, op.data as Wall)
           else if (op.coll === 'lights') this.writeLight(tx, op.data as Light)
-          else if (op.coll === 'scene') this.writeScene(tx, op.data as Scene)
+          else if (op.coll === 'scene') {
+            this.writeScene(tx, op.data as Scene)
+            sceneWritten = true
+          }
         } else if (op.coll === 'tokens') {
           tx.delete(tokensTable).where(eq(tokensTable.id, op.id)).run()
         } else if (op.coll === 'walls') {
@@ -169,6 +172,13 @@ export class SessionRoom {
         } else if (op.coll === 'lights') {
           tx.delete(lightsTable).where(eq(lightsTable.id, op.id)).run()
         }
+      }
+      tx.update(sessionsTable).set({ rev }).where(eq(sessionsTable.id, this.sessionId)).run()
+      if (!sceneWritten) {
+        tx.update(scenesTable)
+          .set({ updatedAt: now })
+          .where(eq(scenesTable.id, this.scene.id))
+          .run()
       }
     })
 
@@ -187,7 +197,9 @@ export class SessionRoom {
       }
     }
 
-    return this.nextRev()
+    if (!sceneWritten) this.scene = { ...this.scene, updatedAt: now }
+    this.rev = rev
+    return rev
   }
 
   private writeToken(tx: DbTx, token: Token): void {

@@ -12,7 +12,7 @@ import { eq } from 'drizzle-orm'
 import type { FastifyBaseLogger } from 'fastify'
 import type { z } from 'zod'
 import { db } from '../db/client'
-import { assets } from '../db/schema'
+import { assets, lights as lightsTable, walls as wallsTable } from '../db/schema'
 import { IntentError } from './errors'
 import type { SessionRoom } from './room'
 import type { SocketIdentity } from './identity'
@@ -52,6 +52,9 @@ export function registerIntents(ctx: IntentContext): void {
 
   const persistentBudget = bucket(120, 10_000)
   const ephemeralBudget = bucket(50, 1_000)
+  // Resync has its own budget: a client that hit the mutation limit must still
+  // be able to fetch a snapshot and recover.
+  const resyncBudget = bucket(10, 10_000)
 
   const fail = (code: ServerErrorCode, message: string) => socket.emit('error', { code, message })
 
@@ -110,6 +113,20 @@ export function registerIntents(ctx: IntentContext): void {
     if (!row || row.campaignId !== room.campaignId) {
       throw new IntentError('invalid', 'That image does not belong to this campaign.')
     }
+  }
+
+  /**
+   * A client may pre-assign an id (for undo/redo), but it must be new or belong
+   * to this scene: an upsert on a foreign id would rewrite another scene's row.
+   */
+  function assertFreshId(
+    id: string,
+    known: boolean,
+    table: typeof wallsTable | typeof lightsTable,
+  ) {
+    if (known) return
+    const row = db.select({ id: table.id }).from(table).where(eq(table.id, id)).get()
+    if (row) throw new IntentError('invalid', 'That id is already in use.')
   }
 
   function assertOwner(ownerMemberId: string | null | undefined): void {
@@ -207,6 +224,7 @@ export function registerIntents(ctx: IntentContext): void {
     const input = payload.wall
     const id = input.id ?? newId('wal')
     const existing = room.walls.get(id)
+    if (input.id) assertFreshId(id, existing !== undefined, wallsTable)
     const wall: Wall = {
       id,
       sceneId: room.scene.id,
@@ -244,6 +262,7 @@ export function registerIntents(ctx: IntentContext): void {
     const input = payload.light
     const id = input.id ?? newId('lit')
     const existing = room.lights.get(id)
+    if (input.id) assertFreshId(id, existing !== undefined, lightsTable)
     const light: Light = {
       id,
       sceneId: room.scene.id,
@@ -285,10 +304,14 @@ export function registerIntents(ctx: IntentContext): void {
 
   /* ------------------------------- session -------------------------------- */
 
-  on('session:join', () => {
-    // The handshake already joined a room; this is the client's resync path.
-    socket.emit('snapshot', room.snapshot(requireMemberId(), isGm))
-  })
+  on(
+    'session:join',
+    () => {
+      // The handshake already joined a room; this is the client's resync path.
+      socket.emit('snapshot', room.snapshot(requireMemberId(), isGm))
+    },
+    resyncBudget,
+  )
 
   /* ------------------------------ ephemeral ------------------------------ */
 

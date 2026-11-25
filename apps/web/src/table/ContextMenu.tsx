@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 export type ContextAction = {
   label: string
@@ -24,6 +24,8 @@ export function ContextMenu({ x, y, bounds, title, actions, onClose }: ContextMe
   const ref = useRef<HTMLDivElement | null>(null)
   const closeRef = useRef(onClose)
   closeRef.current = onClose
+  // Danger items take a second tap; the first one only arms them.
+  const [armed, setArmed] = useState<string | null>(null)
 
   useEffect(() => {
     const onPointer = (event: PointerEvent) => {
@@ -69,15 +71,23 @@ export function ContextMenu({ x, y, bounds, title, actions, onClose }: ContextMe
           key={action.label}
           type="button"
           role="menuitem"
-          className={`context-item${action.danger ? ' danger' : ''}`}
+          className={`context-item${action.danger ? ' danger' : ''}${
+            armed === action.label ? ' armed' : ''
+          }`}
           disabled={action.disabled}
           onClick={() => {
+            if (action.danger && armed !== action.label) {
+              setArmed(action.label)
+              return
+            }
             action.onSelect()
             closeRef.current()
           }}
         >
-          <span>{action.label}</span>
-          {action.hint && <span className="context-hint">{action.hint}</span>}
+          <span>{armed === action.label ? 'Tap again to confirm' : action.label}</span>
+          {action.hint && armed !== action.label && (
+            <span className="context-hint">{action.hint}</span>
+          )}
         </button>
       ))}
     </div>

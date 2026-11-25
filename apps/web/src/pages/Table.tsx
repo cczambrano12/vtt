@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import type { Member, Scene, SessionDetail, Token, TokenPatch } from '@vtt/shared'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { getSession, loadMember } from '../app/api'
 import { Link } from '../app/router'
 import { connectTable, disconnectTable, sendIntent } from '../app/socket'
@@ -28,7 +28,7 @@ type Fallback = {
 }
 
 export function Table({ sessionId }: { sessionId: string }) {
-  const member = loadMember(sessionId)
+  const member = useMemo(() => loadMember(sessionId), [sessionId])
   const gm = useQuery({
     queryKey: ['session', sessionId],
     queryFn: () => getSession(sessionId),
@@ -115,8 +115,10 @@ function TableScreen({
   const clearSelection = useTableStore((state) => state.clearSelection)
   const noteProblem = useTableStore((state) => state.noteProblem)
 
-  const tokenList = Object.values(tokens)
-  const memberList = Object.values(members)
+  // Memoised so cursor readouts and FPS updates (which re-render this screen)
+  // do not hand the stage a "new" token list and force a full canvas frame.
+  const tokenList = useMemo(() => Object.values(tokens), [tokens])
+  const memberList = useMemo(() => Object.values(members), [members])
   const self = selfMemberId ? members[selfMemberId] : undefined
 
   const stageRef = useRef<StageEngine | null>(null)
