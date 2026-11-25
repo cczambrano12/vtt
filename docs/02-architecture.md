@@ -268,6 +268,20 @@ server rolls (they animate and land in the log). Chat is an event stream like ro
 go to the GM's and the sender's sockets only. The recap (`/api/sessions/:id/recap`) is built from
 the rolls and chat tables.
 
+## 7b. Languages (Spanish default, English)
+
+The web app speaks Spanish by default; an ES/EN switch in the header and the table bar changes it
+on the spot and is remembered per device (`localStorage`, key `vtt.language`). No library:
+`apps/web/src/i18n/` holds one catalog where every message is written in both languages side by
+side (`m(en, es)`), so a missing translation is a type error. Components use `useT()` (re-renders
+on a switch); the Pixi stage and the socket use `t()`. Messages that take values are functions.
+
+The server, the shared system module and the dice parser stay in English. The client translates
+what reaches the user: server errors by exact text (then by code; anything unknown is shown as
+sent), Shadowdark conditions, dice themes and light presets by key, dice-formula errors by pattern,
+and server roll labels ("Initiative: Ogre"). A unit test fails when the server gains an error
+message with no translation. Recaps (Markdown downloads) stay in English.
+
 ## 8. Shadowdark system module (FR-8/D-3)
 
 `SystemDefinition` is **data only** — no executable hooks — so the client can render sheets and
@@ -316,7 +330,7 @@ a versioned `hooks` field then — not before.
 | Table render (100 tokens) | 0.4–1.1 ms/frame measured on M1 Pro GPU; 59–60 fps moving-camera sample |
 | Texture memory | < 128 MB (iOS Safari tab kill threshold) |
 | Server RSS | < 300 MB with 8 players |
-| Bundle (initial) | < 350 KB gzip, enforced by `pnpm build`: first paint 83 KB, table route 254 KB; dice/three lazy-loaded (133 KB) |
+| Bundle (initial) | < 350 KB gzip, enforced by `pnpm build`: first paint 98 KB (with both languages' text), table route 267 KB; dice/three lazy-loaded (133 KB) |
 
 ## 11. Failure modes and behaviour
 

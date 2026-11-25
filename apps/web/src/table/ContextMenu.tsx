@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { t } from '../i18n'
 
 export type ContextAction = {
   label: string
@@ -62,7 +63,7 @@ export function ContextMenu({ x, y, bounds, title, actions, onClose }: ContextMe
       className="context-menu"
       style={{ left, top, width: WIDTH }}
       role="menu"
-      aria-label={title ?? 'Token actions'}
+      aria-label={title ?? t('context.tokenActions')}
       data-testid="context-menu"
     >
       {title && <p className="context-title">{title}</p>}
@@ -84,7 +85,7 @@ export function ContextMenu({ x, y, bounds, title, actions, onClose }: ContextMe
             closeRef.current()
           }}
         >
-          <span>{armed === action.label ? 'Tap again to confirm' : action.label}</span>
+          <span>{armed === action.label ? t('common.confirm') : action.label}</span>
           {action.hint && armed !== action.label && (
             <span className="context-hint">{action.hint}</span>
           )}

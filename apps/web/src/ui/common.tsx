@@ -1,13 +1,16 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { ApiError } from '../app/api'
+import { LANGUAGES, localeTag, t, useLanguageStore, useT, type Language } from '../i18n'
+import { localizeServerMessage } from '../i18n/localize'
 
 export function errorMessage(error: unknown): string {
-  if (error instanceof ApiError) return error.message
-  if (error instanceof Error) return error.message
-  return 'Something went wrong.'
+  if (error instanceof ApiError) return localizeServerMessage(error.message, error.code)
+  if (error instanceof Error) return localizeServerMessage(error.message)
+  return t('common.somethingWrong')
 }
 
 export function ErrorNote({ error }: { error: unknown }) {
+  useT() // re-render on a language change
   if (!error) return null
   return (
     <p className="note note-bad" role="alert">
@@ -16,11 +19,13 @@ export function ErrorNote({ error }: { error: unknown }) {
   )
 }
 
-export function Loading({ label = 'Loading…' }: { label?: string }) {
-  return <div className="loading">{label}</div>
+export function Loading({ label }: { label?: string }) {
+  const t = useT()
+  return <div className="loading">{label ?? t('common.loading')}</div>
 }
 
-export function CopyButton({ value, label = 'Copy link' }: { value: string; label?: string }) {
+export function CopyButton({ value, label }: { value: string; label?: string }) {
+  const t = useT()
   const [copied, setCopied] = useState(false)
 
   return (
@@ -33,17 +38,17 @@ export function CopyButton({ value, label = 'Copy link' }: { value: string; labe
           setCopied(true)
           setTimeout(() => setCopied(false), 1600)
         } catch {
-          window.prompt('Copy this link', value)
+          window.prompt(t('common.copyPrompt'), value)
         }
       }}
     >
-      {copied ? 'Copied ✓' : label}
+      {copied ? t('common.copied') : (label ?? t('common.copyLink'))}
     </button>
   )
 }
 
 export function formatDateTime(at: number): string {
-  return new Date(at).toLocaleString(undefined, {
+  return new Date(at).toLocaleString(localeTag(), {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
@@ -53,7 +58,7 @@ export function formatDateTime(at: number): string {
 
 export function timeLeft(at: number): string {
   const ms = at - Date.now()
-  if (ms <= 0) return 'expired'
+  if (ms <= 0) return t('common.expired')
   const totalMinutes = Math.ceil(ms / 60_000)
   const hours = Math.floor(totalMinutes / 60)
   const minutes = totalMinutes % 60
@@ -85,7 +90,7 @@ export function Field({
 export function ConfirmButton({
   onConfirm,
   children,
-  confirmLabel = 'Tap again to confirm',
+  confirmLabel,
   className = 'btn btn-danger btn-sm',
   ...rest
 }: {
@@ -95,6 +100,7 @@ export function ConfirmButton({
   className?: string
   'data-testid'?: string
 }) {
+  const t = useT()
   const [armed, setArmed] = useState(false)
 
   useEffect(() => {
@@ -118,7 +124,36 @@ export function ConfirmButton({
       }}
       {...rest}
     >
-      {armed ? confirmLabel : children}
+      {armed ? (confirmLabel ?? t('common.confirm')) : children}
     </button>
+  )
+}
+
+/** ES | EN: the app speaks Spanish by default; the choice is kept on this device. */
+export function LanguageSwitch({ className = '' }: { className?: string }) {
+  const t = useT()
+  const language = useLanguageStore((state) => state.language)
+  const setLanguage = useLanguageStore((state) => state.setLanguage)
+  return (
+    <div
+      className={`lang-switch ${className}`}
+      role="group"
+      aria-label={t('lang.switch')}
+      data-testid="language-switch"
+    >
+      {LANGUAGES.map((code: Language) => (
+        <button
+          key={code}
+          type="button"
+          className={code === language ? 'active' : ''}
+          aria-pressed={code === language}
+          title={t(`lang.${code}`)}
+          onClick={() => setLanguage(code)}
+          data-testid={`language-${code}`}
+        >
+          {code.toUpperCase()}
+        </button>
+      ))}
+    </div>
   )
 }

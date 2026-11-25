@@ -1,6 +1,7 @@
 import type { Combat, CombatEntry, Token } from '@vtt/shared'
 import { useState } from 'react'
 import { sendIntent } from '../app/socket'
+import { useT } from '../i18n'
 
 /** Shadowdark modifier from an ability score (DEX 14 → +2); 0 when the token has none. */
 export function abilityModifier(score: unknown): number {
@@ -33,6 +34,7 @@ export function InitiativePanel({
   selectedIds,
   flush = false,
 }: InitiativePanelProps) {
+  const t = useT()
   const current = combat.entries[combat.turn]
   const owns = (entry: CombatEntry | undefined) =>
     Boolean(entry?.tokenId && tokens[entry.tokenId]?.ownerMemberId === selfMemberId && selfMemberId)
@@ -43,18 +45,18 @@ export function InitiativePanel({
   return (
     <section
       className={`initiative${flush ? ' flush' : ''}`}
-      aria-label="Initiative"
+      aria-label={t('init.title')}
       data-testid="initiative"
     >
       <div className="initiative-head">
-        <strong data-testid="initiative-round">Round {combat.round}</strong>
+        <strong data-testid="initiative-round">{t('init.round', { n: combat.round })}</strong>
         <span className="spacer" />
         {isGm && (
           <button
             type="button"
             className="btn btn-ghost btn-sm"
             onClick={() => sendIntent('combat:prev', {})}
-            aria-label="Previous turn"
+            aria-label={t('init.prev')}
           >
             ‹
           </button>
@@ -66,7 +68,7 @@ export function InitiativePanel({
             onClick={() => sendIntent('combat:next', {})}
             data-testid="initiative-next"
           >
-            {isGm ? 'Next ›' : 'End my turn'}
+            {isGm ? t('init.next') : t('init.endMine')}
           </button>
         )}
       </div>
@@ -91,9 +93,9 @@ export function InitiativePanel({
             className="btn btn-sm"
             onClick={() => sendIntent('combat:roll', { side: 'foes', modifier: 0 })}
             data-testid="initiative-roll-foes"
-            title="Shadowdark: the GM rolls once for all the monsters"
+            title={t('init.foesTitle')}
           >
-            Roll for foes
+            {t('init.foes')}
           </button>
           {addable.length > 0 && (
             <button
@@ -101,7 +103,7 @@ export function InitiativePanel({
               className="btn btn-ghost btn-sm"
               onClick={() => addable.forEach((tokenId) => sendIntent('combat:add', { tokenId }))}
             >
-              Add {addable.length} selected
+              {t('init.addSelected', { n: addable.length })}
             </button>
           )}
           <button
@@ -110,7 +112,7 @@ export function InitiativePanel({
             onClick={() => sendIntent('combat:end', {})}
             data-testid="initiative-end"
           >
-            End combat
+            {t('init.end')}
           </button>
         </div>
       )}
@@ -131,6 +133,7 @@ function Entry({
   isGm: boolean
   token: Token | undefined
 }) {
+  const t = useT()
   const [editing, setEditing] = useState(false)
   const [value, setValue] = useState('')
   const modifier = abilityModifier(token?.stats.dex)
@@ -162,7 +165,7 @@ function Entry({
             value={value}
             onChange={(event) => setValue(event.target.value)}
             onBlur={() => setEditing(false)}
-            aria-label={`Initiative for ${entry.name}`}
+            aria-label={t('init.for', { name: entry.name })}
           />
         </form>
       ) : (
@@ -174,7 +177,7 @@ function Entry({
             setValue(entry.initiative === null ? '' : String(entry.initiative))
             setEditing(true)
           }}
-          title={isGm ? 'Set initiative' : undefined}
+          title={isGm ? t('init.set') : undefined}
           data-testid={`initiative-value-${entry.name}`}
         >
           {entry.initiative ?? '—'}
@@ -186,9 +189,9 @@ function Entry({
           className="chip"
           onClick={() => sendIntent('combat:roll', { entryId: entry.id, modifier })}
           data-testid="initiative-roll-mine"
-          title={`d20 ${modifier >= 0 ? '+' : '−'} ${Math.abs(modifier)} (DEX)`}
+          title={`d20 ${modifier >= 0 ? '+' : '−'} ${Math.abs(modifier)} (${t('init.dex')})`}
         >
-          Roll {modifier ? `(${modifier > 0 ? '+' : ''}${modifier})` : ''}
+          {t('init.roll')} {modifier ? `(${modifier > 0 ? '+' : ''}${modifier})` : ''}
         </button>
       )}
       {isGm && (
@@ -196,7 +199,7 @@ function Entry({
           type="button"
           className="initiative-remove"
           onClick={() => sendIntent('combat:remove', { entryId: entry.id })}
-          aria-label={`Remove ${entry.name}`}
+          aria-label={t('init.remove', { name: entry.name })}
         >
           ×
         </button>

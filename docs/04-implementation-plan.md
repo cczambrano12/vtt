@@ -823,6 +823,16 @@ run: 12 lights + 2000 segments + 102 tokens at 1.7 ms/frame; a door toggle recom
 14.9–16.2 ms across two full runs (budget
 16.7 ms: close, worth watching); 720p share to 5 viewers at 8 fps for 0.81 Mbps.
 
+### Internationalisation (after the first pass)
+
+Spanish is the default UI language, English the alternative, with an ES/EN switch in the lobby
+header and the table bar (remembered per device). Built without a library (doc 02 §7b): one
+typed catalog of ~560 messages, both languages side by side; server and parser messages are
+translated on the client. Tests: catalog completeness, interpolation, server-message coverage
+(fails when the server gains an untranslated error), formula errors; the E2E runs in English
+(pinned per browser context) and adds a check that a fresh browser gets Spanish and the switch
+works and persists. Cost: first paint 83 → 98 KB gzip (both languages ship in the entry chunk).
+
 ### Still open
 
 - **A first green GitHub Actions run** (waiting for a push).

@@ -2162,3 +2162,36 @@ textarea:focus {
   top: 70px;
   border-color: rgba(201, 162, 39, 0.5);
 }
+
+/* Language switch: ES | EN */
+.lang-switch {
+  display: inline-flex;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  overflow: hidden;
+  flex: none;
+}
+.lang-switch button {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  opacity: 0.6;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  padding: 4px 9px;
+  cursor: pointer;
+  min-height: 28px;
+}
+.lang-switch button:hover {
+  opacity: 0.9;
+}
+.lang-switch button.active {
+  background: rgba(201, 162, 39, 0.22);
+  color: #e6c65a;
+  opacity: 1;
+}
+.topbar .lang-switch {
+  margin-left: 12px;
+}

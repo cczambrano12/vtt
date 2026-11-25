@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { assetFileUrl, assetThumbUrl, getCampaign, uploadAsset } from '../app/api'
 import { sendIntent } from '../app/socket'
 import { ErrorNote } from '../ui/common'
+import { useT } from '../i18n'
 
 /**
  * GM: the campaign's handout images, an upload button, and show/hide. A shown
@@ -11,6 +12,7 @@ import { ErrorNote } from '../ui/common'
  * later still gets it.
  */
 export function HandoutsPanel({ scene, shown }: { scene: Scene; shown: Handout | null }) {
+  const t = useT()
   const queryClient = useQueryClient()
   const campaign = useQuery({
     queryKey: ['campaign', scene.campaignId],
@@ -26,9 +28,9 @@ export function HandoutsPanel({ scene, shown }: { scene: Scene; shown: Handout |
   return (
     <section className="sidebar-section" data-testid="handouts-panel">
       <div className="row">
-        <p className="sidebar-title grow">Handouts</p>
+        <p className="sidebar-title grow">{t('handouts.title')}</p>
         <label className="btn btn-ghost btn-sm">
-          Upload
+          {t('handouts.upload')}
           <input
             type="file"
             accept="image/png,image/jpeg,image/webp"
@@ -43,11 +45,7 @@ export function HandoutsPanel({ scene, shown }: { scene: Scene; shown: Handout |
         </label>
       </div>
       <ErrorNote error={upload.error} />
-      {handouts.length === 0 && (
-        <p className="muted small">
-          Letters, maps, wanted posters: images players can look at up close.
-        </p>
-      )}
+      {handouts.length === 0 && <p className="muted small">{t('handouts.none')}</p>}
       <ul className="handout-list">
         {handouts.map((asset) => {
           const active = shown?.assetId === asset.id
@@ -62,7 +60,7 @@ export function HandoutsPanel({ scene, shown }: { scene: Scene; shown: Handout |
                   onClick={() => sendIntent('handout:hide', {})}
                   data-testid="handout-hide"
                 >
-                  Hide
+                  {t('handouts.hide')}
                 </button>
               ) : (
                 <button
@@ -71,7 +69,7 @@ export function HandoutsPanel({ scene, shown }: { scene: Scene; shown: Handout |
                   onClick={() => sendIntent('handout:show', { assetId: asset.id, title: '' })}
                   data-testid={`handout-show-${asset.id}`}
                 >
-                  Show
+                  {t('handouts.show')}
                 </button>
               )}
             </li>
@@ -95,6 +93,7 @@ export function HandoutView({
   memberToken?: string
   isGm: boolean
 }) {
+  const t = useT()
   const [dismissed, setDismissed] = useState<number | null>(null)
   const [url, setUrl] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
@@ -132,7 +131,7 @@ export function HandoutView({
     return (
       <div className="share-bar handout-bar" role="status" data-testid="handout-gm-bar">
         <span>
-          Showing players: <strong>{handout.title || 'Handout'}</strong>
+          {t('handouts.showing')} <strong>{handout.title || t('handouts.default')}</strong>
         </span>
         <button
           type="button"
@@ -140,7 +139,7 @@ export function HandoutView({
           onClick={() => setDismissed(-handout.shownAt)}
           data-testid="handout-gm-view"
         >
-          View
+          {t('handouts.view')}
         </button>
         <button
           type="button"
@@ -148,7 +147,7 @@ export function HandoutView({
           onClick={() => sendIntent('handout:hide', {})}
           data-testid="handout-gm-hide"
         >
-          Hide
+          {t('handouts.hide')}
         </button>
       </div>
     )
@@ -161,7 +160,7 @@ export function HandoutView({
         onClick={() => setDismissed(null)}
         data-testid="handout-reopen"
       >
-        ▤ {handout.title || 'Handout'}
+        ▤ {handout.title || t('handouts.default')}
       </button>
     )
   }
@@ -170,7 +169,7 @@ export function HandoutView({
     <div className="handout-backdrop" data-testid="handout-view">
       <figure className="handout-view">
         <figcaption className="share-head">
-          <strong>{handout.title || 'Handout'}</strong>
+          <strong>{handout.title || t('handouts.default')}</strong>
           <span className="spacer" />
           {isGm && (
             <button
@@ -178,25 +177,25 @@ export function HandoutView({
               className="btn btn-sm"
               onClick={() => sendIntent('handout:hide', {})}
             >
-              Hide for everyone
+              {t('handouts.hideAll')}
             </button>
           )}
           <button
             type="button"
             className="btn btn-ghost btn-sm"
             onClick={() => setDismissed(isGm ? null : handout.shownAt)}
-            aria-label="Put the handout away"
+            aria-label={t('handouts.putAway')}
             data-testid="handout-close"
           >
             ×
           </button>
         </figcaption>
         {failed ? (
-          <p className="share-fail small">The handout could not be loaded.</p>
+          <p className="share-fail small">{t('handouts.failed')}</p>
         ) : url ? (
-          <img src={url} alt={handout.title || 'Handout'} data-testid="handout-image" />
+          <img src={url} alt={handout.title || t('handouts.default')} data-testid="handout-image" />
         ) : (
-          <p className="muted small handout-loading">Loading…</p>
+          <p className="muted small handout-loading">{t('common.loading')}</p>
         )}
       </figure>
     </div>

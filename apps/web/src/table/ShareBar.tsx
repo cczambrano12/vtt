@@ -2,6 +2,7 @@ import type { Member } from '@vtt/shared'
 import { useEffect, useRef } from 'react'
 import { setSharePaused, stopShare } from '../share/session'
 import { useShare } from '../share/state'
+import { useT } from '../i18n'
 
 /**
  * The GM's share controls while sending: who is connected, pause, stop. A
@@ -9,6 +10,7 @@ import { useShare } from '../share/state'
  * knows to send the map as an image instead.
  */
 export function ShareBar({ members }: { members: Record<string, Member> }) {
+  const t = useT()
   const hosting = useShare((state) => state.hosting)
   const paused = useShare((state) => state.paused)
   const peers = useShare((state) => state.peers)
@@ -22,7 +24,7 @@ export function ShareBar({ members }: { members: Record<string, Member> }) {
           type="button"
           className="btn btn-ghost btn-sm"
           onClick={() => useShare.getState().set({ hostError: null })}
-          aria-label="Dismiss"
+          aria-label={t('share.dismiss')}
         >
           ×
         </button>
@@ -38,10 +40,10 @@ export function ShareBar({ members }: { members: Record<string, Member> }) {
   return (
     <div className="share-bar" role="status" data-testid="share-bar">
       <span className={`share-dot${paused ? ' paused' : ''}`} aria-hidden="true" />
-      <strong>{paused ? 'Share paused' : 'Sharing your screen'}</strong>
+      <strong>{paused ? t('share.paused') : t('share.sharing')}</strong>
       <span className="muted small" data-testid="share-count">
-        {connected} watching
-        {connecting > 0 ? ` · ${connecting} connecting` : ''}
+        {t('share.watching', { n: connected })}
+        {connecting > 0 ? t('share.connecting', { n: connecting }) : ''}
       </span>
       <button
         type="button"
@@ -49,7 +51,7 @@ export function ShareBar({ members }: { members: Record<string, Member> }) {
         onClick={() => void setSharePaused(!paused)}
         data-testid="share-pause"
       >
-        {paused ? 'Resume' : 'Pause'}
+        {paused ? t('share.resume') : t('share.pause')}
       </button>
       <button
         type="button"
@@ -57,13 +59,15 @@ export function ShareBar({ members }: { members: Record<string, Member> }) {
         onClick={() => stopShare()}
         data-testid="share-stop"
       >
-        Stop
+        {t('share.stop')}
       </button>
       {failed.length > 0 && (
         <span className="share-warn small">
-          No connection to{' '}
-          {failed.map((peer) => members[peer.memberId]?.displayName ?? 'a player').join(', ')}:
-          their network blocks it. Share the map as an image instead.
+          {t('share.blocked', {
+            names: failed
+              .map((peer) => members[peer.memberId]?.displayName ?? t('share.aPlayer'))
+              .join(', '),
+          })}
         </span>
       )}
     </div>
@@ -75,6 +79,7 @@ export function ShareBar({ members }: { members: Record<string, Member> }) {
  * back; small or large; the fallback message when the connection fails.
  */
 export function ShareView() {
+  const t = useT()
   const active = useShare((state) => state.active)
   const hosting = useShare((state) => state.hosting)
   const viewer = useShare((state) => state.viewer)
@@ -98,7 +103,7 @@ export function ShareView() {
         onClick={() => set({ hidden: false })}
         data-testid="share-show"
       >
-        ▣ Show the GM’s screen
+        {t('share.showGm')}
       </button>
     )
   }
@@ -106,21 +111,25 @@ export function ShareView() {
   return (
     <section
       className={`share-view${large ? ' large' : ''}`}
-      aria-label="The GM’s shared screen"
+      aria-label={t('share.viewLabel')}
       data-testid="share-view"
       data-status={viewer}
     >
       <div className="share-head">
-        <strong>GM’s screen</strong>
+        <strong>{t('share.gmScreen')}</strong>
         <span className="muted small">
-          {viewer === 'live' ? 'live' : viewer === 'failed' ? 'no connection' : 'connecting…'}
+          {viewer === 'live'
+            ? t('share.live')
+            : viewer === 'failed'
+              ? t('share.noConnection')
+              : t('share.connectingShort')}
         </span>
         <span className="spacer" />
         <button
           type="button"
           className="btn btn-ghost btn-sm"
           onClick={() => set({ large: !large })}
-          aria-label={large ? 'Make smaller' : 'Make larger'}
+          aria-label={large ? t('share.smaller') : t('share.larger')}
           data-testid="share-size"
         >
           {large ? '▭' : '⛶'}
@@ -129,15 +138,14 @@ export function ShareView() {
           type="button"
           className="btn btn-ghost btn-sm"
           onClick={() => set({ hidden: true })}
-          aria-label="Hide"
+          aria-label={t('share.hide')}
         >
           ×
         </button>
       </div>
       {viewer === 'failed' ? (
         <p className="share-fail small" role="alert">
-          Your browser could not reach the GM’s screen; a firewall or strict network is blocking the
-          video. The game still works. Ask the GM to share the map as an image instead.
+          {t('share.failed')}
         </p>
       ) : (
         <video ref={video} autoPlay playsInline muted data-testid="share-video" />

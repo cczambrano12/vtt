@@ -18,8 +18,10 @@ import {
 } from '../app/api'
 import { Link, navigate } from '../app/router'
 import { CopyButton, ErrorNote, Field, formatDateTime, Loading, timeLeft } from '../ui/common'
+import { useT } from '../i18n'
 
 export function Campaign({ id }: { id: string }) {
+  const t = useT()
   const queryClient = useQueryClient()
   const campaign = useQuery({ queryKey: ['campaign', id], queryFn: () => getCampaign(id) })
   const [selectedSceneId, setSelectedSceneId] = useState('')
@@ -32,14 +34,14 @@ export function Campaign({ id }: { id: string }) {
     },
   })
 
-  if (campaign.isPending) return <Loading label="Opening the campaign…" />
+  if (campaign.isPending) return <Loading label={t('cmp.opening')} />
   if (campaign.isError) {
     return (
       <div className="page narrow">
-        <h1>Campaign not found</h1>
+        <h1>{t('cmp.notFound')}</h1>
         <ErrorNote error={campaign.error} />
         <Link href="/" className="btn">
-          Back to lobby
+          {t('cmp.backLobby')}
         </Link>
       </div>
     )
@@ -55,7 +57,7 @@ export function Campaign({ id }: { id: string }) {
       <header className="page-head">
         <div>
           <Link href="/" className="back-link">
-            ← Lobby
+            {t('cmp.lobby')}
           </Link>
           <h1>{detail.campaign.name}</h1>
           {detail.campaign.description && <p className="lede">{detail.campaign.description}</p>}
@@ -66,20 +68,20 @@ export function Campaign({ id }: { id: string }) {
             href={campaignExportUrl(id)}
             download
             data-testid="campaign-export"
-            title="Scenes, maps, tokens, walls and lights as one .vtt.zip file"
+            title={t('cmp.exportTitle')}
           >
-            Export
+            {t('cmp.export')}
           </a>
           <button
             className="btn btn-ghost"
             type="button"
             onClick={() => {
-              if (window.confirm(`Delete “${detail.campaign.name}” and everything in it?`)) {
+              if (window.confirm(t('dash.confirmDelete', { name: detail.campaign.name }))) {
                 removeCampaign.mutate()
               }
             }}
           >
-            Delete campaign
+            {t('cmp.delete')}
           </button>
         </div>
       </header>
@@ -127,6 +129,7 @@ function ScenesPanel({
   onSelect: (id: string) => void
   onChanged: () => void
 }) {
+  const t = useT()
   const [name, setName] = useState('')
   const add = useMutation({
     mutationFn: () => createScene(campaignId, name.trim()),
@@ -144,17 +147,17 @@ function ScenesPanel({
   return (
     <section className="panel">
       <div className="panel-head">
-        <h2>Scenes</h2>
+        <h2>{t('cmp.scenes')}</h2>
         <form className="inline-form" onSubmit={submit}>
           <input
             value={name}
             onChange={(event) => setName(event.target.value)}
-            placeholder="New scene name"
+            placeholder={t('cmp.newScene')}
             maxLength={120}
             required
           />
           <button className="btn btn-sm" type="submit" disabled={add.isPending}>
-            Add
+            {t('cmp.add')}
           </button>
         </form>
       </div>
@@ -190,11 +193,12 @@ function SceneCard({
   onSelect: () => void
   onChanged: () => void
 }) {
+  const t = useT()
   const [error, setError] = useState<unknown>(null)
 
   const rename = useMutation({
     mutationFn: async () => {
-      const next = window.prompt('Scene name', scene.name)
+      const next = window.prompt(t('cmp.sceneName'), scene.name)
       if (!next || next.trim() === scene.name) return
       await updateScene(scene.id, { name: next.trim() })
     },
@@ -223,30 +227,39 @@ function SceneCard({
 
   return (
     <article className={`scene-card${selected ? ' selected' : ''}`}>
-      <button className="scene-thumb" type="button" onClick={onSelect} aria-label="Select scene">
+      <button
+        className="scene-thumb"
+        type="button"
+        onClick={onSelect}
+        aria-label={t('cmp.selectScene')}
+      >
         {mapAsset ? (
           <img src={assetThumbUrl(mapAsset.id)} alt="" />
         ) : (
-          <span className="muted">no map</span>
+          <span className="muted">{t('cmp.noMap')}</span>
         )}
       </button>
 
       <div className="scene-body">
         <div className="panel-head tight">
           <h3>{scene.name}</h3>
-          {selected && <span className="tag">invite target</span>}
+          {selected && <span className="tag">{t('cmp.inviteTarget')}</span>}
         </div>
         <p className="muted small">
-          {scene.gridType} grid · {Math.round(scene.width)}×{Math.round(scene.height)} · cell{' '}
-          {Math.round(scene.gridSize)}px
+          {t('cmp.sceneMeta', {
+            grid: t(`grid.${scene.gridType}`),
+            w: Math.round(scene.width),
+            h: Math.round(scene.height),
+            cell: Math.round(scene.gridSize),
+          })}
         </p>
 
         <div className="row wrap">
           <button className="btn btn-ghost btn-sm" type="button" onClick={() => rename.mutate()}>
-            Rename
+            {t('cmp.rename')}
           </button>
           <label className="btn btn-ghost btn-sm">
-            {mapAsset ? 'Replace map' : 'Upload map'}
+            {mapAsset ? t('cmp.replaceMap') : t('cmp.uploadMap')}
             <input
               type="file"
               accept="image/*"
@@ -262,12 +275,12 @@ function SceneCard({
             className="btn btn-ghost btn-sm"
             type="button"
             onClick={() => {
-              if (window.confirm(`Delete scene “${scene.name}”?`)) remove.mutate()
+              if (window.confirm(t('cmp.confirmDeleteScene', { name: scene.name }))) remove.mutate()
             }}
           >
-            Delete
+            {t('common.delete')}
           </button>
-          {attach.isPending && <span className="muted small">Processing image…</span>}
+          {attach.isPending && <span className="muted small">{t('cmp.processing')}</span>}
         </div>
         <ErrorNote error={error} />
       </div>
@@ -284,6 +297,7 @@ function AssetsPanel({
   assets: Asset[]
   onChanged: () => void
 }) {
+  const t = useT()
   const [kind, setKind] = useState<Asset['kind']>('token')
   const [error, setError] = useState<unknown>(null)
 
@@ -302,19 +316,19 @@ function AssetsPanel({
   return (
     <section className="panel">
       <div className="panel-head">
-        <h2>Assets</h2>
+        <h2>{t('cmp.assets')}</h2>
         <div className="row">
           <select
             value={kind}
             onChange={(event) => setKind(event.target.value as Asset['kind'])}
-            aria-label="Asset kind"
+            aria-label={t('cmp.assetKind')}
           >
-            <option value="map">Map</option>
-            <option value="token">Token art</option>
-            <option value="handout">Handout</option>
+            <option value="map">{t('asset.map')}</option>
+            <option value="token">{t('asset.token')}</option>
+            <option value="handout">{t('asset.handout')}</option>
           </select>
           <label className="btn btn-sm">
-            Upload
+            {t('cmp.upload')}
             <input
               type="file"
               accept="image/*"
@@ -329,7 +343,7 @@ function AssetsPanel({
         </div>
       </div>
 
-      {upload.isPending && <p className="muted small">Re-encoding image…</p>}
+      {upload.isPending && <p className="muted small">{t('cmp.reencoding')}</p>}
       <ErrorNote error={error} />
 
       <div className="asset-grid">
@@ -341,23 +355,23 @@ function AssetsPanel({
                 {asset.originalName}
               </span>
               <span className="muted small">
-                {asset.kind} · {asset.width}×{asset.height}
+                {t(`asset.${asset.kind}`)} · {asset.width}×{asset.height}
               </span>
             </figcaption>
             <button
               className="btn btn-ghost btn-sm"
               type="button"
               onClick={() => {
-                if (window.confirm('Remove this asset? Scenes using it will be detached.')) {
+                if (window.confirm(t('cmp.confirmRemoveAsset'))) {
                   remove.mutate(asset.id)
                 }
               }}
             >
-              Remove
+              {t('common.remove')}
             </button>
           </figure>
         ))}
-        {assets.length === 0 && <p className="muted">No assets yet.</p>}
+        {assets.length === 0 && <p className="muted">{t('cmp.noAssets')}</p>}
       </div>
     </section>
   )
@@ -378,6 +392,7 @@ function LiveTablePanel({
   onSelect: (id: string) => void
   onChanged: () => void
 }) {
+  const t = useT()
   const [ttlHours, setTtlHours] = useState(24)
   const [maxUses, setMaxUses] = useState(10)
   const [error, setError] = useState<unknown>(null)
@@ -420,16 +435,16 @@ function LiveTablePanel({
   return (
     <section className="panel">
       <div className="panel-head">
-        <h2>Live table</h2>
-        {live && <span className="tag tag-live">live</span>}
+        <h2>{t('cmp.liveTable')}</h2>
+        {live && <span className="tag tag-live">{t('cmp.live')}</span>}
       </div>
       <ErrorNote error={error} />
 
       {live ? (
         <>
           <p className="small">
-            {scenes.find((scene) => scene.id === live.session.sceneId)?.name ?? 'Scene'} · started{' '}
-            {formatDateTime(live.session.createdAt)}
+            {scenes.find((scene) => scene.id === live.session.sceneId)?.name ?? t('cmp.scene')} ·{' '}
+            {t('cmp.started', { at: formatDateTime(live.session.createdAt) })}
           </p>
 
           <ul className="invite-list">
@@ -441,7 +456,7 @@ function LiveTablePanel({
                 busy={revoke.isPending}
               />
             ))}
-            {live.invites.length === 0 && <li className="muted">No invite links.</li>}
+            {live.invites.length === 0 && <li className="muted">{t('cmp.noInvites')}</li>}
           </ul>
 
           <div className="row wrap">
@@ -451,25 +466,25 @@ function LiveTablePanel({
               onClick={() => addInvite.mutate(live.session.id)}
               disabled={addInvite.isPending}
             >
-              New invite
+              {t('cmp.newInvite')}
             </button>
             <button
               className="btn btn-danger btn-sm"
               type="button"
               onClick={() => {
-                if (window.confirm('End the live session? Invite links stop working.')) {
+                if (window.confirm(t('cmp.confirmEnd'))) {
                   end.mutate(live.session.id)
                 }
               }}
               disabled={end.isPending}
             >
-              End session
+              {t('cmp.endSession')}
             </button>
           </div>
         </>
       ) : (
         <form className="stack-sm" onSubmit={submit}>
-          <Field label="Scene to share">
+          <Field label={t('cmp.sceneToShare')}>
             <select
               value={selectedScene?.id ?? ''}
               onChange={(event) => onSelect(event.target.value)}
@@ -482,7 +497,7 @@ function LiveTablePanel({
             </select>
           </Field>
           <div className="row">
-            <Field label="Invite lasts (h)">
+            <Field label={t('cmp.inviteLasts')}>
               <input
                 type="number"
                 min={1}
@@ -491,7 +506,7 @@ function LiveTablePanel({
                 onChange={(event) => setTtlHours(Number(event.target.value))}
               />
             </Field>
-            <Field label="Max uses">
+            <Field label={t('cmp.maxUses')}>
               <input
                 type="number"
                 min={1}
@@ -506,11 +521,9 @@ function LiveTablePanel({
             type="submit"
             disabled={!selectedScene || start.isPending}
           >
-            {start.isPending ? 'Starting…' : 'Start session'}
+            {start.isPending ? t('cmp.starting') : t('cmp.start')}
           </button>
-          <p className="muted small">
-            Starting a new session ends the campaign&rsquo;s current live table.
-          </p>
+          <p className="muted small">{t('cmp.startNote')}</p>
         </form>
       )}
     </section>
@@ -526,6 +539,7 @@ function InviteRow({
   onRevoke: () => void
   busy: boolean
 }) {
+  const t = useT()
   const revoked = invite.revokedAt !== null
   const expired = invite.expiresAt < Date.now()
   const dead = revoked || expired || invite.uses >= invite.maxUses
@@ -534,18 +548,22 @@ function InviteRow({
     <li className={`invite${dead ? ' dead' : ''}`}>
       <div className="invite-code">{invite.code}</div>
       <div className="muted small">
-        {invite.uses}/{invite.maxUses} used ·{' '}
-        {revoked ? 'revoked' : expired ? 'expired' : `expires in ${timeLeft(invite.expiresAt)}`}
+        {t('cmp.used', { uses: invite.uses, max: invite.maxUses })} ·{' '}
+        {revoked
+          ? t('cmp.revoked')
+          : expired
+            ? t('common.expired')
+            : t('cmp.expiresIn', { time: timeLeft(invite.expiresAt) })}
       </div>
       <div className="row wrap">
-        <CopyButton value={invite.url} label="Copy invite" />
+        <CopyButton value={invite.url} label={t('cmp.copyInvite')} />
         <button
           className="btn btn-ghost btn-sm"
           type="button"
           onClick={onRevoke}
           disabled={revoked || busy}
         >
-          Revoke
+          {t('cmp.revoke')}
         </button>
       </div>
     </li>

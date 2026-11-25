@@ -8,6 +8,7 @@ import {
 } from '@vtt/shared'
 import { sendIntent } from '../app/socket'
 import { ConfirmButton } from '../ui/common'
+import { tKey, useT } from '../i18n'
 
 const RADII_FEET = [5, 10, 20, 30, 60, 90]
 const INTENSITIES = [0.25, 0.5, 0.75, 1]
@@ -26,6 +27,7 @@ export type LightPanelProps = {
  * a tablet.
  */
 export function LightPanel({ scene, preset, onPreset, selected }: LightPanelProps) {
+  const t = useT()
   const grid = { type: scene.gridType, size: scene.gridSize }
   const save = (patch: Partial<Light>) => {
     if (!selected) return
@@ -36,8 +38,8 @@ export function LightPanel({ scene, preset, onPreset, selected }: LightPanelProp
 
   return (
     <section className="sidebar-section" data-testid="light-panel">
-      <p className="sidebar-title">Lights</p>
-      <p className="sidebar-label">New light</p>
+      <p className="sidebar-title">{t('lights.title')}</p>
+      <p className="sidebar-label">{t('lights.new')}</p>
       <div className="chip-row">
         {LIGHT_PRESETS.map((entry) => (
           <button
@@ -45,11 +47,11 @@ export function LightPanel({ scene, preset, onPreset, selected }: LightPanelProp
             type="button"
             className={`chip${preset.key === entry.key ? ' active' : ''}`}
             onClick={() => onPreset(entry)}
-            title={`${entry.feet} ft`}
+            title={t('common.ft', { n: entry.feet })}
             data-testid={`light-preset-${entry.key}`}
           >
             <span className="token-swatch" style={{ background: entry.color }} />
-            {entry.label}
+            {tKey(`light.${entry.key}`, entry.label)}
           </button>
         ))}
       </div>
@@ -57,10 +59,10 @@ export function LightPanel({ scene, preset, onPreset, selected }: LightPanelProp
       {selected ? (
         <div className="wall-selected" data-testid="light-selected">
           <p className="small">
-            Selected light · {feet} ft · {Math.round(selected.intensity * 100)}%
-            {selected.enabled ? '' : ' · off'}
+            {t('lights.selected')} · {t('common.ft', { n: feet })} ·{' '}
+            {Math.round(selected.intensity * 100)}%{selected.enabled ? '' : ' · off'}
           </p>
-          <p className="sidebar-label">Radius</p>
+          <p className="sidebar-label">{t('lights.radius')}</p>
           <div className="chip-row">
             {RADII_FEET.map((value) => (
               <button
@@ -70,11 +72,11 @@ export function LightPanel({ scene, preset, onPreset, selected }: LightPanelProp
                 onClick={() => save({ radius: feetToPixels(value, grid) })}
                 data-testid={`light-radius-${value}`}
               >
-                {value} ft
+                {t('common.ft', { n: value })}
               </button>
             ))}
           </div>
-          <p className="sidebar-label">Colour</p>
+          <p className="sidebar-label">{t('lights.colour')}</p>
           <div className="chip-row">
             {COLORS.map((color) => (
               <button
@@ -82,13 +84,13 @@ export function LightPanel({ scene, preset, onPreset, selected }: LightPanelProp
                 type="button"
                 className={`chip${selected.color.toLowerCase() === color ? ' active' : ''}`}
                 onClick={() => save({ color })}
-                aria-label={`Colour ${color}`}
+                aria-label={t('lights.colourOf', { color })}
               >
                 <span className="token-swatch" style={{ background: color }} />
               </button>
             ))}
           </div>
-          <p className="sidebar-label">Brightness</p>
+          <p className="sidebar-label">{t('lights.brightness')}</p>
           <div className="chip-row">
             {INTENSITIES.map((value) => (
               <button
@@ -108,20 +110,22 @@ export function LightPanel({ scene, preset, onPreset, selected }: LightPanelProp
               onClick={() => save({ enabled: !selected.enabled })}
               data-testid="light-toggle"
             >
-              {selected.enabled ? 'Turn off' : 'Turn on'}
+              {selected.enabled ? t('lights.turnOff') : t('lights.turnOn')}
             </button>
             <ConfirmButton
               onConfirm={() => sendIntent('light:remove', { id: selected.id })}
               data-testid="light-delete"
             >
-              Delete light
+              {t('lights.delete')}
             </ConfirmButton>
           </div>
         </div>
       ) : (
         <p className="muted small">
-          Tap the map to place a {preset.label.toLowerCase()} ({preset.feet} ft); it snaps to the
-          cell centre (hold Alt for free placement). Tap a light to edit it, drag it to move it.
+          {t('lights.help', {
+            preset: tKey(`light.${preset.key}`, preset.label),
+            feet: preset.feet,
+          })}
         </p>
       )}
     </section>

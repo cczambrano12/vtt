@@ -40,7 +40,8 @@ import type {
   TableStage as StageEngine,
   Tool,
 } from '../table/stage'
-import { Loading } from '../ui/common'
+import { Loading, LanguageSwitch } from '../ui/common'
+import { t as tr, useT } from '../i18n'
 
 type Fallback = {
   campaign: { id: string; name: string }
@@ -48,6 +49,7 @@ type Fallback = {
 }
 
 export function Table({ sessionId }: { sessionId: string }) {
+  const t = useT()
   const member = useMemo(() => loadMember(sessionId), [sessionId])
   const gm = useQuery({
     queryKey: ['session', sessionId],
@@ -65,7 +67,7 @@ export function Table({ sessionId }: { sessionId: string }) {
       />
     )
   }
-  if (gm.isPending) return <Loading label="Opening the table…" />
+  if (gm.isPending) return <Loading label={t('app.openingTable')} />
   if (gm.isError) return <NoSeat />
   return <TableScreen sessionId={sessionId} fallback={fromDetail(gm.data)} />
 }
@@ -75,31 +77,24 @@ function fromDetail(detail: SessionDetail): Fallback {
 }
 
 function NoSeat() {
+  const t = useT()
   return (
     <div className="page narrow">
       <div className="hero">
         <span className="hero-mark" aria-hidden="true">
           ◆
         </span>
-        <h1>No seat on this table</h1>
-        <p className="lede">
-          Open the invite link the GM sent you. If you were already playing, ask for a fresh link.
-        </p>
+        <h1>{t('tbl.noSeat')}</h1>
+        <p className="lede">{t('tbl.noSeatBody')}</p>
       </div>
       <Link href="/" className="btn">
-        Back to the lobby
+        {t('app.notFound.back')}
       </Link>
     </div>
   )
 }
 
-const STATUS_LABEL: Record<ConnectionStatus, string> = {
-  connecting: 'connecting…',
-  live: 'live',
-  reconnecting: 'reconnecting…',
-  offline: 'offline',
-  ended: 'ended',
-}
+const statusLabel = (status: ConnectionStatus) => tr(`status.${status}`)
 
 function useTableConnection(sessionId: string, memberToken?: string): void {
   useEffect(() => {
@@ -117,6 +112,7 @@ function TableScreen({
   memberToken?: string
   fallback: Fallback
 }) {
+  const t = useT()
   useTableConnection(sessionId, memberToken)
 
   const scene = useTableStore((state) => state.scene) ?? fallback.scene
@@ -273,16 +269,16 @@ function TableScreen({
         <div className="strip-center">
           <span className={`conn-dot conn-${status}`} aria-hidden="true" />
           <strong>{scene.name}</strong>
-          <span className="muted small">{STATUS_LABEL[status]}</span>
+          <span className="muted small">{statusLabel(status)}</span>
         </div>
 
         <div className="row">
           {isGm ? (
             <>
               <Link href={`/campaigns/${campaign.id}`} className="btn btn-ghost btn-sm">
-                Campaign
+                {t('tbl.campaign')}
               </Link>
-              <span className="member-chip gm-chip">GM</span>
+              <span className="member-chip gm-chip">{t('tbl.gm')}</span>
             </>
           ) : (
             self && (
@@ -292,15 +288,16 @@ function TableScreen({
               </span>
             )
           )}
+          <LanguageSwitch />
           <button
             type="button"
             className={`btn btn-ghost btn-sm${sidebarOpen ? ' active' : ''}`}
             onClick={() => setSidebarOpen((open) => !open)}
             aria-pressed={sidebarOpen}
-            aria-label="Toggle table panel"
+            aria-label={t('tbl.togglePanel')}
             data-testid="toggle-sidebar"
           >
-            Panel
+            {t('tbl.panel')}
           </button>
         </div>
       </div>
@@ -453,13 +450,9 @@ function TableScreen({
 
         {tokenList.length === 0 && status === 'live' && (
           <div className="table-overlay">
-            <p className="eyebrow">{isGm ? 'GM view' : 'Waiting'}</p>
-            <h2>{isGm ? 'Place the first token' : 'The table is set'}</h2>
-            <p className="muted">
-              {isGm
-                ? 'Add a token with the panel on the right, then drag it onto the map.'
-                : 'The GM is preparing the scene. Tokens appear here as they are placed.'}
-            </p>
+            <p className="eyebrow">{isGm ? t('tbl.gmView') : t('tbl.waiting')}</p>
+            <h2>{isGm ? t('tbl.placeFirst') : t('tbl.isSet')}</h2>
+            <p className="muted">{isGm ? t('tbl.placeFirstBody') : t('tbl.isSetBody')}</p>
           </div>
         )}
 
@@ -470,10 +463,8 @@ function TableScreen({
             bounds={context.bounds}
             title={
               contextWall
-                ? contextWall.kind === 'oneWay'
-                  ? 'One-way wall'
-                  : contextWall.kind[0]!.toUpperCase() + contextWall.kind.slice(1)
-                : (contextToken?.name ?? 'Map')
+                ? t(`wall.kind.${contextWall.kind}`)
+                : (contextToken?.name ?? t('tbl.map'))
             }
             actions={contextActions}
             onClose={() => setContext(null)}
@@ -487,7 +478,7 @@ function TableScreen({
               type="button"
               className="btn btn-ghost btn-sm"
               onClick={() => noteProblem(null)}
-              aria-label="Dismiss message"
+              aria-label={t('tbl.dismiss')}
             >
               ×
             </button>
@@ -496,10 +487,10 @@ function TableScreen({
 
         {status === 'ended' && (
           <div className="table-ended">
-            <p className="eyebrow">Table closed</p>
-            <h2>{problem ?? 'This session has ended.'}</h2>
+            <p className="eyebrow">{t('tbl.closed')}</p>
+            <h2>{problem ?? t('tbl.sessionEnded')}</h2>
             <Link href="/" className="btn btn-primary">
-              Back to the lobby
+              {t('app.notFound.back')}
             </Link>
           </div>
         )}
@@ -507,23 +498,21 @@ function TableScreen({
 
       <div className="table-status">
         <span className={`conn-dot conn-${status}`} aria-hidden="true" />
-        <span>{STATUS_LABEL[status]}</span>
+        <span>{statusLabel(status)}</span>
         <span className="sep" />
         <span>rev {rev}</span>
         <span className="sep" />
-        <span>
-          {tokenList.length} token{tokenList.length === 1 ? '' : 's'}
-        </span>
+        <span>{t('tbl.tokens', { n: tokenList.length })}</span>
         {selectedIds.length > 1 && (
           <>
             <span className="sep" />
-            <span>{selectedIds.length} selected</span>
+            <span>{t('tbl.selected', { n: selectedIds.length })}</span>
           </>
         )}
         {!isGm && !hostOnline && (
           <>
             <span className="sep" />
-            <span className="status-warn">GM offline</span>
+            <span className="status-warn">{t('tbl.gmOffline')}</span>
           </>
         )}
         <span className="spacer" />
@@ -567,10 +556,10 @@ function buildContextActions(
 
   if (!token) {
     return [
-      { label: 'Fit map', hint: '0', onSelect: fit },
-      { label: 'Measure from here', hint: 'M', onSelect: () => setTool('measure') },
-      { label: 'Clear selection', hint: 'Esc', onSelect: clearSelection },
-      ...(isGm ? [{ label: 'Grid calibration', onSelect: openSidebar }] : []),
+      { label: tr('ctx.fit'), hint: '0', onSelect: fit },
+      { label: tr('ctx.measure'), hint: 'M', onSelect: () => setTool('measure') },
+      { label: tr('ctx.clear'), hint: 'Esc', onSelect: clearSelection },
+      ...(isGm ? [{ label: tr('ctx.grid'), onSelect: openSidebar }] : []),
     ]
   }
 
@@ -579,7 +568,7 @@ function buildContextActions(
 
   const actions: ContextAction[] = [
     {
-      label: 'Open details',
+      label: tr('ctx.details'),
       onSelect: () => {
         selectTokens([token.id])
         openSidebar()
@@ -589,16 +578,16 @@ function buildContextActions(
 
   if (isGm || (owned && !token.locked)) {
     actions.push({
-      label: token.locked ? 'Unlock token' : 'Lock token',
+      label: token.locked ? tr('ctx.unlock') : tr('ctx.lock'),
       onSelect: () => patch({ locked: !token.locked }),
     })
   }
   if (isGm) {
     actions.push(
-      { label: 'Bring to front', onSelect: () => patch({ z: maxZ + 1 }) },
-      { label: 'Send to back', onSelect: () => patch({ z: minZ - 1 }) },
+      { label: tr('ctx.front'), onSelect: () => patch({ z: maxZ + 1 }) },
+      { label: tr('ctx.back'), onSelect: () => patch({ z: minZ - 1 }) },
       {
-        label: 'Duplicate',
+        label: tr('ctx.duplicate'),
         onSelect: () => {
           const {
             id: _id,
@@ -618,7 +607,7 @@ function buildContextActions(
         },
       },
       {
-        label: 'Remove token',
+        label: tr('ctx.removeToken'),
         danger: true,
         onSelect: () => {
           sendIntent('token:remove', { id: token.id })
@@ -640,24 +629,24 @@ function buildWallActions(
   if (!wall || !target.wall) {
     return [
       ...(editor.draft && editor.draft.length >= 2
-        ? [{ label: 'Finish stroke', hint: 'Enter', onSelect: () => editor.finish() }]
+        ? [{ label: tr('ctx.finish'), hint: 'Enter', onSelect: () => editor.finish() }]
         : []),
       ...(editor.draft
-        ? [{ label: 'Cancel stroke', hint: 'Esc', onSelect: () => editor.cancel() }]
+        ? [{ label: tr('ctx.cancel'), hint: 'Esc', onSelect: () => editor.cancel() }]
         : []),
       {
-        label: 'Undo',
+        label: tr('ctx.undo'),
         hint: '⌘Z',
         disabled: !editor.state().canUndo,
         onSelect: () => editor.undo(),
       },
       {
-        label: 'Redo',
+        label: tr('ctx.redo'),
         hint: '⇧⌘Z',
         disabled: !editor.state().canRedo,
         onSelect: () => editor.redo(),
       },
-      { label: 'Leave wall tool', hint: 'W', onSelect: options.leaveTool },
+      { label: tr('ctx.leaveWalls'), hint: 'W', onSelect: options.leaveTool },
     ]
   }
 
@@ -665,25 +654,28 @@ function buildWallActions(
   const actions: ContextAction[] = []
   if (wall.kind === 'door' || wall.kind === 'window') {
     actions.push({
-      label: wall.open ? `Close ${wall.kind}` : `Open ${wall.kind}`,
+      label:
+        wall.kind === 'door'
+          ? tr(wall.open ? 'ctx.closeDoor' : 'ctx.openDoor')
+          : tr(wall.open ? 'ctx.closeWindow' : 'ctx.openWindow'),
       onSelect: () => options.toggleDoor(wall),
     })
   }
   if (hit.type === 'segment') {
     actions.push({
-      label: 'Add point here',
+      label: tr('ctx.addPoint'),
       onSelect: () => editor.insertVertex(wall.id, hit.index, hit.point),
     })
   }
   if (hit.type === 'vertex') {
     const interior = hit.index > 0 && hit.index < wall.points.length - 1
     actions.push({
-      label: 'Remove point',
+      label: tr('ctx.removePoint'),
       disabled: wall.points.length <= 2,
       onSelect: () => editor.removeVertex(wall.id, hit.index),
     })
     actions.push({
-      label: 'Split stroke here',
+      label: tr('ctx.split'),
       disabled: !interior,
       onSelect: () => editor.splitAt(wall.id, hit.index),
     })
@@ -692,26 +684,31 @@ function buildWallActions(
   for (const kind of kinds) {
     if (kind === wall.kind) continue
     actions.push({
-      label: `Make ${kind === 'oneWay' ? 'one-way' : kind}`,
+      label: tr(`ctx.make.${kind}`),
       onSelect: () => {
         editor.selectedId = wall.id
         editor.setStyle({ kind })
       },
     })
   }
-  actions.push({ label: 'Delete stroke', danger: true, onSelect: () => editor.deleteWall(wall.id) })
+  actions.push({
+    label: tr('ctx.deleteStroke'),
+    danger: true,
+    onSelect: () => editor.deleteWall(wall.id),
+  })
   return actions
 }
 
 function Presence({ members, online }: { members: Member[]; online: string[] }) {
+  const t = useT()
   return (
-    <span className="presence" aria-label="Players at the table">
+    <span className="presence" aria-label={t('tbl.players')}>
       {members.map((member) => (
         <span
           key={member.id}
           className={`presence-dot${online.includes(member.id) ? ' online' : ''}`}
           style={{ background: member.color }}
-          title={`${member.displayName}${online.includes(member.id) ? '' : ' (away)'}`}
+          title={`${member.displayName}${online.includes(member.id) ? '' : t('tbl.away')}`}
         />
       ))}
     </span>

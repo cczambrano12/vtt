@@ -16,19 +16,21 @@ import {
   ApiError,
 } from '../app/api'
 import { Link } from '../app/router'
+import { useT } from '../i18n'
 import { ErrorNote, Field, Loading } from '../ui/common'
 
 export function Home() {
+  const t = useT()
   const auth = useQuery({ queryKey: ['auth'], queryFn: getAuth, retry: 0 })
 
-  if (auth.isPending) return <Loading label="Checking the table…" />
+  if (auth.isPending) return <Loading label={t('home.checking')} />
   if (auth.isError) {
     return (
       <div className="page narrow">
-        <h1>The table is dark</h1>
+        <h1>{t('home.dark')}</h1>
         <ErrorNote error={auth.error} />
         <button className="btn" type="button" onClick={() => void auth.refetch()}>
-          Try again
+          {t('home.retry')}
         </button>
       </div>
     )
@@ -40,8 +42,9 @@ export function Home() {
 }
 
 function SetupCard() {
+  const t = useT()
   const queryClient = useQueryClient()
-  const [name, setName] = useState('Keeper')
+  const [name, setName] = useState(() => t('setup.defaultName'))
   const [password, setPassword] = useState('')
 
   const mutation = useMutation({
@@ -63,15 +66,12 @@ function SetupCard() {
         <span className="hero-mark" aria-hidden="true">
           ◆
         </span>
-        <h1>Set up your table</h1>
-        <p className="lede">
-          One password protects the GM screen. Players never need an account — they join with a
-          link.
-        </p>
+        <h1>{t('setup.title')}</h1>
+        <p className="lede">{t('setup.lede')}</p>
       </div>
 
       <form className="panel" onSubmit={submit}>
-        <Field label="GM name">
+        <Field label={t('setup.gmName')}>
           <input
             value={name}
             onChange={(event) => setName(event.target.value)}
@@ -80,7 +80,7 @@ function SetupCard() {
             autoComplete="username"
           />
         </Field>
-        <Field label="Password" hint="At least 10 characters. Stored as a scrypt hash.">
+        <Field label={t('auth.password')} hint={t('setup.passwordHint')}>
           <input
             type="password"
             value={password}
@@ -92,7 +92,7 @@ function SetupCard() {
         </Field>
         <ErrorNote error={mutation.error} />
         <button className="btn btn-primary" type="submit" disabled={mutation.isPending}>
-          {mutation.isPending ? 'Creating…' : 'Create the table'}
+          {mutation.isPending ? t('setup.creating') : t('setup.submit')}
         </button>
       </form>
     </div>
@@ -100,6 +100,7 @@ function SetupCard() {
 }
 
 function LoginCard() {
+  const t = useT()
   const queryClient = useQueryClient()
   const [password, setPassword] = useState('')
   const [code, setCode] = useState('')
@@ -137,12 +138,12 @@ function LoginCard() {
         <span className="hero-mark" aria-hidden="true">
           ◆
         </span>
-        <h1>Welcome back</h1>
-        <p className="lede">Unlock the GM screen to open a campaign.</p>
+        <h1>{t('login.title')}</h1>
+        <p className="lede">{t('login.lede')}</p>
       </div>
 
       <form className="panel" onSubmit={submit}>
-        <Field label="Password">
+        <Field label={t('auth.password')}>
           <input
             type="password"
             value={password}
@@ -154,10 +155,8 @@ function LoginCard() {
         </Field>
         {needsCode && (
           <Field
-            label={useRecovery ? 'Recovery code' : 'Authenticator code'}
-            hint={
-              useRecovery ? 'One of the codes you saved when turning two-factor on.' : undefined
-            }
+            label={useRecovery ? t('login.recoveryCode') : t('login.authCode')}
+            hint={useRecovery ? t('login.recoveryHint') : undefined}
           >
             <input
               value={code}
@@ -174,7 +173,7 @@ function LoginCard() {
           <ErrorNote error={mutation.error} />
         )}
         <button className="btn btn-primary" type="submit" disabled={mutation.isPending}>
-          {mutation.isPending ? 'Unlocking…' : 'Unlock'}
+          {mutation.isPending ? t('login.unlocking') : t('login.unlock')}
         </button>
         {needsCode && (
           <button
@@ -185,7 +184,7 @@ function LoginCard() {
               setCode('')
             }}
           >
-            {useRecovery ? 'Use the authenticator app' : 'Use a recovery code'}
+            {useRecovery ? t('login.useApp') : t('login.useRecovery')}
           </button>
         )}
       </form>
@@ -194,6 +193,7 @@ function LoginCard() {
 }
 
 function Dashboard({ name }: { name: string }) {
+  const t = useT()
   const queryClient = useQueryClient()
   const campaigns = useQuery({ queryKey: ['campaigns'], queryFn: listCampaigns })
   const [showForm, setShowForm] = useState(false)
@@ -238,15 +238,15 @@ function Dashboard({ name }: { name: string }) {
     <div className="page">
       <header className="page-head">
         <div>
-          <p className="eyebrow">Game master</p>
-          <h1>{name}&rsquo;s campaigns</h1>
+          <p className="eyebrow">{t('dash.eyebrow')}</p>
+          <h1>{t('dash.title', { name })}</h1>
         </div>
         <div className="row">
           <button className="btn btn-primary" type="button" onClick={() => setShowForm((v) => !v)}>
-            {showForm ? 'Cancel' : 'New campaign'}
+            {showForm ? t('common.cancel') : t('dash.new')}
           </button>
-          <label className="btn btn-ghost" title="Import a .vtt.zip campaign export">
-            {importing.isPending ? 'Importing…' : 'Import'}
+          <label className="btn btn-ghost" title={t('dash.importTitle')}>
+            {importing.isPending ? t('dash.importing') : t('dash.import')}
             <input
               type="file"
               accept=".zip,application/zip"
@@ -266,24 +266,24 @@ function Dashboard({ name }: { name: string }) {
             onClick={() => signOut.mutate()}
             disabled={signOut.isPending}
           >
-            Sign out
+            {t('dash.signOut')}
           </button>
         </div>
       </header>
 
       {showForm && (
         <form className="panel" onSubmit={submit}>
-          <Field label="Campaign name">
+          <Field label={t('dash.campaignName')}>
             <input
               value={campaignName}
               onChange={(event) => setCampaignName(event.target.value)}
               maxLength={120}
-              placeholder="The Sunken Keep"
+              placeholder={t('dash.campaignPlaceholder')}
               required
               autoFocus
             />
           </Field>
-          <Field label="Description" hint="Optional. Only the GM sees this.">
+          <Field label={t('dash.description')} hint={t('dash.descriptionHint')}>
             <textarea
               value={description}
               onChange={(event) => setDescription(event.target.value)}
@@ -293,7 +293,7 @@ function Dashboard({ name }: { name: string }) {
           </Field>
           <ErrorNote error={create.error} />
           <button className="btn btn-primary" type="submit" disabled={create.isPending}>
-            {create.isPending ? 'Creating…' : 'Create campaign'}
+            {create.isPending ? t('setup.creating') : t('dash.create')}
           </button>
         </form>
       )}
@@ -301,17 +301,17 @@ function Dashboard({ name }: { name: string }) {
       <ErrorNote error={importing.error} />
       {importing.isSuccess && importing.data.campaign && (
         <p className="note" role="status" data-testid="import-done">
-          Imported “{importing.data.campaign.name}”.
+          {t('dash.imported', { name: importing.data.campaign.name })}
         </p>
       )}
 
-      {campaigns.isPending && <Loading label="Loading campaigns…" />}
+      {campaigns.isPending && <Loading label={t('dash.loading')} />}
       {campaigns.isError && <ErrorNote error={campaigns.error} />}
 
       {campaigns.data?.campaigns.length === 0 && (
         <div className="empty">
-          <p>No campaigns yet.</p>
-          <p className="muted">Create one to get a map on the table.</p>
+          <p>{t('dash.empty')}</p>
+          <p className="muted">{t('dash.emptyHint')}</p>
         </div>
       )}
 
@@ -320,21 +320,19 @@ function Dashboard({ name }: { name: string }) {
           <article className="card" key={campaign.id}>
             <Link href={`/campaigns/${campaign.id}`} className="card-main">
               <h2>{campaign.name}</h2>
-              <p className="muted">
-                {campaign.sceneCount} scene{campaign.sceneCount === 1 ? '' : 's'}
-              </p>
+              <p className="muted">{t('dash.scenes', { n: campaign.sceneCount })}</p>
               {campaign.description && <p className="card-desc">{campaign.description}</p>}
             </Link>
             <button
               className="btn btn-ghost btn-sm"
               type="button"
               onClick={() => {
-                if (window.confirm(`Delete “${campaign.name}” and everything in it?`)) {
+                if (window.confirm(t('dash.confirmDelete', { name: campaign.name }))) {
                   remove.mutate(campaign.id)
                 }
               }}
             >
-              Delete
+              {t('common.delete')}
             </button>
           </article>
         ))}
@@ -352,6 +350,7 @@ function Dashboard({ name }: { name: string }) {
  * secret, then ten recovery codes shown once.
  */
 function TwoFactorPanel() {
+  const t = useT()
   const queryClient = useQueryClient()
   const status = useQuery({ queryKey: ['totp'], queryFn: getTotp })
   const [password, setPassword] = useState('')
@@ -383,18 +382,15 @@ function TwoFactorPanel() {
 
   return (
     <section className="panel two-factor" data-testid="two-factor">
-      <h2>Two-factor sign-in {on ? '· on' : '· off'}</h2>
+      <h2>{t('totp.title', { on })}</h2>
       <p className="muted small">
-        {on
-          ? `Signing in needs your password and a code from your authenticator app. ${status.data.recoveryCodesLeft} recovery code(s) left.`
-          : 'Your table is on the internet: a code from an authenticator app (1Password, Aegis, Google Authenticator…) protects the GM login even if the password leaks.'}
+        {on ? t('totp.onBody', { left: status.data.recoveryCodesLeft }) : t('totp.offBody')}
       </p>
 
       {codes && (
         <div className="note" role="status" data-testid="recovery-codes">
           <p>
-            <strong>Save these recovery codes now.</strong> Each works once if you lose your phone;
-            they are not shown again.
+            <strong>{t('totp.saveCodes')}</strong> {t('totp.saveCodesBody')}
           </p>
           <pre>{codes.join('\n')}</pre>
         </div>
@@ -410,7 +406,7 @@ function TwoFactorPanel() {
         >
           <input
             type="password"
-            placeholder="Your password"
+            placeholder={t('totp.yourPassword')}
             value={password}
             onChange={(event) => setPassword(event.target.value)}
             autoComplete="current-password"
@@ -418,7 +414,7 @@ function TwoFactorPanel() {
             data-testid="totp-password"
           />
           <button className="btn" type="submit" disabled={setup.isPending}>
-            Turn on
+            {t('totp.turnOn')}
           </button>
         </form>
       )}
@@ -431,15 +427,12 @@ function TwoFactorPanel() {
             enable.mutate()
           }}
         >
-          <p className="small">
-            Add this key to your authenticator app (or open the link on your phone), then enter the
-            6-digit code it shows.
-          </p>
+          <p className="small">{t('totp.addKey')}</p>
           <code className="totp-secret" data-testid="totp-secret">
             {enrolment.secret}
           </code>
           <a className="small" href={enrolment.otpauthUrl}>
-            Open in authenticator app
+            {t('totp.openApp')}
           </a>
           <div className="row">
             <input
@@ -452,7 +445,7 @@ function TwoFactorPanel() {
               data-testid="totp-code"
             />
             <button className="btn btn-primary" type="submit" disabled={enable.isPending}>
-              Confirm
+              {t('totp.confirm')}
             </button>
           </div>
         </form>
@@ -468,7 +461,7 @@ function TwoFactorPanel() {
         >
           <input
             type="password"
-            placeholder="Password"
+            placeholder={t('auth.password')}
             value={password}
             onChange={(event) => setPassword(event.target.value)}
             autoComplete="current-password"
@@ -476,14 +469,14 @@ function TwoFactorPanel() {
           />
           <input
             inputMode="numeric"
-            placeholder="Code"
+            placeholder={t('totp.code')}
             value={code}
             onChange={(event) => setCode(event.target.value)}
             autoComplete="one-time-code"
             required
           />
           <button className="btn btn-ghost" type="submit" disabled={disable.isPending}>
-            Turn off
+            {t('totp.turnOff')}
           </button>
         </form>
       )}

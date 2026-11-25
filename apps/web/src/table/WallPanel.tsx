@@ -1,12 +1,13 @@
 import type { Wall } from '@vtt/shared'
 import { ConfirmButton } from '../ui/common'
 import type { WallEditor, WallEditorState, WallKind } from './walls/editor'
+import { useT } from '../i18n'
 
-const KINDS: { kind: WallKind; label: string; hint: string }[] = [
-  { kind: 'wall', label: 'Wall', hint: 'Blocks light and movement' },
-  { kind: 'door', label: 'Door', hint: 'Opens and closes; blocks while closed' },
-  { kind: 'window', label: 'Window', hint: 'Lets light through, blocks movement' },
-  { kind: 'oneWay', label: 'One-way', hint: 'Blocks light from one side (Phase 5)' },
+const KINDS: { kind: WallKind }[] = [
+  { kind: 'wall' },
+  { kind: 'door' },
+  { kind: 'window' },
+  { kind: 'oneWay' },
 ]
 
 export type WallPanelProps = {
@@ -23,38 +24,39 @@ export type WallPanelProps = {
  * where there is no Enter key and no right-click.
  */
 export function WallPanel({ editor, state, debug, onDebug, onToggleDoor }: WallPanelProps) {
+  const t = useT()
   const selected = state.selected
   const style = selected ?? state.style
 
   return (
     <section className="sidebar-section wall-panel" data-testid="wall-panel">
       <div className="row">
-        <p className="sidebar-title grow">Walls</p>
+        <p className="sidebar-title grow">{t('walls.title')}</p>
         <div className="row">
           <button
             type="button"
             className="btn btn-ghost btn-sm"
             disabled={!state.canUndo}
             onClick={() => editor?.undo()}
-            title="Undo (Ctrl/⌘ Z)"
+            title={t('walls.undoTitle')}
             data-testid="wall-undo"
           >
-            Undo
+            {t('ctx.undo')}
           </button>
           <button
             type="button"
             className="btn btn-ghost btn-sm"
             disabled={!state.canRedo}
             onClick={() => editor?.redo()}
-            title="Redo (Ctrl/⌘ ⇧ Z)"
+            title={t('walls.redoTitle')}
             data-testid="wall-redo"
           >
-            Redo
+            {t('ctx.redo')}
           </button>
         </div>
       </div>
 
-      <div className="chip-row" role="radiogroup" aria-label="Wall kind">
+      <div className="chip-row" role="radiogroup" aria-label={t('walls.kind')}>
         {KINDS.map((entry) => (
           <button
             key={entry.kind}
@@ -62,11 +64,11 @@ export function WallPanel({ editor, state, debug, onDebug, onToggleDoor }: WallP
             role="radio"
             aria-checked={style.kind === entry.kind}
             className={`chip${style.kind === entry.kind ? ' active' : ''}`}
-            title={entry.hint}
+            title={t(`walls.hint.${entry.kind}`)}
             data-testid={`wall-kind-${entry.kind}`}
             onClick={() => editor?.setStyle({ kind: entry.kind })}
           >
-            {entry.label}
+            {t(`walls.chip.${entry.kind}`)}
           </button>
         ))}
       </div>
@@ -77,7 +79,7 @@ export function WallPanel({ editor, state, debug, onDebug, onToggleDoor }: WallP
           checked={style.blocksLight}
           onChange={(event) => editor?.setStyle({ blocksLight: event.target.checked })}
         />
-        Blocks light
+        {t('walls.blocksLight')}
       </label>
       <label className="check">
         <input
@@ -85,7 +87,7 @@ export function WallPanel({ editor, state, debug, onDebug, onToggleDoor }: WallP
           checked={style.blocksMove}
           onChange={(event) => editor?.setStyle({ blocksMove: event.target.checked })}
         />
-        Blocks movement
+        {t('walls.blocksMove')}
       </label>
 
       {state.draftPoints > 0 && (
@@ -97,21 +99,25 @@ export function WallPanel({ editor, state, debug, onDebug, onToggleDoor }: WallP
             onClick={() => editor?.finish()}
             data-testid="wall-finish"
           >
-            Finish stroke
+            {t('ctx.finish')}
           </button>
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => editor?.cancel()}>
-            Cancel
+            {t('common.cancel')}
           </button>
-          <span className="muted small">{state.draftPoints} pts</span>
+          <span className="muted small">{t('walls.points', { n: state.draftPoints })}</span>
         </div>
       )}
 
       {selected && (
         <div className="wall-selected" data-testid="wall-selected">
           <p className="small">
-            Selected {selected.kind === 'oneWay' ? 'one-way wall' : selected.kind} ·{' '}
-            {selected.points.length} points
-            {selected.kind === 'door' ? ` · ${selected.open ? 'open' : 'closed'}` : ''}
+            {t('walls.selected', {
+              kind: t(`wall.kind.${selected.kind}`).toLowerCase(),
+              n: selected.points.length,
+            })}
+            {selected.kind === 'door'
+              ? ` · ${selected.open ? t('walls.open') : t('walls.closed')}`
+              : ''}
           </p>
           <div className="row">
             {(selected.kind === 'door' || selected.kind === 'window') && (
@@ -121,14 +127,14 @@ export function WallPanel({ editor, state, debug, onDebug, onToggleDoor }: WallP
                 onClick={() => onToggleDoor(selected)}
                 data-testid="wall-toggle-door"
               >
-                {selected.open ? 'Close' : 'Open'}
+                {selected.open ? t('walls.closeBtn') : t('walls.openBtn')}
               </button>
             )}
             <ConfirmButton
               onConfirm={() => editor?.deleteWall(selected.id)}
               data-testid="wall-delete"
             >
-              Delete stroke
+              {t('ctx.deleteStroke')}
             </ConfirmButton>
           </div>
         </div>
@@ -140,15 +146,10 @@ export function WallPanel({ editor, state, debug, onDebug, onToggleDoor }: WallP
           checked={debug}
           onChange={(event) => onDebug(event.target.checked)}
         />
-        Show segments and normals
+        {t('walls.debug')}
       </label>
 
-      <p className="muted small">
-        Tap to place points; double-tap, Enter or Finish ends the stroke. Tap the first point to
-        close a room. Points snap to the grid and to existing walls (hold Alt for free placement).
-        Tap a wall to select it, drag its handles to edit, tap a + to add a point. Long-press or
-        right-click a wall for more.
-      </p>
+      <p className="muted small">{t('walls.help')}</p>
     </section>
   )
 }

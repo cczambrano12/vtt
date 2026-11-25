@@ -271,10 +271,18 @@ function watchConsole(page: Page, label: string, errors: string[], expected: Reg
  * esbuild's `__name()` helper into named inner functions. The browser has no
  * such helper, so install a no-op before any page script runs.
  */
-async function installTranspileShim(context: BrowserContext): Promise<void> {
+async function installTranspileShim(
+  context: BrowserContext,
+  { english = true }: { english?: boolean } = {},
+): Promise<void> {
   await context.addInitScript({
     content: 'globalThis.__name = globalThis.__name || ((value) => value);',
   })
+  // The app defaults to Spanish; the acceptance checks read English text.
+  // The language section uses a context without this to test the default.
+  if (english) {
+    await context.addInitScript({ content: "localStorage.setItem('vtt.language', 'en');" })
+  }
 }
 
 async function stopServer(child: ChildProcess): Promise<void> {
@@ -1848,12 +1856,17 @@ async function main(): Promise<void> {
         `s.sessionState.combat && s.sessionState.combat.entries.every((e) => e.initiative !== null)`,
         'initiative for the screenshot',
       )
+      // These two show the default language.
+      await gmPage.getByTestId('language-es').click()
+      await playerPage.getByTestId('language-es').click()
       await gmPage.getByTestId('tool-fit').click()
       await gmPage.waitForTimeout(2500) // let the dice settle and leave
       await gmPage.screenshot({ path: path.join(assets, 'phase9-gm.png') })
       await playerPage.getByTestId('tool-fit').click()
       await playerPage.waitForTimeout(300)
       await playerPage.screenshot({ path: path.join(assets, 'phase9-player.png') })
+      await gmPage.getByTestId('language-en').click()
+      await playerPage.getByTestId('language-en').click()
       await gmPage.getByTestId('initiative-end').click()
       await playerPage.getByTestId('initiative').waitFor({ state: 'detached' })
       console.log(
@@ -2398,6 +2411,29 @@ async function main(): Promise<void> {
     }
     for (const viewer of viewers.slice(1)) await viewer.page.context().close()
     console.log('• stopping the share closed it for every viewer')
+
+    /* ------------------------------ language ------------------------------ */
+
+    // A browser that never chose gets Spanish; the switch changes the page at
+    // once and the choice survives a reload.
+    const spanish = await browser.newContext()
+    contexts.push(spanish)
+    await installTranspileShim(spanish, { english: false })
+    const lobby = await spanish.newPage()
+    watchConsole(lobby, 'language', errors)
+    await lobby.goto(`${base}/`)
+    await lobby.getByRole('heading', { name: 'Bienvenido de nuevo' }).waitFor()
+    assert((await lobby.locator('html').getAttribute('lang')) === 'es', 'html lang is not es')
+    await lobby.getByTestId('language-en').click()
+    await lobby.getByRole('heading', { name: 'Welcome back' }).waitFor()
+    await lobby.reload()
+    await lobby.getByRole('heading', { name: 'Welcome back' }).waitFor()
+    assert((await lobby.locator('html').getAttribute('lang')) === 'en', 'html lang is not en')
+    await lobby.getByTestId('language-es').click()
+    await lobby.getByRole('button', { name: 'Desbloquear' }).waitFor()
+    console.log(
+      '• language: Spanish by default, ES/EN switch applies at once and survives a reload',
+    )
 
     /* ---------------------------- Phase 9: TOTP --------------------------- */
 

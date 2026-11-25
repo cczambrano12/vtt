@@ -14,6 +14,7 @@ import type {
   SessionDetail,
   TurnResponse,
 } from '@vtt/shared'
+import { t } from '../i18n'
 
 export class ApiError extends Error {
   constructor(
@@ -38,7 +39,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   try {
     response = await fetch(path, { credentials: 'include', ...init, headers })
   } catch {
-    throw new ApiError(0, 'offline', 'The table server is unreachable. Is the host awake?')
+    throw new ApiError(0, 'offline', t('api.offline'))
   }
 
   if (response.status === 204) return undefined as T
@@ -58,7 +59,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw new ApiError(
       response.status,
       error.code ?? 'error',
-      error.message ?? `Request failed (${response.status}).`,
+      error.message ?? t('api.failed', { status: response.status }),
       error.details,
     )
   }

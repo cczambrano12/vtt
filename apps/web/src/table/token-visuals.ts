@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { shadowdark, type Token } from '@vtt/shared'
 
 /**
@@ -19,12 +20,8 @@ export const KIND_CSS: Record<Token['kind'], string> = {
   object: '#c9a227',
 }
 
-export const KIND_LABEL: Record<Token['kind'], string> = {
-  pc: 'Player',
-  npc: 'NPC',
-  monster: 'Monster',
-  object: 'Object',
-}
+/** Read at render time so a language switch applies. */
+export const kindLabel = (kind: Token['kind']) => t(`kind.${kind}`)
 
 /** System condition keys → glyphs, so the canvas never needs the whole system. */
 export const CONDITION_ICONS: Record<string, string> = Object.fromEntries(

@@ -1,4 +1,5 @@
 import type { RtcSignal, TurnResponse } from '@vtt/shared'
+import { t } from '../i18n'
 import type { TableSocket } from '../app/socket'
 import { getTurn } from '../app/api'
 import { useShare } from './state'
@@ -129,7 +130,7 @@ export async function startShare(): Promise<void> {
   } catch (error) {
     const denied = error instanceof DOMException && error.name === 'NotAllowedError'
     useShare.getState().set({
-      hostError: denied ? null : 'The browser could not capture the screen.',
+      hostError: denied ? null : t('share.captureFailed'),
     })
   }
 }

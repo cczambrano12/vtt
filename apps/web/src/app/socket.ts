@@ -5,6 +5,8 @@ import {
   type IntentPayloadMap,
   type ServerToClientEvents,
 } from '@vtt/shared'
+import { t } from '../i18n'
+import { localizeFormulaError, localizeServerMessage } from '../i18n/localize'
 import { playRoll } from '../dice/player'
 import { useDice } from '../dice/state'
 import { attachShare, detachShare } from '../share/session'
@@ -38,14 +40,12 @@ function resendPendingRolls(socket: TableSocket): void {
 
 /** Map handshake failures to something a player can act on. */
 function explainConnectError(message: string): string {
-  if (message === 'session_ended') return 'The GM ended this session.'
-  if (message === 'not_found') return 'This table no longer exists.'
-  if (message === 'banned') return 'The GM removed you from this table.'
-  if (message === 'unauthorized') {
-    return 'Your seat is no longer valid. Ask the GM for a fresh invite.'
-  }
-  if (message === 'invalid') return 'The host rejected the connection. Reload and try again.'
-  return 'Cannot reach the host. Retrying…'
+  if (message === 'session_ended') return t('conn.session_ended')
+  if (message === 'not_found') return t('conn.not_found')
+  if (message === 'banned') return t('conn.banned')
+  if (message === 'unauthorized') return t('conn.unauthorized')
+  if (message === 'invalid') return t('conn.invalid')
+  return t('conn.unreachable')
 }
 
 export function connectTable(sessionId: string, memberToken?: string): TableSocket {
@@ -79,7 +79,7 @@ export function connectTable(sessionId: string, memberToken?: string): TableSock
   const resync = (quiet = false) => {
     if (!socket.connected || resyncTimer) return
     resyncTimer = setTimeout(clearResync, 3000)
-    if (!quiet) useTableStore.getState().setStatus('reconnecting', 'Resyncing…')
+    if (!quiet) useTableStore.getState().setStatus('reconnecting', t('conn.resyncing'))
     socket.emit('session:join', { code: sessionId })
   }
 
@@ -121,7 +121,7 @@ export function connectTable(sessionId: string, memberToken?: string): TableSock
       // History is shown as-is; only rolls that arrive live are animated.
       useDice.getState().revealAll(snapshot.recentRolls.map((roll) => roll.id))
     } catch {
-      useTableStore.getState().setStatus('reconnecting', 'Received a malformed table state.')
+      useTableStore.getState().setStatus('reconnecting', t('conn.malformed'))
       resync()
     }
   })
@@ -166,8 +166,8 @@ export function connectTable(sessionId: string, memberToken?: string): TableSock
     useTableStore.getState().setHostOnline(online)
   })
 
-  socket.on('error', ({ message }) => {
-    useTableStore.getState().noteProblem(message)
+  socket.on('error', ({ code, message }) => {
+    useTableStore.getState().noteProblem(localizeServerMessage(message, code))
     // A rejected intent may have raced an optimistic move; snap back to truth.
     // The resync guard keeps this to one request in flight, so a rate-limited
     // client cannot ping-pong errors and snapshot requests with the server.
@@ -175,7 +175,7 @@ export function connectTable(sessionId: string, memberToken?: string): TableSock
   })
 
   socket.on('kicked', ({ reason }) => {
-    useTableStore.getState().end(reason)
+    useTableStore.getState().end(localizeServerMessage(reason))
     socket.disconnect()
   })
 
@@ -203,7 +203,9 @@ export function requestRoll(input: {
   try {
     parseFormula(input.formula)
   } catch (error) {
-    return { error: error instanceof Error ? error.message : 'Cannot read that formula.' }
+    return {
+      error: error instanceof Error ? localizeFormulaError(error.message) : t('formula.generic'),
+    }
   }
   const request = {
     requestId: `req_${randomToken(10)}`,

@@ -5,6 +5,7 @@ import type { TokenView } from './layers/tokens'
 import { WALL_STYLE } from './layers/walls'
 import { tokenRadius } from './token-visuals'
 import { HANDLE_PX } from './walls/editor'
+import { t } from '../i18n'
 
 /**
  * Screen-space overlay, redrawn every frame: selection rings, name plate,
@@ -54,13 +55,6 @@ export type HudFrame = {
   measure: { from: Vec2; to: Vec2; readout: MeasureReadout | null; cellSize: number } | null
   walls: HudWallState
   lights: HudLightState
-}
-
-const BAND_LABEL: Record<RangeBand, string> = {
-  close: 'close',
-  near: 'near',
-  far: 'far',
-  out: 'out of range',
 }
 
 const BAND_COLOR: Record<RangeBand, string> = {
@@ -186,7 +180,7 @@ export class Hud {
 
     const readout = measure.readout
     if (!readout) return
-    this.measureText.text = `${readout.feet} ft · ${BAND_LABEL[readout.band]}`
+    this.measureText.text = `${t('common.ft', { n: readout.feet })} · ${t(`band.${readout.band}`)}`
     this.measureText.style.fill = BAND_COLOR[readout.band]
     const mid = midpoint(a, b)
     const width = this.measureText.width + 16

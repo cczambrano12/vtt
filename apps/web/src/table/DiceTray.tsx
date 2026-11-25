@@ -3,13 +3,23 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { requestRoll, sendIntent } from '../app/socket'
 import { themeById } from '../dice/player'
 import { useDice } from '../dice/state'
+import { useT } from '../i18n'
+import { themeLabel } from '../i18n/localize'
 
 const QUICK_DICE = [4, 6, 8, 10, 12, 20, 100]
-const MODES: { mode: RollMode; label: string; hint: string }[] = [
-  { mode: 'normal', label: 'Normal', hint: 'One d20' },
-  { mode: 'advantage', label: 'Advantage', hint: 'Roll 2d20, keep the higher' },
-  { mode: 'disadvantage', label: 'Disadvantage', hint: 'Roll 2d20, keep the lower' },
+const MODES: { mode: RollMode }[] = [
+  { mode: 'normal' },
+  { mode: 'advantage' },
+  { mode: 'disadvantage' },
 ]
+
+/** Server-made labels ("Initiative: Ogre") are English; show them in the UI language. */
+function rollLabel(label: string, t: ReturnType<typeof useT>): string {
+  const initiative = /^Initiative: (.*)$/.exec(label)
+  if (!initiative) return label
+  const who = initiative[1] === 'foes' ? t('dice.foes') : initiative[1]!
+  return t('dice.initiative', { who })
+}
 
 export type DiceTrayProps = {
   isGm: boolean
@@ -25,6 +35,7 @@ export type DiceTrayProps = {
  * buttons, so it works the same with a finger as with a mouse.
  */
 export function DiceTray({ isGm, self, members, rolls, onClose }: DiceTrayProps) {
+  const t = useT()
   const mode = useDice((state) => state.mode)
   const modifier = useDice((state) => state.modifier)
   const secret = useDice((state) => state.secret)
@@ -57,14 +68,14 @@ export function DiceTray({ isGm, self, members, rolls, onClose }: DiceTrayProps)
   const recent = rolls.slice(-8).reverse()
 
   return (
-    <section className="dice-tray" aria-label="Dice" data-testid="dice-tray">
+    <section className="dice-tray" aria-label={t('dice.title')} data-testid="dice-tray">
       <div className="row">
-        <p className="sidebar-title grow">Dice</p>
+        <p className="sidebar-title grow">{t('dice.title')}</p>
         <button
           type="button"
           className="btn btn-ghost btn-sm"
           onClick={onClose}
-          aria-label="Close dice"
+          aria-label={t('dice.close')}
         >
           ×
         </button>
@@ -85,7 +96,7 @@ export function DiceTray({ isGm, self, members, rolls, onClose }: DiceTrayProps)
         ))}
       </div>
 
-      <div className="chip-row" role="radiogroup" aria-label="d20 mode">
+      <div className="chip-row" role="radiogroup" aria-label={t('dice.d20mode')}>
         {MODES.map((entry) => (
           <button
             key={entry.mode}
@@ -93,22 +104,22 @@ export function DiceTray({ isGm, self, members, rolls, onClose }: DiceTrayProps)
             role="radio"
             aria-checked={mode === entry.mode}
             className={`chip${mode === entry.mode ? ' active' : ''}`}
-            title={entry.hint}
+            title={t(`dice.hint.${entry.mode}`)}
             onClick={() => setMode(entry.mode)}
             data-testid={`dice-mode-${entry.mode}`}
           >
-            {entry.label}
+            {t(`dice.mode.${entry.mode}`)}
           </button>
         ))}
       </div>
 
       <div className="row">
-        <span className="sidebar-label grow">Modifier</span>
+        <span className="sidebar-label grow">{t('dice.modifier')}</span>
         <button
           type="button"
           className="chip"
           onClick={() => setModifier(modifier - 1)}
-          aria-label="Lower modifier"
+          aria-label={t('dice.lower')}
           data-testid="dice-mod-minus"
         >
           −
@@ -120,7 +131,7 @@ export function DiceTray({ isGm, self, members, rolls, onClose }: DiceTrayProps)
           type="button"
           className="chip"
           onClick={() => setModifier(modifier + 1)}
-          aria-label="Raise modifier"
+          aria-label={t('dice.raise')}
           data-testid="dice-mod-plus"
         >
           +
@@ -133,19 +144,19 @@ export function DiceTray({ isGm, self, members, rolls, onClose }: DiceTrayProps)
           value={formula}
           onChange={(event) => setFormula(event.target.value)}
           placeholder="2d6+1, 2d20kh1…"
-          aria-label="Dice formula"
+          aria-label={t('dice.formula')}
           data-testid="dice-formula"
           autoComplete="off"
         />
         <button type="submit" className="btn btn-primary btn-sm" data-testid="dice-roll">
-          Roll
+          {t('dice.roll')}
         </button>
       </form>
       <input
         value={label}
         onChange={(event) => setLabel(event.target.value)}
-        placeholder="What for? (optional)"
-        aria-label="Roll label"
+        placeholder={t('dice.labelPlaceholder')}
+        aria-label={t('dice.label')}
         maxLength={60}
       />
       {error && (
@@ -162,11 +173,11 @@ export function DiceTray({ isGm, self, members, rolls, onClose }: DiceTrayProps)
             onChange={(event) => setSecret(event.target.checked)}
             data-testid="dice-secret"
           />
-          Secret roll (only you see it)
+          {t('dice.secret')}
         </label>
       )}
 
-      <div className="chip-row" role="radiogroup" aria-label="Your dice">
+      <div className="chip-row" role="radiogroup" aria-label={t('dice.yours')}>
         {themes.map((theme) => (
           <button
             key={theme.id}
@@ -174,7 +185,7 @@ export function DiceTray({ isGm, self, members, rolls, onClose }: DiceTrayProps)
             role="radio"
             aria-checked={self?.diceTheme === theme.id}
             className={`chip${self?.diceTheme === theme.id ? ' active' : ''}`}
-            title={theme.label}
+            title={themeLabel(theme.id, theme.label)}
             onClick={() => sendIntent('member:update', { diceTheme: theme.id })}
             data-testid={`dice-theme-${theme.id}`}
           >
@@ -182,7 +193,7 @@ export function DiceTray({ isGm, self, members, rolls, onClose }: DiceTrayProps)
               className="token-swatch"
               style={{ background: theme.color, borderColor: theme.textColor }}
             />
-            {theme.label}
+            {themeLabel(theme.id, theme.label)}
           </button>
         ))}
       </div>
@@ -192,11 +203,11 @@ export function DiceTray({ isGm, self, members, rolls, onClose }: DiceTrayProps)
           checked={sound}
           onChange={(event) => setSound(event.target.checked)}
         />
-        Dice sound
+        {t('dice.sound')}
       </label>
 
       <ol className="dice-log" data-testid="dice-log">
-        {recent.length === 0 && <li className="muted small">No rolls yet.</li>}
+        {recent.length === 0 && <li className="muted small">{t('dice.none')}</li>}
         {recent.map((entry) => (
           <li key={entry.id}>
             <RollLine roll={entry} members={members} revealed={Boolean(revealed[entry.id])} />
@@ -217,6 +228,7 @@ export function RollLine({
   members: Record<string, Member>
   revealed: boolean
 }) {
+  const t = useT()
   const member = members[roll.memberId]
   const theme = themeById(roll.theme)
   return (
@@ -226,10 +238,10 @@ export function RollLine({
         style={{ background: theme.color, borderColor: theme.textColor }}
         aria-hidden="true"
       />
-      <span className="roll-who">{member?.displayName ?? 'Someone'}</span>
-      {roll.label && <span className="roll-label">{roll.label}</span>}
+      <span className="roll-who">{member?.displayName ?? t('chat.someone')}</span>
+      {roll.label && <span className="roll-label">{rollLabel(roll.label, t)}</span>}
       <span className="roll-formula">{roll.formula}</span>
-      {roll.secret && <span className="roll-secret">GM only</span>}
+      {roll.secret && <span className="roll-secret">{t('dice.gmOnly')}</span>}
       {revealed ? (
         <>
           <span className="roll-dice">
@@ -244,7 +256,7 @@ export function RollLine({
           </strong>
         </>
       ) : (
-        <span className="muted">rolling…</span>
+        <span className="muted">{t('dice.rolling')}</span>
       )}
     </span>
   )

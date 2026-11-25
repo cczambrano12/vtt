@@ -16,7 +16,9 @@ import { getCampaign, assetThumbUrl, updateScene } from '../app/api'
 import { sendIntent } from '../app/socket'
 import { useTableStore } from '../store/table'
 import { ConfirmButton, ErrorNote } from '../ui/common'
-import { KIND_CSS, KIND_LABEL, SIZE_PRESETS, tokenSizeForCells } from './token-visuals'
+import { KIND_CSS, kindLabel, SIZE_PRESETS, tokenSizeForCells } from './token-visuals'
+import { tKey, useT } from '../i18n'
+import { conditionLabel } from '../i18n/localize'
 
 type TokenKind = Token['kind']
 
@@ -58,18 +60,19 @@ export function Sidebar({
   chatPanel,
   handoutsPanel,
 }: SidebarProps) {
+  const t = useT()
   const selected =
     selectedIds.length === 1 ? tokens.find((token) => token.id === selectedIds[0]) : undefined
 
   return (
-    <aside className="table-sidebar" aria-label="Table controls">
+    <aside className="table-sidebar" aria-label={t('sb.controls')}>
       <div className="sidebar-head">
-        <p className="eyebrow">Table</p>
+        <p className="eyebrow">{t('sb.table')}</p>
         <button
           type="button"
           className="btn btn-ghost btn-sm"
           onClick={onClose}
-          aria-label="Close panel"
+          aria-label={t('sb.close')}
         >
           ×
         </button>
@@ -94,14 +97,9 @@ export function Sidebar({
         />
       )}
       {!selected && selectedIds.length === 0 && !isGm && (
-        <p className="muted small">Tap one of your tokens to rename it or mark a condition.</p>
+        <p className="muted small">{t('sb.playerHint')}</p>
       )}
-      {isGm && selectedIds.length === 0 && (
-        <p className="muted small">
-          Click a token to edit it. Shift-drag on empty map to select several. Right-click or
-          long-press for the token menu.
-        </p>
-      )}
+      {isGm && selectedIds.length === 0 && <p className="muted small">{t('sb.gmHint')}</p>}
       {isGm && handoutsPanel}
       {isGm && chatPanel}
       {isGm && <RosterPanel members={members} online={online} />}
@@ -120,6 +118,7 @@ function TokenHp({
   disabled: boolean
   patch: (value: TokenPatch) => void
 }) {
+  const t = useT()
   const hp = Number(token.stats.hp)
   const max = Number(token.stats.maxHp)
   const known = Number.isFinite(hp) && Number.isFinite(max) && max > 0
@@ -135,7 +134,9 @@ function TokenHp({
 
   return (
     <div data-testid="token-hp">
-      <p className="sidebar-label">HP{known ? ` · ${hp} / ${max}` : ' · not tracked'}</p>
+      <p className="sidebar-label">
+        {t('hp.label', known ? { hp, max } : { hp: null, max: null })}
+      </p>
       <div className="row wrap">
         {known &&
           [-5, -1, 1, 5].map((delta) => (
@@ -160,13 +161,13 @@ function TokenHp({
             }
           }}
         >
-          <span>Max</span>
+          <span>{t('hp.max')}</span>
           <input
             inputMode="numeric"
             value={maxDraft}
             disabled={disabled}
             onChange={(event) => setMaxDraft(event.target.value)}
-            aria-label="Max HP"
+            aria-label={t('hp.maxLabel')}
             data-testid="token-hp-max"
           />
         </form>
@@ -190,6 +191,7 @@ function TokenLight({
   disabled: boolean
   patch: (value: TokenPatch) => void
 }) {
+  const t = useT()
   const grid = { type: scene.gridType, size: scene.gridSize }
   const light = token.light
   const presets = LIGHT_PRESETS.filter((preset) => isGm || preset.feet <= PLAYER_LIGHT_MAX_FEET)
@@ -204,7 +206,7 @@ function TokenLight({
   return (
     <div data-testid="token-light">
       <p className="sidebar-label">
-        Light{light?.enabled ? ` · ${pixelsToFeet(light.radius, grid)} ft` : ' · none'}
+        {t('tl.label', { feet: light?.enabled ? pixelsToFeet(light.radius, grid) : null })}
       </p>
       <div className="row wrap">
         <button
@@ -214,7 +216,7 @@ function TokenLight({
           onClick={() => patch({ light: light ? { ...light, enabled: false } : null })}
           data-testid="token-light-off"
         >
-          Off
+          {t('tl.off')}
         </button>
         {presets.map((preset) => (
           <button
@@ -222,7 +224,7 @@ function TokenLight({
             type="button"
             className={`chip${activeKey === preset.key ? ' active' : ''}`}
             disabled={disabled}
-            title={`${preset.feet} ft`}
+            title={t('common.ft', { n: preset.feet })}
             onClick={() =>
               patch({
                 light: {
@@ -236,7 +238,7 @@ function TokenLight({
             data-testid={`token-light-${preset.key}`}
           >
             <span className="token-swatch" style={{ background: preset.color }} />
-            {preset.label}
+            {tKey(`light.${preset.key}`, preset.label)}
           </button>
         ))}
       </div>
@@ -246,11 +248,11 @@ function TokenLight({
 
 /* ------------------------------- lighting -------------------------------- */
 
-const AMBIENT_LEVELS: { label: string; value: number; hint: string }[] = [
-  { label: 'Dark', value: 0, hint: 'Only lights reveal the map' },
-  { label: 'Dim', value: 0.2, hint: 'Shapes in the gloom' },
-  { label: 'Twilight', value: 0.5, hint: 'Half light everywhere' },
-  { label: 'Day', value: 1, hint: 'Lighting off' },
+const AMBIENT_LEVELS: { key: 'dark' | 'dim' | 'twilight' | 'day'; value: number }[] = [
+  { key: 'dark', value: 0 },
+  { key: 'dim', value: 0.2 },
+  { key: 'twilight', value: 0.5 },
+  { key: 'day', value: 1 },
 ]
 
 export function LightingPanel({
@@ -262,6 +264,7 @@ export function LightingPanel({
   preview: boolean
   onPreview: (on: boolean) => void
 }) {
+  const t = useT()
   const nearest = AMBIENT_LEVELS.reduce((best, level) =>
     Math.abs(level.value - scene.ambientLight) < Math.abs(best.value - scene.ambientLight)
       ? level
@@ -269,20 +272,20 @@ export function LightingPanel({
   )
   return (
     <section className="sidebar-section" data-testid="lighting-panel">
-      <p className="sidebar-title">Lighting</p>
-      <div className="chip-row" role="radiogroup" aria-label="Ambient light">
+      <p className="sidebar-title">{t('amb.title')}</p>
+      <div className="chip-row" role="radiogroup" aria-label={t('amb.ambient')}>
         {AMBIENT_LEVELS.map((level) => (
           <button
-            key={level.label}
+            key={level.key}
             type="button"
             role="radio"
             aria-checked={nearest === level}
             className={`chip${nearest === level ? ' active' : ''}`}
-            title={level.hint}
+            title={t(`amb.hint.${level.key}`)}
             onClick={() => sendIntent('scene:update', { patch: { ambientLight: level.value } })}
-            data-testid={`ambient-${level.label.toLowerCase()}`}
+            data-testid={`ambient-${level.key}`}
           >
-            {level.label}
+            {t(`amb.${level.key}`)}
           </button>
         ))}
       </div>
@@ -293,12 +296,9 @@ export function LightingPanel({
           onChange={(event) => onPreview(event.target.checked)}
           data-testid="player-preview"
         />
-        See what players see (L)
+        {t('amb.preview')}
       </label>
-      <p className="muted small">
-        You see the map dimmed; players see black outside the light. Give a token a torch in its
-        panel, or place fixed lights with the light tool (I).
-      </p>
+      <p className="muted small">{t('amb.help')}</p>
     </section>
   )
 }
@@ -306,11 +306,12 @@ export function LightingPanel({
 /* -------------------------------- roster --------------------------------- */
 
 function RosterPanel({ members, online }: { members: Member[]; online: string[] }) {
+  const t = useT()
   const players = members.filter((member) => member.role !== 'gm')
   return (
     <section className="sidebar-section" data-testid="roster">
-      <p className="sidebar-title">Players</p>
-      {players.length === 0 && <p className="muted small">Nobody has joined yet.</p>}
+      <p className="sidebar-title">{t('roster.title')}</p>
+      {players.length === 0 && <p className="muted small">{t('roster.empty')}</p>}
       <ul className="roster">
         {players.map((member) => (
           <li key={member.id} className="roster-row">
@@ -322,18 +323,15 @@ function RosterPanel({ members, online }: { members: Member[]; online: string[] 
             <span className="roster-name">{member.displayName}</span>
             <ConfirmButton
               onConfirm={() => sendIntent('member:kick', { memberId: member.id })}
-              confirmLabel="Tap again"
+              confirmLabel={t('roster.confirm')}
               data-testid={`kick-${member.id}`}
             >
-              Kick
+              {t('roster.kick')}
             </ConfirmButton>
           </li>
         ))}
       </ul>
-      <p className="muted small">
-        A kicked player cannot rejoin from the same device. Revoke the invite to keep them out
-        entirely.
-      </p>
+      <p className="muted small">{t('roster.help')}</p>
     </section>
   )
 }
@@ -351,6 +349,7 @@ function AddTokenForm({
   members: Member[]
   center: () => { x: number; y: number }
 }) {
+  const t = useT()
   const [name, setName] = useState('')
   const [kind, setKind] = useState<TokenKind>('npc')
   const [cells, setCells] = useState(1)
@@ -388,31 +387,31 @@ function AddTokenForm({
 
   return (
     <section className="sidebar-section">
-      <p className="sidebar-title">Add token</p>
+      <p className="sidebar-title">{t('add.title')}</p>
       <form className="stack-sm" onSubmit={submit}>
         <input
           value={name}
           onChange={(event) => setName(event.target.value)}
-          placeholder="Ogre"
+          placeholder={t('add.placeholder')}
           maxLength={80}
-          aria-label="New token name"
+          aria-label={t('add.name')}
         />
         <div className="row">
           <select
             value={kind}
             onChange={(event) => setKind(event.target.value as TokenKind)}
-            aria-label="Token kind"
+            aria-label={t('add.kind')}
           >
             {KINDS.map((entry) => (
               <option key={entry} value={entry}>
-                {KIND_LABEL[entry]}
+                {kindLabel(entry)}
               </option>
             ))}
           </select>
           <select
             value={cells}
             onChange={(event) => setCells(Number(event.target.value))}
-            aria-label="Token size"
+            aria-label={t('add.size')}
           >
             {SIZE_PRESETS.map((entry) => (
               <option key={entry} value={entry}>
@@ -425,9 +424,9 @@ function AddTokenForm({
           <select
             value={owner}
             onChange={(event) => setOwner(event.target.value)}
-            aria-label="Token owner"
+            aria-label={t('add.owner')}
           >
-            <option value="">GM only</option>
+            <option value="">{t('add.gmOnly')}</option>
             {players.map((player) => (
               <option key={player.id} value={player.id}>
                 {player.displayName}
@@ -436,7 +435,7 @@ function AddTokenForm({
           </select>
         )}
         <button className="btn btn-primary btn-sm" type="submit" disabled={!name.trim()}>
-          Add at map centre
+          {t('add.submit')}
         </button>
       </form>
     </section>
@@ -446,6 +445,7 @@ function AddTokenForm({
 /* -------------------------------- grid ------------------------------------ */
 
 function GridPanel({ scene }: { scene: Scene }) {
+  const t = useT()
   const [gridType, setGridType] = useState(scene.gridType)
   const [gridSize, setGridSize] = useState(String(Math.round(scene.gridSize)))
   const [offsetX, setOffsetX] = useState(String(Math.round(scene.offsetX)))
@@ -489,70 +489,70 @@ function GridPanel({ scene }: { scene: Scene }) {
 
   return (
     <section className="sidebar-section">
-      <p className="sidebar-title">Grid calibration</p>
+      <p className="sidebar-title">{t('grid.title')}</p>
       <div className="row">
         <select
           value={gridType}
           onChange={(event) => setGridType(event.target.value as Scene['gridType'])}
-          aria-label="Grid type"
+          aria-label={t('grid.type')}
           data-testid="grid-type"
         >
-          <option value="square">Square</option>
-          <option value="hex">Hex</option>
-          <option value="none">No grid</option>
+          <option value="square">{t('grid.opt.square')}</option>
+          <option value="hex">{t('grid.opt.hex')}</option>
+          <option value="none">{t('grid.opt.none')}</option>
         </select>
         <label className="inline-field">
-          <span>Cell</span>
+          <span>{t('grid.cell')}</span>
           <input
             type="number"
             min={1}
             max={2000}
             value={gridSize}
             onChange={(event) => setGridSize(event.target.value)}
-            aria-label="Cell size in pixels"
+            aria-label={t('grid.cellLabel')}
             data-testid="grid-size"
           />
         </label>
       </div>
       <div className="row">
         <label className="inline-field">
-          <span>Offset X</span>
+          <span>{t('grid.offsetX')}</span>
           <input
             type="number"
             value={offsetX}
             onChange={(event) => setOffsetX(event.target.value)}
-            aria-label="Grid offset X"
+            aria-label={t('grid.offsetXLabel')}
           />
         </label>
         <label className="inline-field">
-          <span>Offset Y</span>
+          <span>{t('grid.offsetY')}</span>
           <input
             type="number"
             value={offsetY}
             onChange={(event) => setOffsetY(event.target.value)}
-            aria-label="Grid offset Y"
+            aria-label={t('grid.offsetYLabel')}
           />
         </label>
       </div>
       <div className="row">
         <label className="inline-field">
-          <span>World W</span>
+          <span>{t('grid.worldW')}</span>
           <input
             type="number"
             min={1}
             value={width}
             onChange={(event) => setWidth(event.target.value)}
-            aria-label="Scene width"
+            aria-label={t('grid.widthLabel')}
           />
         </label>
         <label className="inline-field">
-          <span>World H</span>
+          <span>{t('grid.worldH')}</span>
           <input
             type="number"
             min={1}
             value={height}
             onChange={(event) => setHeight(event.target.value)}
-            aria-label="Scene height"
+            aria-label={t('grid.heightLabel')}
           />
         </label>
       </div>
@@ -565,7 +565,7 @@ function GridPanel({ scene }: { scene: Scene }) {
           }}
         />
         <span className="muted small">
-          {gridType === 'none' ? 'grid hidden' : `${cell} px cells`}
+          {gridType === 'none' ? t('grid.hidden') : t('grid.cells', { n: cell })}
         </span>
       </div>
       <div className="row">
@@ -576,7 +576,7 @@ function GridPanel({ scene }: { scene: Scene }) {
           disabled={save.isPending}
           data-testid="apply-grid"
         >
-          {save.isPending ? 'Saving…' : 'Apply grid'}
+          {save.isPending ? t('grid.saving') : t('grid.apply')}
         </button>
         <button
           className="btn btn-ghost btn-sm"
@@ -586,7 +586,7 @@ function GridPanel({ scene }: { scene: Scene }) {
             setOffsetY('0')
           }}
         >
-          Zero offset
+          {t('grid.zero')}
         </button>
       </div>
       <ErrorNote error={save.error} />
@@ -597,13 +597,14 @@ function GridPanel({ scene }: { scene: Scene }) {
 /* ---------------------------- multi selection ----------------------------- */
 
 function MultiSelection({ tokens, selectedIds }: { tokens: Token[]; selectedIds: string[] }) {
+  const t = useT()
   const selected = tokens.filter((token) => selectedIds.includes(token.id))
   const maxZ = tokens.reduce((highest, token) => Math.max(highest, token.z), 0)
   const minZ = tokens.reduce((lowest, token) => Math.min(lowest, token.z), 0)
 
   return (
     <section className="sidebar-section">
-      <p className="sidebar-title">{selected.length} tokens selected</p>
+      <p className="sidebar-title">{t('multi.title', { n: selected.length })}</p>
       <div className="row wrap">
         <button
           className="btn btn-ghost btn-sm"
@@ -613,7 +614,7 @@ function MultiSelection({ tokens, selectedIds }: { tokens: Token[]; selectedIds:
               sendIntent('token:update', { id: token.id, patch: { locked: true } })
           }}
         >
-          Lock all
+          {t('multi.lock')}
         </button>
         <button
           className="btn btn-ghost btn-sm"
@@ -623,7 +624,7 @@ function MultiSelection({ tokens, selectedIds }: { tokens: Token[]; selectedIds:
               sendIntent('token:update', { id: token.id, patch: { locked: false } })
           }}
         >
-          Unlock all
+          {t('multi.unlock')}
         </button>
         <button
           className="btn btn-ghost btn-sm"
@@ -634,7 +635,7 @@ function MultiSelection({ tokens, selectedIds }: { tokens: Token[]; selectedIds:
             })
           }}
         >
-          Bring front
+          {t('multi.front')}
         </button>
         <button
           className="btn btn-ghost btn-sm"
@@ -648,7 +649,7 @@ function MultiSelection({ tokens, selectedIds }: { tokens: Token[]; selectedIds:
             })
           }}
         >
-          Send back
+          {t('multi.back')}
         </button>
       </div>
       <ConfirmButton
@@ -657,9 +658,9 @@ function MultiSelection({ tokens, selectedIds }: { tokens: Token[]; selectedIds:
           useTableStore.getState().clearSelection()
         }}
       >
-        Remove {selected.length}
+        {t('multi.remove', { n: selected.length })}
       </ConfirmButton>
-      <p className="muted small">Drag any selected token to move the group.</p>
+      <p className="muted small">{t('multi.help')}</p>
     </section>
   )
 }
@@ -681,6 +682,7 @@ function TokenPanel({
   isGm: boolean
   selfMemberId: string | null
 }) {
+  const t = useT()
   const [name, setName] = useState(token.name)
   const [rotation, setRotation] = useState(String(Math.round(token.rotation)))
   const campaign = useQuery({
@@ -733,14 +735,14 @@ function TokenPanel({
     <section className="sidebar-section">
       <div className="row">
         <span className="token-swatch" style={{ background: KIND_CSS[token.kind] }} />
-        <p className="sidebar-title grow">Token</p>
+        <p className="sidebar-title grow">{t('tok.title')}</p>
         <span className="muted small">
           {Math.round(token.x)}, {Math.round(token.y)}
         </span>
       </div>
 
       <label className="inline-field full">
-        <span>Name</span>
+        <span>{t('tok.name')}</span>
         <input
           value={name}
           onChange={(event) => setName(event.target.value)}
@@ -760,34 +762,34 @@ function TokenPanel({
         <>
           <div className="row">
             <label className="inline-field">
-              <span>Kind</span>
+              <span>{t('tok.kind')}</span>
               <select
                 value={token.kind}
                 onChange={(event) => patch({ kind: event.target.value as TokenKind })}
-                aria-label="Token kind"
+                aria-label={t('add.kind')}
               >
                 {KINDS.map((entry) => (
                   <option key={entry} value={entry}>
-                    {KIND_LABEL[entry]}
+                    {kindLabel(entry)}
                   </option>
                 ))}
               </select>
             </label>
             <label className="inline-field">
-              <span>Rotate</span>
+              <span>{t('tok.rotate')}</span>
               <input
                 type="number"
                 step={15}
                 value={rotation}
                 onChange={(event) => setRotation(event.target.value)}
                 onBlur={commitRotation}
-                aria-label="Token rotation"
+                aria-label={t('tok.rotation')}
               />
             </label>
           </div>
 
           <div className="row wrap">
-            <span className="muted small">Size</span>
+            <span className="muted small">{t('tok.size')}</span>
             {SIZE_PRESETS.map((cells) => {
               const size = tokenSizeForCells(cells, scene.gridSize)
               const active = Math.abs(token.w - size.w) < 1 && Math.abs(token.h - size.h) < 1
@@ -807,13 +809,13 @@ function TokenPanel({
 
           <div className="row">
             <label className="inline-field full">
-              <span>Owner</span>
+              <span>{t('tok.owner')}</span>
               <select
                 value={token.ownerMemberId ?? ''}
                 onChange={(event) => patch({ ownerMemberId: event.target.value || null })}
-                aria-label="Token owner"
+                aria-label={t('add.owner')}
               >
-                <option value="">GM only</option>
+                <option value="">{t('add.gmOnly')}</option>
                 {players.map((player) => (
                   <option key={player.id} value={player.id}>
                     {player.displayName}
@@ -833,22 +835,22 @@ function TokenPanel({
           disabled={!isGm}
           data-testid="token-lock"
         >
-          {token.locked ? 'Locked' : 'Unlocked'}
+          {token.locked ? t('tok.locked') : t('tok.unlocked')}
         </button>
         {isGm && (
           <>
             <button type="button" className="chip" onClick={() => patch({ z: maxZ + 1 })}>
-              Front
+              {t('tok.front')}
             </button>
             <button type="button" className="chip" onClick={() => patch({ z: minZ - 1 })}>
-              Back
+              {t('tok.back')}
             </button>
           </>
         )}
       </div>
 
       <div>
-        <p className="sidebar-label">Conditions</p>
+        <p className="sidebar-label">{t('tok.conditions')}</p>
         <div className="row wrap">
           {shadowdark.conditions.map((condition) => {
             const active = token.conditions.includes(condition.key)
@@ -860,10 +862,11 @@ function TokenPanel({
                 onClick={() => toggleCondition(condition.key)}
                 disabled={!canCosmetic}
                 aria-pressed={active}
-                title={condition.label}
+                title={conditionLabel(condition.key, condition.label)}
                 data-testid={`condition-${condition.key}`}
               >
-                <span aria-hidden="true">{condition.icon}</span> {condition.label}
+                <span aria-hidden="true">{condition.icon}</span>{' '}
+                {conditionLabel(condition.key, condition.label)}
               </button>
             )
           })}
@@ -875,7 +878,7 @@ function TokenPanel({
 
       {isGm && (
         <div>
-          <p className="sidebar-label">Artwork</p>
+          <p className="sidebar-label">{t('tok.artwork')}</p>
           <div className="art-picker">
             <button
               type="button"
@@ -883,7 +886,7 @@ function TokenPanel({
               onClick={() => patch({ assetId: null })}
               data-testid="art-none"
             >
-              initials
+              {t('tok.initials')}
             </button>
             {assets.map((asset) => (
               <button
@@ -899,7 +902,7 @@ function TokenPanel({
             ))}
           </div>
           {campaign.isSuccess && assets.length === 0 && (
-            <p className="muted small">Upload token art on the campaign page to use it here.</p>
+            <p className="muted small">{t('tok.noArt')}</p>
           )}
         </div>
       )}
@@ -912,7 +915,7 @@ function TokenPanel({
           }}
           data-testid="token-remove"
         >
-          Remove token
+          {t('ctx.removeToken')}
         </ConfirmButton>
       )}
     </section>

@@ -1,11 +1,7 @@
+import { useT } from '../i18n'
 import type { MeasureReadout } from './stage'
 
-const BAND_NOTE: Record<string, string> = {
-  close: 'close · 5 ft',
-  near: 'near · 30 ft',
-  far: 'far · 60 ft',
-  out: 'out of range',
-}
+const BAND_FEET: Record<string, number | null> = { close: 5, near: 30, far: 60, out: null }
 
 export function MeasureHud({
   measure,
@@ -14,18 +10,25 @@ export function MeasureHud({
   measure: MeasureReadout | null
   active: boolean
 }) {
+  const t = useT()
   if (!active && !measure) return null
+
+  const band = (key: string) => {
+    const label = t(`band.${key}` as 'band.close')
+    const feet = BAND_FEET[key]
+    return feet ? `${label} · ${t('common.ft', { n: feet })}` : label
+  }
 
   return (
     <div className="measure-hud" role="status" aria-live="polite" data-testid="measure-hud">
-      <span className="measure-eyebrow">{active ? 'Measure' : 'Last measure'}</span>
+      <span className="measure-eyebrow">{active ? t('measure.title') : t('measure.last')}</span>
       <strong data-testid="measure-readout">
         {measure
-          ? `${measure.feet} ft · ${BAND_NOTE[measure.band] ?? measure.band}`
-          : 'Drag from a square'}
+          ? `${t('common.ft', { n: measure.feet })} · ${band(measure.band)}`
+          : t('measure.start')}
       </strong>
       <span className="muted small">
-        {active ? 'Drag on the map · Esc to clear' : 'M to measure again · Esc to clear'}
+        {active ? t('measure.hintActive') : t('measure.hintIdle')}
       </span>
     </div>
   )

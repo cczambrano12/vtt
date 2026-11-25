@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { sendIntent } from '../app/socket'
 import { useDice } from '../dice/state'
 import { RollLine } from './DiceTray'
+import { useT } from '../i18n'
 
 type Entry =
   | { kind: 'chat'; at: number; message: ChatMessage }
@@ -26,6 +27,7 @@ export function ChatPanel({
   isGm: boolean
   sessionId: string
 }) {
+  const t = useT()
   const revealed = useDice((state) => state.revealed)
   const [body, setBody] = useState('')
   const [whisper, setWhisper] = useState(false)
@@ -56,21 +58,21 @@ export function ChatPanel({
   return (
     <section className="sidebar-section chat-panel" data-testid="chat-panel">
       <div className="row">
-        <p className="sidebar-title grow">Log</p>
+        <p className="sidebar-title grow">{t('chat.log')}</p>
         {isGm && (
           <a
             className="btn btn-ghost btn-sm"
             href={`/api/sessions/${sessionId}/recap`}
             download
             data-testid="recap-download"
-            title="Everything rolled and said this session, as Markdown"
+            title={t('chat.recapTitle')}
           >
-            Recap
+            {t('chat.recap')}
           </a>
         )}
       </div>
       <ol className="chat-list" ref={list} data-testid="chat-list" aria-live="polite">
-        {entries.length === 0 && <li className="muted small">Nothing said or rolled yet.</li>}
+        {entries.length === 0 && <li className="muted small">{t('chat.empty')}</li>}
         {entries.map((entry) =>
           entry.kind === 'chat' ? (
             <li
@@ -83,8 +85,8 @@ export function ChatPanel({
                 style={{ background: members[entry.message.memberId]?.color ?? '#888' }}
                 aria-hidden="true"
               />
-              <strong>{members[entry.message.memberId]?.displayName ?? 'Someone'}</strong>
-              {entry.message.whisper && <span className="roll-secret">to GM</span>}
+              <strong>{members[entry.message.memberId]?.displayName ?? t('chat.someone')}</strong>
+              {entry.message.whisper && <span className="roll-secret">{t('chat.toGm')}</span>}
               <span className="chat-body">{entry.message.body}</span>
             </li>
           ) : (
@@ -102,13 +104,13 @@ export function ChatPanel({
         <input
           value={body}
           onChange={(event) => setBody(event.target.value)}
-          placeholder={whisper ? 'Whisper to the GM…' : 'Say something…'}
+          placeholder={whisper ? t('chat.whisperPlaceholder') : t('chat.placeholder')}
           maxLength={500}
-          aria-label="Message"
+          aria-label={t('chat.message')}
           data-testid="chat-input"
         />
         <button type="submit" className="btn btn-primary btn-sm" data-testid="chat-send">
-          Send
+          {t('chat.send')}
         </button>
       </form>
       {!isGm && (
@@ -119,7 +121,7 @@ export function ChatPanel({
             onChange={(event) => setWhisper(event.target.checked)}
             data-testid="chat-whisper"
           />
-          Whisper to the GM
+          {t('chat.whisper')}
         </label>
       )}
     </section>

@@ -10,17 +10,11 @@ import {
   storeMember,
 } from '../app/api'
 import { navigate } from '../app/router'
-import { ErrorNote, Field, Loading, timeLeft } from '../ui/common'
-
-const INVITE_ERRORS: Record<string, string> = {
-  invite_not_found: 'That link is not valid. Ask the GM for a fresh one.',
-  invite_expired: 'This invite has expired. Ask the GM to send a new link.',
-  invite_revoked: 'The GM revoked this invite.',
-  invite_full: 'This invite has reached its usage limit.',
-  session_ended: 'The GM has ended this session.',
-}
+import { hasMessage, tKey, useT } from '../i18n'
+import { ErrorNote, errorMessage, Field, Loading, timeLeft } from '../ui/common'
 
 export function Join({ code }: { code: string }) {
+  const t = useT()
   const preview = useQuery({
     queryKey: ['join', code],
     queryFn: () => getJoinPreview(code),
@@ -37,18 +31,19 @@ export function Join({ code }: { code: string }) {
     },
   })
 
-  if (preview.isPending) return <Loading label="Checking your invitation…" />
+  if (preview.isPending) return <Loading label={t('join.checking')} />
 
   if (preview.isError) {
     const code = preview.error instanceof ApiError ? preview.error.code : 'error'
+    const key = `join.err.${code}`
     return (
       <div className="page narrow">
         <div className="hero">
           <span className="hero-mark" aria-hidden="true">
             ◆
           </span>
-          <h1>Cannot join this table</h1>
-          <p className="lede">{INVITE_ERRORS[code] ?? preview.error.message}</p>
+          <h1>{t('join.cannot')}</h1>
+          <p className="lede">{hasMessage(key) ? tKey(key) : errorMessage(preview.error)}</p>
         </div>
       </div>
     )
@@ -66,24 +61,19 @@ export function Join({ code }: { code: string }) {
         <span className="hero-mark" aria-hidden="true">
           ◆
         </span>
-        <p className="eyebrow">You are invited to</p>
+        <p className="eyebrow">{t('join.invitedTo')}</p>
         <h1>{data.campaignName}</h1>
         <p className="lede">
-          Scene: <strong>{data.sceneName}</strong>
+          {t('join.scene')} <strong>{data.sceneName}</strong>
         </p>
         <div className="row center wrap">
-          <span className="tag">{timeLeft(data.expiresAt)} left</span>
-          <span className="tag">
-            {data.remainingUses} seat{data.remainingUses === 1 ? '' : 's'} left
-          </span>
+          <span className="tag">{t('join.timeLeft', { time: timeLeft(data.expiresAt) })}</span>
+          <span className="tag">{t('join.seatsLeft', { n: data.remainingUses })}</span>
         </div>
       </div>
 
       <form className="panel" onSubmit={submit}>
-        <Field
-          label="Your name at the table"
-          hint="Joining again on this device keeps the same seat and token."
-        >
+        <Field label={t('join.nameLabel')} hint={t('join.nameHint')}>
           <input
             value={name}
             onChange={(event) => setName(event.target.value)}
@@ -100,7 +90,7 @@ export function Join({ code }: { code: string }) {
           type="submit"
           disabled={join.isPending || name.trim().length === 0}
         >
-          {join.isPending ? 'Taking your seat…' : 'Join the table'}
+          {join.isPending ? t('join.taking') : t('join.submit')}
         </button>
       </form>
     </div>

@@ -86,6 +86,8 @@ dynamic shadows, and no cloud dependency.
   or share a campaign.
 - **Server-side fog** — players are never sent tokens they cannot see.
 - **Two-factor sign-in** — optional TOTP for the GM, with recovery codes.
+- **Spanish and English** — the app opens in Spanish; an ES/EN switch in the header and the table
+  bar changes it instantly and is remembered on the device.
 - **Table control** — GM roster with a two-tap kick; a kicked device cannot rejoin the session.
   Double-tap fits the map; a two-finger tap opens the menu on touch screens.
 - **Survives a refresh** — `rev`, calibration and all token state live in SQLite; reconnect
@@ -98,7 +100,7 @@ routes input, one module per layer (map, grid, walls, tokens), a HUD, and a wall
 no Pixi in it, and a lightmap layer. One change renders one frame, grid and walls are cached
 world geometry rather than a per-pan redraw, and shadow polygons are recomputed only when a light
 or a nearby wall changes. 12 lights, 2000 wall segments and 100 tokens measure about 2.6 ms per
-frame on an M1 Pro. Pages are code-split: first paint is ~83 KB gzip and the table route ~254 KB
+frame on an M1 Pro. Pages are code-split: first paint is ~98 KB gzip and the table route ~267 KB
 (budget 350, enforced by `pnpm build`); the dice module with three.js is a separate ~133 KB chunk
 loaded on the first roll.
 

@@ -10,6 +10,7 @@ import {
   type Tool,
 } from './stage'
 import type { WallEditorState } from './walls/editor'
+import { useT } from '../i18n'
 
 type StageStatus = 'booting' | 'ready' | 'error'
 
@@ -53,6 +54,7 @@ export type TableStageProps = {
  * 30/s pointer stream never re-renders the sidebar.
  */
 export function TableStage(props: TableStageProps) {
+  const t = useT()
   const hostRef = useRef<HTMLDivElement | null>(null)
   const stageRef = useRef<StageEngine | null>(null)
   const latest = useRef(props)
@@ -188,12 +190,12 @@ export function TableStage(props: TableStageProps) {
     >
       {status !== 'ready' && (
         <div className="stage-overlay" role="status">
-          {status === 'error' ? 'WebGL is unavailable in this browser.' : 'Preparing the map…'}
+          {status === 'error' ? t('stage.noWebgl') : t('stage.preparing')}
         </div>
       )}
       {contextLost && (
         <div className="stage-overlay stage-overlay-warn" role="alert">
-          Graphics context lost — restoring the map…
+          {t('stage.lost')}
         </div>
       )}
     </div>
