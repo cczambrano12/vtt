@@ -447,6 +447,15 @@ function LiveTablePanel({
             {t('cmp.started', { at: formatDateTime(live.session.createdAt) })}
           </p>
 
+          <Link
+            href={`/s/${live.session.id}`}
+            className="btn btn-primary btn-lg"
+            data-testid="open-table"
+          >
+            {t('cmp.openTable')} →
+          </Link>
+          <p className="muted small">{t('cmp.openTableHint')}</p>
+
           <ul className="invite-list">
             {live.invites.map((invite) => (
               <InviteRow

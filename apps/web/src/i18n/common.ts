@@ -43,18 +43,18 @@ export const common = {
   'join.cannot': m('Cannot join this table', 'No puedes unirte a esta mesa'),
   'join.err.invite_not_found': m(
     'That link is not valid. Ask the GM for a fresh one.',
-    'Ese enlace no es válido. Pide uno nuevo al DJ.',
+    'Ese enlace no es válido. Pide uno nuevo al GM.',
   ),
   'join.err.invite_expired': m(
     'This invite has expired. Ask the GM to send a new link.',
-    'Esta invitación ha caducado. Pide al DJ un enlace nuevo.',
+    'Esta invitación ha caducado. Pide al GM un enlace nuevo.',
   ),
-  'join.err.invite_revoked': m('The GM revoked this invite.', 'El DJ revocó esta invitación.'),
+  'join.err.invite_revoked': m('The GM revoked this invite.', 'El GM revocó esta invitación.'),
   'join.err.invite_full': m(
     'This invite has reached its usage limit.',
     'Esta invitación ha alcanzado su límite de usos.',
   ),
-  'join.err.session_ended': m('The GM has ended this session.', 'El DJ ha terminado esta sesión.'),
+  'join.err.session_ended': m('The GM has ended this session.', 'El GM ha terminado esta sesión.'),
   'join.invitedTo': m('You are invited to', 'Te han invitado a'),
   'join.scene': m('Scene:', 'Escena:'),
   'join.timeLeft': m(
@@ -73,12 +73,12 @@ export const common = {
   'join.taking': m('Taking your seat…', 'Ocupando tu plaza…'),
   'join.submit': m('Join the table', 'Unirse a la mesa'),
 
-  'conn.session_ended': m('The GM ended this session.', 'El DJ terminó esta sesión.'),
+  'conn.session_ended': m('The GM ended this session.', 'El GM terminó esta sesión.'),
   'conn.not_found': m('This table no longer exists.', 'Esta mesa ya no existe.'),
-  'conn.banned': m('The GM removed you from this table.', 'El DJ te expulsó de esta mesa.'),
+  'conn.banned': m('The GM removed you from this table.', 'El GM te expulsó de esta mesa.'),
   'conn.unauthorized': m(
     'Your seat is no longer valid. Ask the GM for a fresh invite.',
-    'Tu plaza ya no es válida. Pide al DJ una invitación nueva.',
+    'Tu plaza ya no es válida. Pide al GM una invitación nueva.',
   ),
   'conn.invalid': m(
     'The host rejected the connection. Reload and try again.',

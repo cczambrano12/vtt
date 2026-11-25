@@ -27,6 +27,8 @@ export type DiceTrayProps = {
   members: Record<string, Member>
   rolls: RollResult[]
   onClose: () => void
+  /** The table panel is open on the right: sit beside it. */
+  besidePanel?: boolean
 }
 
 /**
@@ -34,7 +36,14 @@ export type DiceTrayProps = {
  * Shadowdark); a typed formula covers everything else. All controls are
  * buttons, so it works the same with a finger as with a mouse.
  */
-export function DiceTray({ isGm, self, members, rolls, onClose }: DiceTrayProps) {
+export function DiceTray({
+  isGm,
+  self,
+  members,
+  rolls,
+  onClose,
+  besidePanel = false,
+}: DiceTrayProps) {
   const t = useT()
   const mode = useDice((state) => state.mode)
   const modifier = useDice((state) => state.modifier)
@@ -68,7 +77,11 @@ export function DiceTray({ isGm, self, members, rolls, onClose }: DiceTrayProps)
   const recent = rolls.slice(-8).reverse()
 
   return (
-    <section className="dice-tray" aria-label={t('dice.title')} data-testid="dice-tray">
+    <section
+      className={`dice-tray${besidePanel ? ' beside-panel' : ''}`}
+      aria-label={t('dice.title')}
+      data-testid="dice-tray"
+    >
       <div className="row">
         <p className="sidebar-title grow">{t('dice.title')}</p>
         <button

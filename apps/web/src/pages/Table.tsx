@@ -23,6 +23,7 @@ import { LightingPanel, Sidebar } from '../table/Sidebar'
 import { TableStage } from '../table/TableStage'
 import { Toolbar } from '../table/Toolbar'
 import { useDice } from '../dice/state'
+import { DiceButton } from '../table/DiceButton'
 import { DiceCards } from '../table/DiceCards'
 import { DiceTray } from '../table/DiceTray'
 import { ChatPanel } from '../table/ChatPanel'
@@ -42,6 +43,7 @@ import type {
 } from '../table/stage'
 import { Loading, LanguageSwitch } from '../ui/common'
 import { t as tr, useT } from '../i18n'
+import type { GridPreview } from '../table/layers/grid'
 
 type Fallback = {
   campaign: { id: string; name: string }
@@ -156,6 +158,8 @@ function TableScreen({
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [wallDebug, setWallDebug] = useState(false)
   const [playerPreview, setPlayerPreview] = useState(false)
+  const [calibrating, setCalibrating] = useState(false)
+  const [gridPreview, setGridPreview] = useState<GridPreview | null>(null)
   const [lightPreset, setLightPreset] = useState<LightPreset>(
     LIGHT_PRESETS.find((preset) => preset.key === 'torch') ?? LIGHT_PRESETS[0]!,
   )
@@ -251,6 +255,10 @@ function TableScreen({
           selectTokens,
           clearSelection,
           openSidebar: () => setSidebarOpen(true),
+          calibrate: () => {
+            setSidebarOpen(true)
+            setCalibrating(true)
+          },
           setTool,
           fit: () => stageRef.current?.fit(),
         })
@@ -310,6 +318,7 @@ function TableScreen({
           lights={lightList}
           playerPreview={playerPreview}
           currentTurn={combat?.entries[combat.turn]?.tokenId ?? null}
+          gridPreview={isGm ? gridPreview : null}
           wallDebug={wallDebug}
           selectedIds={selectedIds}
           isGm={isGm}
@@ -358,8 +367,6 @@ function TableScreen({
         <Toolbar
           tool={tool}
           isGm={isGm}
-          diceOpen={diceOpen}
-          onDice={() => useDice.getState().setTray(!diceOpen)}
           combatActive={combat !== null}
           onCombat={() =>
             sendIntent('combat:start', {
@@ -384,9 +391,15 @@ function TableScreen({
             members={members}
             rolls={rolls}
             onClose={() => useDice.getState().setTray(false)}
+            besidePanel={sidebarOpen}
           />
         )}
         <DiceCards rolls={rolls} members={members} />
+        <DiceButton
+          open={diceOpen}
+          besidePanel={sidebarOpen}
+          onToggle={() => useDice.getState().setTray(!diceOpen)}
+        />
         {combat && (
           <InitiativePanel
             combat={combat}
@@ -422,6 +435,9 @@ function TableScreen({
               />
             }
             handoutsPanel={<HandoutsPanel scene={scene} shown={sessionState.handout} />}
+            calibrating={calibrating}
+            onCalibrating={setCalibrating}
+            onGridPreview={setGridPreview}
             lightingPanel={
               isGm ? (
                 <LightingPanel scene={scene} preview={playerPreview} onPreview={setPlayerPreview} />
@@ -536,6 +552,7 @@ function buildContextActions(
     selectTokens: (ids: string[]) => void
     clearSelection: () => void
     openSidebar: () => void
+    calibrate: () => void
     setTool: (tool: Tool) => void
     fit: () => void
   },
@@ -548,6 +565,7 @@ function buildContextActions(
     selectTokens,
     clearSelection,
     openSidebar,
+    calibrate,
     setTool,
     fit,
   } = options
@@ -559,7 +577,7 @@ function buildContextActions(
       { label: tr('ctx.fit'), hint: '0', onSelect: fit },
       { label: tr('ctx.measure'), hint: 'M', onSelect: () => setTool('measure') },
       { label: tr('ctx.clear'), hint: 'Esc', onSelect: clearSelection },
-      ...(isGm ? [{ label: tr('ctx.grid'), onSelect: openSidebar }] : []),
+      ...(isGm ? [{ label: tr('ctx.grid'), onSelect: calibrate }] : []),
     ]
   }
 

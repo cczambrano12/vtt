@@ -27,7 +27,7 @@ import {
   type Vec2,
 } from '../canvas/coords'
 import { doorHandlePoint, DOOR_HANDLE_PX, Hud, type MeasureReadout } from './hud'
-import { GridLayer, gridSpecOf } from './layers/grid'
+import { GridLayer, gridSpecOf, type GridPreview } from './layers/grid'
 import { GM_AMBIENT_FLOOR, hexToNumber, LightingLayer, type StageLight } from './layers/lighting'
 import { MapLayer } from './layers/map'
 import { TokenLayer, type TokenView } from './layers/tokens'
@@ -165,6 +165,8 @@ const coarsePointer = (): boolean =>
 export class TableStage {
   private app: Application | null = null
   private readonly world = new Container()
+  /** World-space layer above the lighting overlay (grid calibration). */
+  private readonly overlayWorld = new Container()
   private readonly hud = new Hud()
   private readonly map: MapLayer
   private readonly grid = new GridLayer()
@@ -315,7 +317,8 @@ export class TableStage {
       this.wallLayer.container,
       this.tokens.container,
     )
-    app.stage.addChild(this.world, this.lighting.overlay, this.hud.container)
+    this.overlayWorld.addChild(this.grid.calibration)
+    app.stage.addChild(this.world, this.lighting.overlay, this.overlayWorld, this.hud.container)
 
     this.detachInput = this.attachInput(app.canvas)
     app.canvas.addEventListener('webglcontextlost', this.onContextLost)
@@ -359,6 +362,13 @@ export class TableStage {
   }
 
   /* ------------------------------- setters -------------------------------- */
+
+  /** Show draft calibration values over the map (GM), or `null` to stop. */
+  setGridPreview(preview: GridPreview | null): void {
+    this.grid.setPreview(preview)
+    this.grid.update(this.scene, this.camera.scale)
+    this.requestRender()
+  }
 
   setScene(scene: Scene): void {
     const previous = this.scene
@@ -706,6 +716,8 @@ export class TableStage {
   private applyCamera(): void {
     this.world.position.set(this.camera.x, this.camera.y)
     this.world.scale.set(this.camera.scale)
+    this.overlayWorld.position.set(this.camera.x, this.camera.y)
+    this.overlayWorld.scale.set(this.camera.scale)
     this.grid.update(this.scene, this.camera.scale)
     this.wallLayer.update(this.walls.walls.values(), this.walls.revision, this.camera.scale)
     this.requestRender()

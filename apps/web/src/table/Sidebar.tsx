@@ -11,7 +11,7 @@ import {
   type Token,
   type TokenPatch,
 } from '@vtt/shared'
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { getCampaign, assetThumbUrl, updateScene } from '../app/api'
 import { sendIntent } from '../app/socket'
 import { useTableStore } from '../store/table'
@@ -19,6 +19,7 @@ import { ConfirmButton, ErrorNote } from '../ui/common'
 import { KIND_CSS, kindLabel, SIZE_PRESETS, tokenSizeForCells } from './token-visuals'
 import { tKey, useT } from '../i18n'
 import { conditionLabel } from '../i18n/localize'
+import type { GridPreview } from './layers/grid'
 
 type TokenKind = Token['kind']
 
@@ -43,6 +44,10 @@ export type SidebarProps = {
   chatPanel?: ReactNode
   /** GM handouts. */
   handoutsPanel?: ReactNode
+  /** GM grid calibration: open, and the draft to draw over the map. */
+  calibrating?: boolean
+  onCalibrating?: (open: boolean) => void
+  onGridPreview?: (preview: GridPreview | null) => void
 }
 
 export function Sidebar({
@@ -59,6 +64,9 @@ export function Sidebar({
   lightingPanel,
   chatPanel,
   handoutsPanel,
+  calibrating,
+  onCalibrating,
+  onGridPreview,
 }: SidebarProps) {
   const t = useT()
   const selected =
@@ -82,7 +90,14 @@ export function Sidebar({
       {!isGm && chatPanel}
       {lightingPanel}
       {isGm && <AddTokenForm scene={scene} tokens={tokens} members={members} center={center} />}
-      {isGm && <GridPanel scene={scene} />}
+      {isGm && onCalibrating && onGridPreview && (
+        <GridPanel
+          scene={scene}
+          open={calibrating ?? false}
+          onOpen={onCalibrating}
+          onPreview={onGridPreview}
+        />
+      )}
       {isGm && selectedIds.length > 1 && (
         <MultiSelection tokens={tokens} selectedIds={selectedIds} />
       )}
@@ -444,7 +459,18 @@ function AddTokenForm({
 
 /* -------------------------------- grid ------------------------------------ */
 
-function GridPanel({ scene }: { scene: Scene }) {
+function GridPanel({
+  scene,
+  open,
+  onOpen,
+  onPreview,
+}: {
+  scene: Scene
+  /** Calibrating: the draft is drawn over the map as it changes. */
+  open: boolean
+  onOpen: (open: boolean) => void
+  onPreview: (preview: GridPreview | null) => void
+}) {
   const t = useT()
   const [gridType, setGridType] = useState(scene.gridType)
   const [gridSize, setGridSize] = useState(String(Math.round(scene.gridSize)))
@@ -483,13 +509,86 @@ function GridPanel({ scene }: { scene: Scene }) {
   })
 
   const cell = Math.max(1, Number(gridSize) || 100)
-  // The preview swatch is capped so a 600 px cell still shows a readable pattern;
-  // the label keeps the real calibration value.
-  const swatch = Math.min(80, cell)
+
+  // While calibrating, every edit shows on the map before it is applied.
+  useEffect(() => {
+    if (!open) {
+      onPreview(null)
+      return
+    }
+    const number = (value: string, fallback: number) => {
+      const parsed = Number(value)
+      return Number.isFinite(parsed) ? parsed : fallback
+    }
+    onPreview({
+      type: gridType,
+      size: Math.max(1, number(gridSize, scene.gridSize)),
+      offsetX: number(offsetX, 0),
+      offsetY: number(offsetY, 0),
+      width: Math.max(1, number(width, scene.width)),
+      height: Math.max(1, number(height, scene.height)),
+    })
+  }, [
+    open,
+    gridType,
+    gridSize,
+    offsetX,
+    offsetY,
+    width,
+    height,
+    scene.gridSize,
+    scene.width,
+    scene.height,
+    onPreview,
+  ])
+  useEffect(() => () => onPreview(null), [onPreview])
+  const section = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    if (open) section.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }, [open])
+
+  const nudge = (value: string, setValue: (next: string) => void, delta: number, min?: number) => {
+    const next = (Number(value) || 0) + delta
+    setValue(String(min === undefined ? next : Math.max(min, next)))
+  }
+
+  if (!open) {
+    return (
+      <section className="sidebar-section">
+        <div className="row">
+          <p className="sidebar-title grow">{t('grid.title')}</p>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => onOpen(true)}
+            data-testid="grid-calibrate"
+          >
+            {t('grid.calibrate')}
+          </button>
+        </div>
+        <p className="muted small">
+          {gridType === 'none'
+            ? t('grid.hidden')
+            : `${t(`grid.opt.${scene.gridType}`)} · ${t('grid.cells', { n: Math.round(scene.gridSize) })}`}
+        </p>
+      </section>
+    )
+  }
 
   return (
-    <section className="sidebar-section">
-      <p className="sidebar-title">{t('grid.title')}</p>
+    <section ref={section} className="sidebar-section grid-calibration" data-testid="grid-panel">
+      <div className="row">
+        <p className="sidebar-title grow">{t('grid.title')}</p>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          onClick={() => onOpen(false)}
+          data-testid="grid-calibrate-done"
+        >
+          {t('grid.done')}
+        </button>
+      </div>
+      <p className="muted small">{t('grid.help')}</p>
       <div className="row">
         <select
           value={gridType}
@@ -501,39 +600,31 @@ function GridPanel({ scene }: { scene: Scene }) {
           <option value="hex">{t('grid.opt.hex')}</option>
           <option value="none">{t('grid.opt.none')}</option>
         </select>
-        <label className="inline-field">
-          <span>{t('grid.cell')}</span>
-          <input
-            type="number"
-            min={1}
-            max={2000}
-            value={gridSize}
-            onChange={(event) => setGridSize(event.target.value)}
-            aria-label={t('grid.cellLabel')}
-            data-testid="grid-size"
-          />
-        </label>
       </div>
-      <div className="row">
-        <label className="inline-field">
-          <span>{t('grid.offsetX')}</span>
-          <input
-            type="number"
-            value={offsetX}
-            onChange={(event) => setOffsetX(event.target.value)}
-            aria-label={t('grid.offsetXLabel')}
-          />
-        </label>
-        <label className="inline-field">
-          <span>{t('grid.offsetY')}</span>
-          <input
-            type="number"
-            value={offsetY}
-            onChange={(event) => setOffsetY(event.target.value)}
-            aria-label={t('grid.offsetYLabel')}
-          />
-        </label>
-      </div>
+      <NudgeField
+        label={t('grid.cell')}
+        aria={t('grid.cellLabel')}
+        value={gridSize}
+        onChange={setGridSize}
+        onNudge={(delta) => nudge(gridSize, setGridSize, delta, 1)}
+        testId="grid-size"
+      />
+      <NudgeField
+        label={t('grid.offsetX')}
+        aria={t('grid.offsetXLabel')}
+        value={offsetX}
+        onChange={setOffsetX}
+        onNudge={(delta) => nudge(offsetX, setOffsetX, delta)}
+        testId="grid-offset-x"
+      />
+      <NudgeField
+        label={t('grid.offsetY')}
+        aria={t('grid.offsetYLabel')}
+        value={offsetY}
+        onChange={setOffsetY}
+        onNudge={(delta) => nudge(offsetY, setOffsetY, delta)}
+        testId="grid-offset-y"
+      />
       <div className="row">
         <label className="inline-field">
           <span>{t('grid.worldW')}</span>
@@ -556,21 +647,12 @@ function GridPanel({ scene }: { scene: Scene }) {
           />
         </label>
       </div>
-      <div className="grid-preview" aria-hidden="true">
-        <div
-          className={gridType === 'hex' ? 'grid-preview-hex' : ''}
-          style={{
-            backgroundSize: `${swatch}px ${swatch}px`,
-            backgroundPosition: `${Number(offsetX) % swatch}px ${Number(offsetY) % swatch}px`,
-          }}
-        />
-        <span className="muted small">
-          {gridType === 'none' ? t('grid.hidden') : t('grid.cells', { n: cell })}
-        </span>
-      </div>
+      <p className="muted small">
+        {gridType === 'none' ? t('grid.hidden') : t('grid.cells', { n: cell })}
+      </p>
       <div className="row">
         <button
-          className="btn btn-sm"
+          className="btn btn-primary btn-sm"
           type="button"
           onClick={() => save.mutate()}
           disabled={save.isPending}
@@ -591,6 +673,58 @@ function GridPanel({ scene }: { scene: Scene }) {
       </div>
       <ErrorNote error={save.error} />
     </section>
+  )
+}
+
+/** A number with −10 −1 / +1 +10 steps: fine-tuning by tap while watching the map. */
+function NudgeField({
+  label,
+  aria,
+  value,
+  onChange,
+  onNudge,
+  testId,
+}: {
+  label: string
+  aria: string
+  value: string
+  onChange: (value: string) => void
+  onNudge: (delta: number) => void
+  testId: string
+}) {
+  return (
+    <div className="nudge-field">
+      <span className="nudge-label">{label}</span>
+      <button
+        type="button"
+        className="chip"
+        onClick={() => onNudge(-10)}
+        aria-label={`${label} −10`}
+      >
+        −10
+      </button>
+      <button type="button" className="chip" onClick={() => onNudge(-1)} aria-label={`${label} −1`}>
+        −1
+      </button>
+      <input
+        type="number"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        aria-label={aria}
+        data-testid={testId}
+      />
+      <button type="button" className="chip" onClick={() => onNudge(1)} aria-label={`${label} +1`}>
+        +1
+      </button>
+      <button
+        type="button"
+        className="chip"
+        onClick={() => onNudge(10)}
+        aria-label={`${label} +10`}
+      >
+        +10
+      </button>
+    </div>
   )
 }
 

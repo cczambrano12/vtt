@@ -58,7 +58,7 @@ export const sidebar = {
   'add.kind': m('Token kind', 'Tipo de ficha'),
   'add.size': m('Token size', 'Tamaño de ficha'),
   'add.owner': m('Token owner', 'Dueño de la ficha'),
-  'add.gmOnly': m('GM only', 'Solo DJ'),
+  'add.gmOnly': m('GM only', 'Solo GM'),
   'add.submit': m('Add at map centre', 'Añadir en el centro del mapa'),
 
   'grid.title': m('Grid calibration', 'Calibrar cuadrícula'),
@@ -80,6 +80,12 @@ export const sidebar = {
   'grid.cells': m(
     (p: { n: number }) => `${p.n} px cells`,
     (p) => `celdas de ${p.n} px`,
+  ),
+  'grid.calibrate': m('Calibrate', 'Calibrar'),
+  'grid.done': m('Done', 'Listo'),
+  'grid.help': m(
+    'The cyan lines are your draft, drawn over the map as you type. Line the gold cell up with a square on the map, then match the cell size. Apply saves it for everyone.',
+    'Las líneas cian son tu borrador, dibujado sobre el mapa mientras escribes. Alinea la celda dorada con una casilla del mapa y ajusta el tamaño de celda. Aplicar lo guarda para todos.',
   ),
   'grid.saving': m('Saving…', 'Guardando…'),
   'grid.apply': m('Apply grid', 'Aplicar cuadrícula'),
@@ -131,7 +137,7 @@ export const sidebar = {
   'init.endMine': m('End my turn', 'Terminar mi turno'),
   'init.foesTitle': m(
     'Shadowdark: the GM rolls once for all the monsters',
-    'Shadowdark: el DJ tira una vez por todos los monstruos',
+    'Shadowdark: el GM tira una vez por todos los monstruos',
   ),
   'init.foes': m('Roll for foes', 'Tirar por los enemigos'),
   'init.addSelected': m(

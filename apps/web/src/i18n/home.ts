@@ -8,9 +8,9 @@ export const home = {
   'setup.title': m('Set up your table', 'Prepara tu mesa'),
   'setup.lede': m(
     'One password protects the GM screen. Players never need an account — they join with a link.',
-    'Una contraseña protege la pantalla del DJ. Los jugadores no necesitan cuenta: entran con un enlace.',
+    'Una contraseña protege la pantalla del GM. Los jugadores no necesitan cuenta: entran con un enlace.',
   ),
-  'setup.gmName': m('GM name', 'Nombre del DJ'),
+  'setup.gmName': m('GM name', 'Nombre del GM'),
   'setup.defaultName': m('Keeper', 'Guardián'),
   'auth.password': m('Password', 'Contraseña'),
   'setup.passwordHint': m(
@@ -23,7 +23,7 @@ export const home = {
   'login.title': m('Welcome back', 'Bienvenido de nuevo'),
   'login.lede': m(
     'Unlock the GM screen to open a campaign.',
-    'Desbloquea la pantalla del DJ para abrir una campaña.',
+    'Desbloquea la pantalla del GM para abrir una campaña.',
   ),
   'login.recoveryCode': m('Recovery code', 'Código de recuperación'),
   'login.authCode': m('Authenticator code', 'Código del autenticador'),
@@ -36,7 +36,7 @@ export const home = {
   'login.useApp': m('Use the authenticator app', 'Usar la app de autenticación'),
   'login.useRecovery': m('Use a recovery code', 'Usar un código de recuperación'),
 
-  'dash.eyebrow': m('Game master', 'Director de juego'),
+  'dash.eyebrow': m('Game master', 'Game master'),
   'dash.title': m(
     (p: { name: string }) => `${p.name}’s campaigns`,
     (p) => `Campañas de ${p.name}`,
@@ -52,7 +52,7 @@ export const home = {
   'dash.campaignName': m('Campaign name', 'Nombre de la campaña'),
   'dash.campaignPlaceholder': m('The Sunken Keep', 'La Fortaleza Hundida'),
   'dash.description': m('Description', 'Descripción'),
-  'dash.descriptionHint': m('Optional. Only the GM sees this.', 'Opcional. Solo la ve el DJ.'),
+  'dash.descriptionHint': m('Optional. Only the GM sees this.', 'Opcional. Solo la ve el GM.'),
   'dash.create': m('Create campaign', 'Crear campaña'),
   'dash.imported': m(
     (p: { name: string }) => `Imported “${p.name}”.`,
@@ -85,7 +85,7 @@ export const home = {
   ),
   'totp.offBody': m(
     'Your table is on the internet: a code from an authenticator app (1Password, Aegis, Google Authenticator…) protects the GM login even if the password leaks.',
-    'Tu mesa está en internet: un código de una app de autenticación (1Password, Aegis, Google Authenticator…) protege el acceso del DJ aunque se filtre la contraseña.',
+    'Tu mesa está en internet: un código de una app de autenticación (1Password, Aegis, Google Authenticator…) protege el acceso del GM aunque se filtre la contraseña.',
   ),
   'totp.saveCodes': m(
     'Save these recovery codes now.',

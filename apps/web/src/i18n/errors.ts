@@ -8,7 +8,7 @@ import { m } from './core'
 export const serverErrors = {
   'The GM removed you from this table.': m(
     'The GM removed you from this table.',
-    'El DJ te expulsó de esta mesa.',
+    'El GM te expulsó de esta mesa.',
   ),
   'Your seat is no longer at this table.': m(
     'Your seat is no longer at this table.',
@@ -63,7 +63,7 @@ export const serverErrors = {
   ),
   'This invite link was revoked by the GM.': m(
     'This invite link was revoked by the GM.',
-    'El DJ revocó este enlace de invitación.',
+    'El GM revocó este enlace de invitación.',
   ),
   'Choose a campaign export (.zip).': m(
     'Choose a campaign export (.zip).',
@@ -95,7 +95,7 @@ export const serverErrors = {
     'Enter the code from your authenticator app.',
     'Introduce el código de tu app de autenticación.',
   ),
-  'GM login required.': m('GM login required.', 'Tienes que iniciar sesión como DJ.'),
+  'GM login required.': m('GM login required.', 'Tienes que iniciar sesión como GM.'),
   'Join a session first.': m('Join a session first.', 'Primero únete a una sesión.'),
   'Not allowed to view this asset.': m(
     'Not allowed to view this asset.',
@@ -135,7 +135,7 @@ export const serverErrors = {
     'Algo falló al aplicar ese cambio.',
   ),
   'It is not your turn.': m('It is not your turn.', 'No es tu turno.'),
-  'Only the GM can do that.': m('Only the GM can do that.', 'Solo el DJ puede hacer eso.'),
+  'Only the GM can do that.': m('Only the GM can do that.', 'Solo el GM puede hacer eso.'),
   'That token belongs to another player.': m(
     'That token belongs to another player.',
     'Esa ficha es de otro jugador.',
@@ -173,7 +173,7 @@ export const serverErrors = {
     'Ese jugador no está sentado en esta mesa.',
   ),
   'That roll id is taken.': m('That roll id is taken.', 'Ese id de tirada ya existe.'),
-  'The GM cannot be removed.': m('The GM cannot be removed.', 'No se puede expulsar al DJ.'),
+  'The GM cannot be removed.': m('The GM cannot be removed.', 'No se puede expulsar al GM.'),
   'The same wall appears twice.': m(
     'The same wall appears twice.',
     'El mismo muro aparece dos veces.',
@@ -205,15 +205,15 @@ export const serverErrors = {
   ),
   'That door is closed.': m('That door is closed.', 'Esa puerta está cerrada.'),
   'That table does not exist.': m('That table does not exist.', 'Esa mesa no existe.'),
-  'The GM deleted this scene.': m('The GM deleted this scene.', 'El DJ borró esta escena.'),
-  'The GM ended the session.': m('The GM ended the session.', 'El DJ terminó la sesión.'),
+  'The GM deleted this scene.': m('The GM deleted this scene.', 'El GM borró esta escena.'),
+  'The GM ended the session.': m('The GM ended the session.', 'El GM terminó la sesión.'),
   'The GM has ended this session.': m(
     'The GM has ended this session.',
-    'El DJ ha terminado esta sesión.',
+    'El GM ha terminado esta sesión.',
   ),
   'The GM started a new session.': m(
     'The GM started a new session.',
-    'El DJ empezó una sesión nueva.',
+    'El GM empezó una sesión nueva.',
   ),
   'This asset is not tiled.': m('This asset is not tiled.', 'Este recurso no está en mosaicos.'),
   'Tile file is missing.': m('Tile file is missing.', 'Falta el archivo del mosaico.'),

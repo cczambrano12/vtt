@@ -629,6 +629,12 @@ async function main(): Promise<void> {
     const sessionId: string = sessionBody.session.id
     const inviteCode: string = sessionBody.invite.code
 
+    // The GM gets to the table the way a person does: from the campaign page.
+    await gmPage.goto(`${base}/campaigns/${campaignId}`)
+    await gmPage.getByTestId('open-table').click()
+    await gmPage.waitForURL(`**/s/${sessionId}`)
+    await gmPage.locator('.table-screen').waitFor()
+    // Reload with the debug hooks the rest of the run reads.
     await gmPage.goto(`${base}/s/${sessionId}?debug=1`)
     await gmPage.locator('.table-screen').waitFor()
     await gmPage.locator('.table-status .conn-live').waitFor()
@@ -896,16 +902,39 @@ async function main(): Promise<void> {
 
     /* ---------------------------- grid calibration ----------------------- */
 
+    // Calibration draws the draft over the map before anything is saved.
+    const before = (await readState(gmPage))!
+    const ogreWidthBefore = before.tokens[ogre.id]!.w
+    const cellBefore = before.scene!.gridSize
+    await sidebar.getByTestId('grid-calibrate').click()
     await sidebar.getByTestId('grid-type').selectOption('hex')
     await sidebar.getByTestId('grid-size').fill('120')
+    await gmPage.waitForTimeout(150)
+    assert(
+      (await readState(gmPage))!.scene!.gridType !== 'hex',
+      'the draft grid was saved before Apply',
+    )
+    if (process.env.E2E_SCREENSHOTS !== '0') {
+      await gmPage.screenshot({ path: path.join(repoRoot, 'docs/assets/phase9-grid.png') })
+    }
     await sidebar.getByTestId('apply-grid').click()
     await waitForState(
       gmPage,
       `s.scene.gridType === 'hex' && s.scene.gridSize === 120 && s.scene.offsetX === 0`,
       'the hex grid calibration',
     )
+    // Tokens keep their size in cells: the Ogre grew with the cell.
+    const expectedWidth = Math.round(ogreWidthBefore * (120 / cellBefore) * 100) / 100
+    await waitForState(
+      gmPage,
+      `Math.abs(s.tokens[${JSON.stringify(ogre.id)}].w - ${expectedWidth}) < 0.02`,
+      'the Ogre rescaled with the grid',
+    )
+    await sidebar.getByTestId('grid-calibrate-done').click()
     await gmPage.getByTestId('tool-fit').click()
-    console.log('• grid calibrated to pointy-top hexes, 120 px cells')
+    console.log(
+      `• grid calibrated to pointy-top hexes, 120 px cells, previewed over the map first; the Ogre went ${ogreWidthBefore} → ${expectedWidth} px with it`,
+    )
 
     /* ------------------------------ context menu ------------------------- */
 

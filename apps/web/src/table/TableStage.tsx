@@ -11,6 +11,7 @@ import {
 } from './stage'
 import type { WallEditorState } from './walls/editor'
 import { useT } from '../i18n'
+import type { GridPreview } from './layers/grid'
 
 type StageStatus = 'booting' | 'ready' | 'error'
 
@@ -22,6 +23,8 @@ export type TableStageProps = {
   playerPreview?: boolean
   /** Token whose turn it is in combat (ringed on the map). */
   currentTurn?: string | null
+  /** Draft grid calibration to draw over the map (GM), or null. */
+  gridPreview?: GridPreview | null
   wallDebug?: boolean
   selectedIds: string[]
   isGm: boolean
@@ -119,6 +122,7 @@ export function TableStage(props: TableStageProps) {
         stage.setLights(latest.current.lights)
         stage.setPlayerPreview(latest.current.playerPreview ?? false)
         stage.setCurrentTurn(latest.current.currentTurn ?? null)
+        stage.setGridPreview(latest.current.gridPreview ?? null)
         stage.setSelection(latest.current.selectedIds)
         stage.setTool(latest.current.tool)
         stage.setWallDebug(latest.current.wallDebug ?? false)
@@ -168,6 +172,10 @@ export function TableStage(props: TableStageProps) {
   useEffect(() => {
     stageRef.current?.setCurrentTurn(props.currentTurn ?? null)
   }, [props.currentTurn])
+
+  useEffect(() => {
+    stageRef.current?.setGridPreview(props.gridPreview ?? null)
+  }, [props.gridPreview])
 
   useEffect(() => {
     stageRef.current?.setSelection(props.selectedIds)

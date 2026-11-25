@@ -53,6 +53,11 @@ export const campaign = {
     (p: { at: string }) => `started ${p.at}`,
     (p) => `empezó ${p.at}`,
   ),
+  'cmp.openTable': m('Open the table', 'Abrir la mesa'),
+  'cmp.openTableHint': m(
+    'You run the map from there: tokens, walls, lights, combat. Players join with an invite link below.',
+    'Desde ahí diriges el mapa: fichas, muros, luces y combate. Los jugadores entran con un enlace de invitación de abajo.',
+  ),
   'cmp.noInvites': m('No invite links.', 'No hay enlaces de invitación.'),
   'cmp.newInvite': m('New invite', 'Nueva invitación'),
   'cmp.confirmEnd': m(

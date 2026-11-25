@@ -6,8 +6,6 @@ import { useT } from '../i18n'
 export type ToolbarProps = {
   tool: Tool
   isGm: boolean
-  diceOpen: boolean
-  onDice: () => void
   combatActive: boolean
   onCombat: () => void
   onTool: (tool: Tool) => void
@@ -22,8 +20,6 @@ export type ToolbarProps = {
 export function Toolbar({
   tool,
   isGm,
-  diceOpen,
-  onDice,
   combatActive,
   onCombat,
   onTool,
@@ -83,16 +79,6 @@ export function Toolbar({
           ☀
         </button>
       )}
-      <button
-        type="button"
-        className={`tool-btn${diceOpen ? ' active' : ''}`}
-        aria-pressed={diceOpen}
-        title={t('tool.dice')}
-        data-testid="tool-dice"
-        onClick={onDice}
-      >
-        ⚄
-      </button>
       {isGm && (
         <button
           type="button"

@@ -1,4 +1,4 @@
-import { SceneInput, SceneUpdateInput, newId } from '@vtt/shared'
+import { SceneInput, SceneUpdateInput, newId, type GridSpec } from '@vtt/shared'
 import { eq, sql } from 'drizzle-orm'
 import type { FastifyPluginAsync } from 'fastify'
 import { requireGm } from '../auth/session'
@@ -6,7 +6,10 @@ import { db } from '../db/client'
 import { toScene } from '../db/mappers'
 import { assets, campaigns, scenes } from '../db/schema'
 import { closeRoomsForScene, publishSceneUpdate } from '../realtime/registry'
+import { gridScale, rescaleStoredScene } from '../realtime/rescale'
 import { AppError } from './errors'
+
+type GridType = GridSpec['type']
 
 export const sceneRoutes: FastifyPluginAsync = async (app) => {
   app.post('/campaigns/:id/scenes', { preHandler: requireGm }, async (request, reply) => {
@@ -71,7 +74,13 @@ export const sceneRoutes: FastifyPluginAsync = async (app) => {
 
     const updated = db.select().from(scenes).where(eq(scenes.id, id)).get()
     if (!updated) throw new AppError(404, 'not_found', 'Scene not found.')
-    publishSceneUpdate(toScene(updated))
+    // A new cell size keeps tokens and lights the same number of cells.
+    const scale = gridScale(
+      { type: scene.gridType as GridType, size: scene.gridSize },
+      { type: updated.gridType as GridType, size: updated.gridSize },
+    )
+    const live = publishSceneUpdate(toScene(updated), scale)
+    if (!live) rescaleStoredScene(id, scale)
     return { scene: toScene(updated) }
   })
 

@@ -1,4 +1,5 @@
-import type { Scene } from '@vtt/shared'
+import type { PatchOp, Scene } from '@vtt/shared'
+import { NO_SCALE, rescaleOps, type GridScale } from './rescale'
 import { SessionRoom } from './room'
 import { publish } from './visibility'
 import type { VttIoServer } from './types'
@@ -47,15 +48,25 @@ export function closeSessionRoom(sessionId: string, reason: string): void {
 /**
  * Scene calibration lives on the HTTP side too (campaign editor). When the GM
  * changes it while a table is open, push the same patch shape the socket
- * intents use so clients stay at one revision.
+ * intents use so clients stay at one revision. A new cell size rescales the
+ * scene's tokens and lights in that same patch. Returns whether a live room
+ * took the change (otherwise the caller rescales the stored rows).
  */
-export function publishSceneUpdate(scene: Scene): void {
-  if (!server) return
+export function publishSceneUpdate(scene: Scene, gridScale: GridScale = NO_SCALE): boolean {
+  if (!server) return false
+  let live = false
   for (const room of rooms.values()) {
     if (room.scene.id !== scene.id) continue
-    const ops = [{ op: 'put' as const, coll: 'scene' as const, id: scene.id, data: scene }]
+    // The room's memory is the authority while it is open: rescale from it,
+    // in the same patch (one revision) as the new calibration.
+    const ops: PatchOp[] = [
+      { op: 'put', coll: 'scene', id: scene.id, data: scene },
+      ...rescaleOps(room.tokens.values(), room.lights.values(), gridScale),
+    ]
     publish(server, room, ops)
+    live = true
   }
+  return live
 }
 
 /** Deleting a scene cascades its sessions, so close any rooms still attached. */
