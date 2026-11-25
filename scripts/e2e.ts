@@ -1176,6 +1176,30 @@ async function main(): Promise<void> {
     )
     console.log(`• drew a closed room (${room.points.length - 1} segments, grid-snapped)`)
 
+    // Shift-click on the room's corner starts a new wall from that exact node
+    // (a plain click would select the room); undo removes it again.
+    const corner = { x: room.points[1]![0], y: room.points[1]![1] }
+    const nearCorner = await worldClient(gmPage, corner)
+    await gmPage.keyboard.down('Shift')
+    await gmPage.mouse.click(nearCorner.x + 3, nearCorner.y - 2)
+    await gmPage.keyboard.up('Shift')
+    await gmPage.waitForTimeout(380)
+    await clickWorld(gmPage, [{ x: corner.x + 600, y: corner.y }])
+    await gmPage.keyboard.press('Enter')
+    await waitForState(
+      gmPage,
+      `Object.values(s.walls).some((w) => w.points.length === 2 && w.points[0][0] === ${corner.x} && w.points[0][1] === ${corner.y})`,
+      'the wall branched from the corner',
+    )
+    assert(
+      Object.values((await readState(gmPage))!.walls).find((w) => w.id === room.id)!.points
+        .length === 5,
+      'branching changed the room',
+    )
+    await gmPage.keyboard.press('Control+z')
+    await waitForState(gmPage, `Object.keys(s.walls).length === 1`, 'undoing the branch')
+    console.log('• Shift-click on a corner started a new wall exactly on it; undo removed it')
+
     // A door across the Ogre's path, placed freely (Alt) and finished with Enter.
     const ogreNow = tokenNamed((await readState(gmPage))!, 'Ogre')!
     const doorX = ogreNow.x + 200

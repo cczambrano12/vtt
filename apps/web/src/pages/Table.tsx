@@ -688,6 +688,11 @@ function buildWallActions(
   if (hit.type === 'vertex') {
     const interior = hit.index > 0 && hit.index < wall.points.length - 1
     actions.push({
+      label: tr('ctx.branch'),
+      hint: '⇧',
+      onSelect: () => editor.startDraft(hit.point),
+    })
+    actions.push({
       label: tr('ctx.removePoint'),
       disabled: wall.points.length <= 2,
       onSelect: () => editor.removeVertex(wall.id, hit.index),

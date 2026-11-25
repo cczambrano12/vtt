@@ -68,6 +68,7 @@ export const table = {
   'ctx.openWindow': m('Open window', 'Abrir ventana'),
   'ctx.closeWindow': m('Close window', 'Cerrar ventana'),
   'ctx.addPoint': m('Add point here', 'Añadir punto aquí'),
+  'ctx.branch': m('Start a wall here', 'Empezar un muro aquí'),
   'ctx.removePoint': m('Remove point', 'Quitar punto'),
   'ctx.split': m('Split stroke here', 'Dividir trazo aquí'),
   'ctx.make.wall': m('Make wall', 'Convertir en muro'),
@@ -133,8 +134,8 @@ export const table = {
   'walls.closeBtn': m('Close', 'Cerrar'),
   'walls.debug': m('Show segments and normals', 'Mostrar segmentos y normales'),
   'walls.help': m(
-    'Tap to place points; double-tap, Enter or Finish ends the stroke. Tap the first point to close a room. Points snap to the grid and to existing walls (hold Alt for free placement). Tap a wall to select it, drag its handles to edit, tap a + to add a point. Long-press or right-click a wall for more.',
-    'Toca para colocar puntos; doble toque, Intro o Terminar acaba el trazo. Toca el primer punto para cerrar una sala. Los puntos se ajustan a la cuadrícula y a los muros existentes (mantén Alt para colocarlos libremente). Toca un muro para seleccionarlo, arrastra sus tiradores para editarlo, toca un + para añadir un punto. Mantén pulsado o haz clic derecho en un muro para más opciones.',
+    'Tap to place points; double-tap, Enter or Finish ends the stroke. Tap the first point to close a room. Points snap to the grid and to existing walls (hold Alt for free placement). Shift-click a wall’s point to start a new wall from it. Tap a wall to select it, drag its handles to edit, tap a + to add a point. Long-press or right-click a wall for more.',
+    'Toca para colocar puntos; doble toque, Intro o Terminar acaba el trazo. Toca el primer punto para cerrar una sala. Los puntos se ajustan a la cuadrícula y a los muros existentes (mantén Alt para colocarlos libremente). Mayús + clic en un punto de un muro empieza un muro nuevo desde ahí. Toca un muro para seleccionarlo, arrastra sus tiradores para editarlo, toca un + para añadir un punto. Mantén pulsado o haz clic derecho en un muro para más opciones.',
   ),
 
   'lights.title': m('Lights', 'Luces'),

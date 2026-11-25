@@ -228,7 +228,13 @@ export class WallEditor {
    * the pointer, inserts a vertex on a selected stroke's midpoint handle,
    * clears the selection, or starts a new draft.
    */
-  tap(world: Point, scale: number, free = false): void {
+  tap(world: Point, scale: number, free = false, branch = false): void {
+    // Shift: a new stroke from here, even on an existing node or stroke
+    // (the snap puts its first point exactly on the node).
+    if (branch && !this.draft) {
+      this.startDraft(this.snap(world, scale, free))
+      return
+    }
     if (this.draft) {
       const point = this.snap(world, scale, free)
       const last = this.draft[this.draft.length - 1]
@@ -260,6 +266,13 @@ export class WallEditor {
       return
     }
     this.draft = [this.snap(world, scale, free)]
+    this.options.onChange()
+  }
+
+  /** Begins a new stroke at `point` (a node's exact position, for branching). */
+  startDraft(point: Point): void {
+    this.selectedId = null
+    this.draft = [{ x: point.x, y: point.y }]
     this.options.onChange()
   }
 

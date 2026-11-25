@@ -234,3 +234,44 @@ describe('WallEditor editing', () => {
     expect(h.editor.state()).toMatchObject({ canUndo: false, canRedo: false, draftPoints: 0 })
   })
 })
+
+describe('WallEditor branching from an existing node', () => {
+  it('a plain tap on a node selects; Shift starts a new stroke exactly on it', () => {
+    const h = harness()
+    h.editor.tap({ x: 100, y: 100 }, SCALE)
+    h.editor.tap({ x: 300, y: 100 }, SCALE)
+    h.editor.finish()
+    h.echo()
+    const first = h.batches[0]!.put[0]!
+
+    // Plain tap on the end node: selection, no drafting.
+    h.editor.tap({ x: 302, y: 101 }, SCALE)
+    expect(h.editor.selectedId).toBe(first.id)
+    expect(h.editor.draft).toBeNull()
+
+    // Shift: a draft that starts on the node itself (snapped, not the cursor).
+    h.editor.tap({ x: 303, y: 98 }, SCALE, false, true)
+    expect(h.editor.selectedId).toBeNull()
+    expect(h.editor.draft).toEqual([{ x: 300, y: 100 }])
+    h.editor.tap({ x: 300, y: 300 }, SCALE)
+    expect(h.editor.finish()).toBe(true)
+    expect(h.batches[1]!.put[0]!.points).toEqual([
+      [300, 100],
+      [300, 300],
+    ])
+    // The original stroke is untouched.
+    expect(h.batches[1]!.del).toEqual([])
+  })
+
+  it('starts a stroke from a node picked in the menu (tablets)', () => {
+    const h = harness()
+    h.editor.startDraft({ x: 400, y: 200 })
+    expect(h.editor.draft).toEqual([{ x: 400, y: 200 }])
+    h.editor.tap({ x: 600, y: 200 }, SCALE)
+    expect(h.editor.finish()).toBe(true)
+    expect(h.batches[0]!.put[0]!.points).toEqual([
+      [400, 200],
+      [600, 200],
+    ])
+  })
+})

@@ -121,6 +121,8 @@ type Press = {
   lightId: string | null
   additive: boolean
   free: boolean
+  /** Wall tool: start a new stroke here even on an existing node (Shift). */
+  branch?: boolean
   mode: PressMode
   moved: boolean
   panCamera: Camera
@@ -206,6 +208,8 @@ export class TableStage {
   private drag: DragState | null = null
   private spaceHeld = false
   private altHeld = false
+  /** Shift on a wall node starts a new stroke from it instead of selecting it. */
+  private shiftHeld = false
   private longPressTimer: ReturnType<typeof setTimeout> | null = null
   private longPressFired = false
   private lastTap: { at: number; screen: Vec2 } | null = null
@@ -950,6 +954,7 @@ export class TableStage {
     }
     this.pointer.set(event.pointerId, point)
     this.altHeld = event.altKey
+    this.shiftHeld = event.shiftKey
 
     if (this.pointer.size === 2) {
       // A second finger: abandon whatever the first one started and pinch.
@@ -1008,12 +1013,13 @@ export class TableStage {
 
     if (this.tool === 'wall' && this.isGm) {
       const hit = this.spaceHeld ? null : this.walls.hitTest(world, this.camera.scale)
+      const branch = event.shiftKey && !this.walls.draft
       const mode: PressMode = this.spaceHeld
         ? 'pan'
-        : hit?.type === 'vertex' && !this.walls.draft
+        : hit?.type === 'vertex' && !this.walls.draft && !branch
           ? 'vertex'
           : 'wall'
-      this.press = { ...base, wallHit: hit, mode }
+      this.press = { ...base, wallHit: hit, mode, branch }
       this.longPressFired = false
       this.startLongPress()
       if (mode === 'vertex') this.setCursor('grabbing')
@@ -1048,6 +1054,7 @@ export class TableStage {
   private onPointerMove(event: PointerEvent, canvas: HTMLCanvasElement): void {
     const point = this.localPoint(canvas, event)
     this.altHeld = event.altKey
+    this.shiftHeld = event.shiftKey
     const known = this.pointer.has(event.pointerId)
 
     if (!known) {
@@ -1195,7 +1202,7 @@ export class TableStage {
         break
       case 'wall':
         if (this.isDoubleTap(point) && this.walls.draft) this.walls.finish()
-        else this.walls.tap(press.world, this.camera.scale, press.free)
+        else this.walls.tap(press.world, this.camera.scale, press.free, press.branch)
         break
       case 'door':
         if (press.doorId) this.toggleDoor(press.doorId)
@@ -1339,6 +1346,7 @@ export class TableStage {
   private onKeyDown(event: KeyboardEvent): void {
     if (isEditable(event.target)) return
     this.altHeld = event.altKey
+    this.shiftHeld = event.shiftKey
     const key = event.key
     const command = event.metaKey || event.ctrlKey
 
@@ -1457,6 +1465,7 @@ export class TableStage {
 
   private onKeyUp(event: KeyboardEvent): void {
     this.altHeld = event.altKey
+    this.shiftHeld = event.shiftKey
     if (event.code === 'Space') {
       this.spaceHeld = false
       this.setCursor(this.idleCursor())
@@ -1480,7 +1489,11 @@ export class TableStage {
     if (this.tool === 'wall' && this.isGm) {
       this.walls.setHover(world, this.camera.scale, this.altHeld)
       const hit = this.walls.hitTest(world, this.camera.scale)
-      this.setCursor(hit && hit.type !== 'segment' && !this.walls.draft ? 'pointer' : 'crosshair')
+      this.setCursor(
+        hit && hit.type !== 'segment' && !this.walls.draft && !this.shiftHeld
+          ? 'pointer'
+          : 'crosshair',
+      )
       this.emitReadout(false)
       return
     }
