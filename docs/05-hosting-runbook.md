@@ -43,6 +43,14 @@ A real domain later is nicer to read aloud and lets you use DNS-01 (no port 80 n
 
 Target: a fresh laptop to a playable table in about 20 minutes, most of it downloads.
 
+**One command:** `pnpm public --host mygame.duckdns.org` runs every step below: it installs
+Caddy and coturn, builds, writes the production `.env` (a dev `.env` is kept as `.env.dev`), points
+DuckDNS at you, installs the configs and agents, starts everything, waits for the certificate and
+runs preflight. It is safe to re-run. Port forwarding (§2) is the one manual step, and the script
+prints it. `pnpm public status` shows what is running; `pnpm public stop` stops it all.
+
+By hand:
+
 ```bash
 brew install caddy coturn node@24 pnpm            # ~5 min
 git clone <repo> ~/Documents/projects/Rol\ Games/vtt && cd "$_"

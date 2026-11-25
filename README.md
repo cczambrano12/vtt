@@ -135,6 +135,7 @@ pnpm backup --kind pre-session && pnpm preflight && pnpm serve
 | `pnpm typecheck` | `tsc --noEmit` across packages |
 | `pnpm db:generate` | Generate SQL migrations from the Drizzle schema |
 | `pnpm db:migrate` | Apply pending migrations |
+| `pnpm public --host <name>` | Put the table on the internet in one go: install Caddy/coturn, build, write `.env`, install configs and agents, start everything, run preflight (`status` / `stop` too) |
 | `pnpm setup-host --init --host <name>` | Write a production `.env` (random secrets) and render Caddy, coturn and launchd configs into `deploy/generated/` |
 | `pnpm preflight [--local]` | Pre-session check: config, secrets, disk, DB, backups, DNS, public URL identity, TLS, STUN and TURN auth |
 | `pnpm backup [--kind nightly\|pre-session\|manual]` | Integrity-checked online backup with hard-linked assets into `backups/` |
