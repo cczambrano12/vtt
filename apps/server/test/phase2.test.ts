@@ -95,6 +95,14 @@ describe('Phase 2 realtime session', () => {
     const detail = campaign.json()
     campaignId = detail.campaign.id
     sceneId = detail.scenes[0].id
+    // These tests are about sync, not fog: light the scene so players see
+    // every token (server-side visibility has its own tests in phase9).
+    await app.inject({
+      method: 'PATCH',
+      url: `/api/scenes/${sceneId}`,
+      headers: { cookie },
+      payload: { ambientLight: 1 },
+    })
 
     const created = await app.inject({
       method: 'POST',

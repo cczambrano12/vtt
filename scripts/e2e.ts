@@ -18,9 +18,10 @@ import { createServer } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { inflateSync } from 'node:zlib'
+import { crc32, deflateSync, inflateSync } from 'node:zlib'
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core'
 import { io as connectSocket } from 'socket.io-client'
+import { base32Decode, totp } from '../apps/server/src/lib/totp'
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
 const PASSWORD = 'e2e table password'
@@ -97,6 +98,14 @@ type DebugState = {
   walls: Record<string, DebugWall>
   lights: Record<string, { id: string; x: number; y: number }>
   rolls: DebugRoll[]
+  sessionState: {
+    combat: {
+      round: number
+      turn: number
+      entries: { tokenId: string | null; name: string; initiative: number | null }[]
+    } | null
+    handout: { assetId: string; title: string } | null
+  }
   selectedTokenIds: string[]
   problem: string | null
 }
@@ -296,6 +305,7 @@ async function readState(page: Page): Promise<DebugState | null> {
       walls: state.walls,
       lights: state.lights,
       rolls: state.rolls,
+      sessionState: state.sessionState,
       selectedTokenIds: state.selectedTokenIds,
       problem: state.problem,
     }
@@ -484,6 +494,34 @@ function decodePng(buffer: Buffer): {
     }
   }
   return { width, height, channels, pixels }
+}
+
+/** A valid solid-colour PNG, built with zlib (no image library in the script). */
+function solidPng(width: number, height: number, [r, g, b]: [number, number, number]): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const head = Buffer.alloc(8)
+    head.writeUInt32BE(data.length, 0)
+    head.write(type, 4, 'ascii')
+    const crc = Buffer.alloc(4)
+    crc.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])) >>> 0, 0)
+    return Buffer.concat([head, data, crc])
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0)
+  header.writeUInt32BE(height, 4)
+  header[8] = 8 // bit depth
+  header[9] = 2 // RGB
+  const row = Buffer.concat([
+    Buffer.from([0]),
+    Buffer.from(Array.from({ length: width }, () => [r, g, b]).flat()),
+  ])
+  const pixels = deflateSync(Buffer.concat(Array.from({ length: height }, () => row)))
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header),
+    chunk('IDAT', pixels),
+    chunk('IEND', Buffer.alloc(0)),
+  ])
 }
 
 const wallCount = (state: DebugState | null) => (state ? Object.keys(state.walls).length : 0)
@@ -718,6 +756,18 @@ async function main(): Promise<void> {
       timeout: 20_000,
     })
     console.log('• map applied at 6000×3500 and the 2048 px preview is on the stage')
+
+    // Scenes start dark, and players are only sent what they can see. The
+    // token, wall and sync checks below are about play, not fog: run them in
+    // daylight. The lighting section switches back to dark.
+    const setAmbient = async (value: number) => {
+      await gmPage.evaluate(
+        (ambientLight) => window.__vtt?.send('scene:update', { patch: { ambientLight } }),
+        value,
+      )
+      await waitForState(gmPage, `s.scene.ambientLight === ${value}`, `ambient light ${value}`)
+    }
+    await setAmbient(1)
 
     /* ------------------------------- tokens ------------------------------- */
 
@@ -1190,7 +1240,9 @@ async function main(): Promise<void> {
 
     /* ----------------------- Phase 5: lighting and shadows ---------------- */
 
-    // The scene is dark by default. Frame both views on the Ogre the same way.
+    // Back to the default darkness. Frame both views on the Ogre the same way.
+    await setAmbient(0)
+    await waitForState(playerPage, `s.scene.ambientLight === 0`, 'darkness on the player')
     const litOgre = tokenNamed((await readState(gmPage))!, 'Ogre')!
     const frameOn = async (page: Page) => {
       await page.evaluate(
@@ -1328,17 +1380,17 @@ async function main(): Promise<void> {
       y: darkProbe.y,
     })
     await waitForState(
-      playerPage,
+      gmPage,
       `Math.abs(s.tokens[${JSON.stringify(goblinId)}].x - ${darkProbe.x}) < 150`,
       'the Goblin moving into the dark',
     )
-    const goblinNow = tokenNamed((await readState(playerPage))!, 'Goblin')!
-    await playerPage.waitForTimeout(150)
-    assert(
-      await playerPage.evaluate(({ x, y }) => window.__vtt?.canSee(x, y) === false, goblinNow),
-      'the player can see a monster standing in the dark',
+    // Server-side fog: the player's browser does not even hold the token.
+    await waitForState(
+      playerPage,
+      `s.tokens[${JSON.stringify(goblinId)}] === undefined`,
+      'the Goblin leaving the player state',
     )
-    const goblinAt = await worldClient(playerPage, goblinNow)
+    const goblinAt = await worldClient(playerPage, darkProbe)
     await playerPage.mouse.click(goblinAt.x, goblinAt.y)
     await playerPage.waitForTimeout(150)
     assert(
@@ -1349,7 +1401,9 @@ async function main(): Promise<void> {
       (await luminanceAt(playerPage, goblinAt)) < 12,
       'the monster in the dark is drawn on the player screen',
     )
-    console.log('• a monster in the dark is black on the player screen and cannot be selected')
+    console.log(
+      '• a monster in the dark is never sent to the player: absent from their state, black, unselectable',
+    )
 
     // The GM places a fixed light with the light tool, drags it, and it moves.
     await gmPage.keyboard.press('i')
@@ -1403,6 +1457,14 @@ async function main(): Promise<void> {
     } else {
       console.log('• (WEBGL_lose_context unavailable; skipped the context-loss check)')
     }
+
+    // Daylight again: the player gets the Goblin back as a normal patch.
+    await setAmbient(1)
+    await waitForState(
+      playerPage,
+      `s.tokens[${JSON.stringify(goblinId)}] !== undefined`,
+      'the Goblin returning to the player in daylight',
+    )
 
     /* --------------------------- Phase 6: dice ---------------------------- */
 
@@ -1488,6 +1550,157 @@ async function main(): Promise<void> {
     console.log(
       `• advantage kept ${keptDie.face} of [${advantage.dice.map((d) => d.face).join(', ')}]; a secret GM roll stayed off the player`,
     )
+
+    /* -------------------------- Phase 9: table play ------------------------ */
+
+    const ogreId = ogre.id
+    const goblinTokenId = tokenNamed((await readState(gmPage))!, 'Goblin')!.id
+
+    // Fog, live: in the dark the Goblin is not sent; it arrives when the
+    // Ogre's torch reaches it and leaves again when it steps back out.
+    await setAmbient(0)
+    const ogreAt = tokenNamed((await readState(gmPage))!, 'Ogre')!
+    const send = (name: string, payload: unknown) =>
+      gmPage.evaluate(({ n, p }) => window.__vtt?.send(n, p), { n: name, p: payload })
+    await send('token:move', { id: goblinTokenId, x: ogreAt.x - 2000, y: ogreAt.y })
+    await waitForState(
+      playerPage,
+      `s.tokens[${JSON.stringify(goblinTokenId)}] === undefined`,
+      'the Goblin hidden',
+    )
+    await send('token:move', { id: goblinTokenId, x: ogreAt.x - 400, y: ogreAt.y })
+    await waitForState(
+      playerPage,
+      `s.tokens[${JSON.stringify(goblinTokenId)}] !== undefined`,
+      'the Goblin stepping into the torchlight',
+    )
+    await send('token:move', { id: goblinTokenId, x: ogreAt.x - 2000, y: ogreAt.y })
+    await waitForState(
+      playerPage,
+      `s.tokens[${JSON.stringify(goblinTokenId)}] === undefined`,
+      'the Goblin stepping back into the dark',
+    )
+    await setAmbient(1)
+    await waitForState(
+      playerPage,
+      `s.tokens[${JSON.stringify(goblinTokenId)}] !== undefined`,
+      'daylight',
+    )
+    console.log(
+      '• fog follows the torch live: the Goblin is sent as it steps into the light and withdrawn as it leaves',
+    )
+
+    // Combat: the GM starts it for the two tokens; the player rolls for the
+    // Ogre (they own it), the GM for the foes; turns advance; combat ends.
+    await gmPage.evaluate((ids) => window.__vtt?.select(ids), [ogreId, goblinTokenId])
+    await gmPage.getByTestId('tool-combat').click()
+    await playerPage.getByTestId('initiative').waitFor()
+    await playerPage.getByTestId('initiative-roll-mine').click()
+    await waitForState(
+      gmPage,
+      `s.sessionState.combat.entries.some((e) => e.tokenId === ${JSON.stringify(ogreId)} && e.initiative !== null)`,
+      'the player initiative roll',
+    )
+    await gmPage.getByTestId('initiative-roll-foes').click()
+    await waitForState(
+      gmPage,
+      `s.sessionState.combat.entries.every((e) => e.initiative !== null)`,
+      'the foe roll',
+    )
+    const order = (
+      await gmPage.evaluate(() => window.__vtt!.state().sessionState.combat!.entries)
+    ).map((entry) => `${entry.name} ${entry.initiative}`)
+    await gmPage.getByTestId('initiative-next').click()
+    await gmPage.getByTestId('initiative-next').click()
+    await waitForState(playerPage, `s.sessionState.combat.round === 2`, 'round 2 on the player')
+    await gmPage.getByTestId('initiative-end').click()
+    await playerPage.getByTestId('initiative').waitFor({ state: 'detached' })
+    console.log(
+      `• combat ran: order ${order.join(', ')}; two turns reached round 2 on both screens; ended`,
+    )
+
+    // HP: the GM sets the Ogre's max HP, the player (its owner) takes 5 damage.
+    const gmOgre = await tokenCenter(gmPage, ogreId)
+    await gmPage.mouse.click(gmOgre.x, gmOgre.y)
+    await sidebar.getByTestId('token-hp-max').fill('20')
+    await sidebar.getByTestId('token-hp-max').press('Enter')
+    await waitForState(
+      playerPage,
+      `s.tokens[${JSON.stringify(ogreId)}].stats.maxHp === 20`,
+      'max HP on the player',
+    )
+    await playerPage.evaluate((id) => window.__vtt?.select([id]), ogreId)
+    const playerToggle = playerPage.getByTestId('toggle-sidebar')
+    if ((await playerToggle.getAttribute('aria-pressed')) === 'false') await playerToggle.click()
+    await playerPage.getByTestId('token-hp-minus5').click()
+    await waitForState(
+      gmPage,
+      `s.tokens[${JSON.stringify(ogreId)}].stats.hp === 15`,
+      'the damage on the GM',
+    )
+    console.log('• HP: the GM set 20 max, the owner took 5 damage, the GM sees 15/20')
+
+    // Chat: a public line and a whisper; the GM sees both, the whisper marked.
+    await playerPage.getByTestId('chat-input').fill('I listen at the door.')
+    await playerPage.getByTestId('chat-send').click()
+    await playerPage.getByTestId('chat-whisper').check()
+    await playerPage.getByTestId('chat-input').fill('I pocket the ruby.')
+    await playerPage.getByTestId('chat-send').click()
+    await gmPage.getByTestId('chat-list').getByText('I pocket the ruby.').waitFor()
+    const whisperLine = gmPage.getByTestId('chat-line').filter({ hasText: 'I pocket the ruby.' })
+    // innerText is the rendered text, and the badge is styled uppercase.
+    assert(/to gm/i.test(await whisperLine.innerText()), 'the whisper is not marked for the GM')
+    console.log('• chat: a public line and a whisper reached the GM, the whisper marked')
+
+    // Handouts: the GM uploads one, shows it; the player sees the image, puts
+    // it away, brings it back; the GM hides it.
+    const handoutPng = solidPng(240, 160, [214, 196, 150])
+    await gmPage
+      .getByTestId('handout-upload')
+      .setInputFiles({ name: 'letter.png', mimeType: 'image/png', buffer: handoutPng })
+    const showButton = gmPage.locator('[data-testid^="handout-show-"]').first()
+    await showButton.waitFor()
+    await showButton.click()
+    const image = playerPage.getByTestId('handout-image')
+    await image.waitFor()
+    await playerPage.waitForFunction(
+      () =>
+        (document.querySelector('[data-testid="handout-image"]') as HTMLImageElement | null)
+          ?.naturalWidth! > 0,
+    )
+    await playerPage.getByTestId('handout-close').click()
+    await playerPage.getByTestId('handout-reopen').click()
+    await image.waitFor()
+    await gmPage.getByTestId('handout-hide').click()
+    await playerPage.getByTestId('handout-view').waitFor({ state: 'detached' })
+    console.log('• handout: shown to the player, put away and reopened, hidden by the GM')
+
+    // Recap: the GM's download has the rolls and the chat, whisper included.
+    const recap = await gmPage.request.get(`${base}/api/sessions/${sessionId}/recap`)
+    const recapText = await recap.text()
+    assert(recap.ok() && recapText.includes('I listen at the door.'), 'the recap misses the chat')
+    assert(recapText.includes('_(to the GM)_: I pocket the ruby.'), 'the recap misses the whisper')
+    assert(
+      /🎲 \*\*Ara\*\* Initiative: Ogre/.test(recapText),
+      'the recap misses the initiative roll',
+    )
+    console.log(
+      `• recap: ${recapText.split('\n').filter((line) => line.startsWith('- ')).length} log lines downloaded as Markdown`,
+    )
+
+    // Export, then import through the Home page.
+    const exported = await gmPage.request.get(`${base}/api/campaigns/${campaignId}/export`)
+    assert(exported.ok(), `export failed (${exported.status()})`)
+    const zip = await exported.body()
+    const home = await gmPage.context().newPage()
+    watchConsole(home, 'gm-home', errors)
+    await home.goto(`${base}/`)
+    await home
+      .getByTestId('campaign-import')
+      .setInputFiles({ name: 'e2e.vtt.zip', mimeType: 'application/zip', buffer: zip })
+    await home.getByTestId('import-done').waitFor({ timeout: 20_000 })
+    const imported = await home.getByTestId('import-done').innerText()
+    console.log(`• export/import: ${(zip.length / 1024).toFixed(0)} KB archive; ${imported}`)
 
     /* ------------------------------ persistence -------------------------- */
 
@@ -1589,6 +1802,8 @@ async function main(): Promise<void> {
 
     if (process.env.E2E_SCREENSHOTS !== '0') {
       const assets = path.join(repoRoot, 'docs/assets')
+      // The lighting shots are of a dark scene.
+      await setAmbient(0)
       await gmPage.evaluate((id) => window.__vtt?.select([id]), ogre.id)
       await gmPage.getByTestId('tool-fit').click()
       await gmPage.waitForTimeout(250)
@@ -1619,8 +1834,30 @@ async function main(): Promise<void> {
       await playerPage.getByTestId('dice-mode-normal').click()
       await playerPage.getByTestId('dice-mod-minus').click()
       await playerPage.keyboard.press('Escape')
+      // Phase 9: a fight in progress (initiative, HP bars, the log), in daylight.
+      await setAmbient(1)
+      await gmPage.evaluate(
+        (ids) => window.__vtt?.select(ids),
+        [ogre.id, tokenNamed((await readState(gmPage))!, 'Goblin')!.id],
+      )
+      await gmPage.getByTestId('tool-combat').click()
+      await gmPage.getByTestId('initiative-roll-foes').click()
+      await playerPage.getByTestId('initiative-roll-mine').click()
+      await waitForState(
+        gmPage,
+        `s.sessionState.combat && s.sessionState.combat.entries.every((e) => e.initiative !== null)`,
+        'initiative for the screenshot',
+      )
+      await gmPage.getByTestId('tool-fit').click()
+      await gmPage.waitForTimeout(2500) // let the dice settle and leave
+      await gmPage.screenshot({ path: path.join(assets, 'phase9-gm.png') })
+      await playerPage.getByTestId('tool-fit').click()
+      await playerPage.waitForTimeout(300)
+      await playerPage.screenshot({ path: path.join(assets, 'phase9-player.png') })
+      await gmPage.getByTestId('initiative-end').click()
+      await playerPage.getByTestId('initiative').waitFor({ state: 'detached' })
       console.log(
-        '• screenshots written to docs/assets/phase4-gm.png, phase5-*.png and phase6-dice.png',
+        '• screenshots written to docs/assets/phase4-gm.png, phase5-*.png, phase6-dice.png and phase9-*.png',
       )
     }
 
@@ -1794,7 +2031,9 @@ async function main(): Promise<void> {
 
       /* ------------------------------ 12-light perf ------------------------ */
 
-      // NFR-3: 12 lights over the 2000-segment dungeon, as the player sees it.
+      // NFR-3: 12 lights over the 2000-segment dungeon, as the player sees it
+      // (in the dark: in daylight the lighting layer is off).
+      await setAmbient(0)
       await gmPage.waitForTimeout(10_500)
       const lightsBefore = Object.keys((await readState(gmPage))!.lights).length
       await gmPage.evaluate((count) => {
@@ -2160,12 +2399,45 @@ async function main(): Promise<void> {
     for (const viewer of viewers.slice(1)) await viewer.page.context().close()
     console.log('• stopping the share closed it for every viewer')
 
+    /* ---------------------------- Phase 9: TOTP --------------------------- */
+
+    // Enrol in the UI with a code computed from the shown key, then sign in
+    // from a fresh browser: password, then the code.
+    const dash = await gmPage.context().newPage()
+    watchConsole(dash, 'gm-2fa', errors)
+    await dash.goto(`${base}/`)
+    await dash.getByTestId('totp-password').fill(PASSWORD)
+    await dash.getByTestId('totp-password').press('Enter')
+    const key = (await dash.getByTestId('totp-secret').innerText()).replace(/\s/g, '')
+    const secretBytes = base32Decode(key)
+    const nowSeconds = () => Math.floor(Date.now() / 1000)
+    await dash.getByTestId('totp-code').fill(totp(secretBytes, nowSeconds()))
+    await dash.getByTestId('totp-code').press('Enter')
+    await dash.getByTestId('recovery-codes').waitFor()
+
+    const fresh = await browser.newContext()
+    contexts.push(fresh)
+    await installTranspileShim(fresh)
+    const signIn = await fresh.newPage()
+    watchConsole(signIn, 'sign-in', errors, [/status of 401/])
+    await signIn.goto(`${base}/`)
+    await signIn.getByLabel('Password').fill(PASSWORD)
+    await signIn.getByRole('button', { name: 'Unlock' }).click()
+    await signIn.getByTestId('login-code').waitFor()
+    // The enrolment code is spent; the next 30-second step is valid.
+    await signIn.getByTestId('login-code').fill(totp(secretBytes, nowSeconds() + 30))
+    await signIn.getByRole('button', { name: 'Unlock' }).click()
+    await signIn.getByTestId('two-factor').waitFor()
+    console.log(
+      '• two-factor: enrolled in the UI; a fresh browser needed the password and a code to sign in',
+    )
+
     /* ------------------------------ console check ------------------------ */
 
     await gmPage.waitForTimeout(300)
     if (errors.length > 0) fail(`browser errors:\n  ${errors.join('\n  ')}`)
 
-    console.log('\n✓ Phase 3–7 acceptance passed')
+    console.log('\n✓ Phase 3–9 acceptance passed')
   } finally {
     for (const context of contexts) await context.close().catch(() => {})
     await browser?.close().catch(() => {})

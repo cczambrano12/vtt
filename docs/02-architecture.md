@@ -103,11 +103,19 @@ Rules:
    written in one synchronous transaction before the broadcast. Drag previews are ephemeral, so
    this is one write per commit, not per pointer move.
 7. Own-token drags are optimistic locally and reconciled by the server echo.
+8. **Patches are per recipient** (Phase 9). The GM gets every op; each player gets the same
+   `rev` with token ops filtered to what they can see (`realtime/visibility.ts`): tokens entering
+   their light arrive as puts, tokens leaving it as deletes, and a change they cannot see at all
+   arrives as an empty patch, so every client still advances `rev` in lockstep. Snapshots and
+   drag previews are filtered the same way; unseen foes in the combat tracker are unnamed.
+   Visibility uses the client's rules and the same shared geometry (ambient ≥ 0.08, or inside
+   90 % of a light's radius and its polygon; a player always sees their own tokens).
 
 ### Snapshot payload
 
 ```
-{ rev, scene, tokens[], walls[], lights[], members[], isGm, selfMemberId }
+{ rev, scene, tokens[], walls[], lights[], members[], isGm, selfMemberId,
+  recentRolls[], recentChat[], state: { combat, handout } }
 ```
 
 At v1 scale (≤ 500 tokens, ≤ 2000 segments) a snapshot is a few hundred KB worst case, so
@@ -251,6 +259,15 @@ physics + shared seed. Not planned.
   the GM's bar names viewers whose connection failed.
 - The video is a DOM `<video>` panel above the stage, independent of the Pixi and dice loops.
 
+## 7a. Session play state (Phase 9)
+
+Combat (initiative order, round, turn) and the shown handout live in one `SessionState` on
+`sessions.state`, changed through intents and broadcast as a `session` patch op like any other
+state, so a reload or a late joiner sees the fight and the handout. Initiative rolls are normal
+server rolls (they animate and land in the log). Chat is an event stream like rolls; whispers
+go to the GM's and the sender's sockets only. The recap (`/api/sessions/:id/recap`) is built from
+the rolls and chat tables.
+
 ## 8. Shadowdark system module (FR-8/D-3)
 
 `SystemDefinition` is **data only** — no executable hooks — so the client can render sheets and
@@ -275,7 +292,9 @@ a versioned `hooks` field then — not before.
 
 | Surface | Control |
 |---|---|
-| GM auth | scrypt password (OWASP parameters, no native dependency), server-side session, httpOnly `SameSite=Lax` cookie, 30-day expiry |
+| GM auth | scrypt password (OWASP parameters, no native dependency), server-side session, httpOnly `SameSite=Lax` cookie, 30-day expiry; optional TOTP second factor (codes single-use, hashed recovery codes) |
+| Hidden information | tokens a player cannot see are never sent to them (patches, snapshots, previews); monster HP bars are GM-only |
+| Imports | campaign archives: strict ZIP reader (CRC, size caps, no traversal), originals verified against their content hash |
 | Player auth | 128-bit invite code, stored hashed, TTL (default 24 h), usage cap, revocable |
 | Identity | `guestKey` in localStorage; server maps it to a member seat |
 | Join abuse | 10 joins/min/IP, per-session capacity, GM kick/ban |
@@ -297,7 +316,7 @@ a versioned `hooks` field then — not before.
 | Table render (100 tokens) | 0.4–1.1 ms/frame measured on M1 Pro GPU; 59–60 fps moving-camera sample |
 | Texture memory | < 128 MB (iOS Safari tab kill threshold) |
 | Server RSS | < 300 MB with 8 players |
-| Bundle (initial) | < 350 KB gzip (310 KB measured, enforced by `pnpm build`); dice/three lazy-loaded (133 KB) |
+| Bundle (initial) | < 350 KB gzip, enforced by `pnpm build`: first paint 83 KB, table route 254 KB; dice/three lazy-loaded (133 KB) |
 
 ## 11. Failure modes and behaviour
 

@@ -48,6 +48,8 @@ export type HudFrame = {
   height: number
   marquee: { from: Vec2; to: Vec2 } | null
   selection: TokenView[]
+  /** Whose turn it is in combat. */
+  turn: TokenView | null
   label: TokenView | null
   measure: { from: Vec2; to: Vec2; readout: MeasureReadout | null; cellSize: number } | null
   walls: HudWallState
@@ -124,6 +126,14 @@ export class Hud {
       g.rect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(a.x - b.x), Math.abs(a.y - b.y))
         .fill({ color: GOLD, alpha: 0.1 })
         .stroke({ width: 1, color: GOLD, alpha: 0.8 })
+    }
+
+    if (frame.turn) {
+      const view = frame.turn
+      const point = worldToScreen({ x: view.root.x, y: view.root.y }, frame.camera)
+      const radius = tokenRadius(view.token) * frame.camera.scale + 9
+      g.circle(point.x, point.y, radius).stroke({ width: 3, color: 0x8ab4f8, alpha: 0.95 })
+      g.circle(point.x, point.y, radius + 5).stroke({ width: 1.5, color: 0x8ab4f8, alpha: 0.45 })
     }
 
     for (const view of frame.selection) {

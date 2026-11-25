@@ -37,6 +37,10 @@ export type SidebarProps = {
   toolPanel?: ReactNode
   /** GM lighting controls. */
   lightingPanel?: ReactNode
+  /** The session log (chat and rolls), for everyone. */
+  chatPanel?: ReactNode
+  /** GM handouts. */
+  handoutsPanel?: ReactNode
 }
 
 export function Sidebar({
@@ -51,6 +55,8 @@ export function Sidebar({
   online,
   toolPanel,
   lightingPanel,
+  chatPanel,
+  handoutsPanel,
 }: SidebarProps) {
   const selected =
     selectedIds.length === 1 ? tokens.find((token) => token.id === selectedIds[0]) : undefined
@@ -70,6 +76,7 @@ export function Sidebar({
       </div>
 
       {toolPanel}
+      {!isGm && chatPanel}
       {lightingPanel}
       {isGm && <AddTokenForm scene={scene} tokens={tokens} members={members} center={center} />}
       {isGm && <GridPanel scene={scene} />}
@@ -95,8 +102,76 @@ export function Sidebar({
           long-press for the token menu.
         </p>
       )}
+      {isGm && handoutsPanel}
+      {isGm && chatPanel}
       {isGm && <RosterPanel members={members} online={online} />}
     </aside>
+  )
+}
+
+/* -------------------------------- token HP -------------------------------- */
+
+function TokenHp({
+  token,
+  disabled,
+  patch,
+}: {
+  token: Token
+  disabled: boolean
+  patch: (value: TokenPatch) => void
+}) {
+  const hp = Number(token.stats.hp)
+  const max = Number(token.stats.maxHp)
+  const known = Number.isFinite(hp) && Number.isFinite(max) && max > 0
+  const [maxDraft, setMaxDraft] = useState(known ? String(max) : '')
+  useEffect(() => setMaxDraft(known ? String(max) : ''), [token.id, known, max])
+
+  const set = (next: Partial<{ hp: number; maxHp: number }>) =>
+    patch({ stats: { ...token.stats, ...next } })
+  const change = (delta: number) => {
+    if (!known) return
+    set({ hp: Math.max(0, Math.min(max, hp + delta)) })
+  }
+
+  return (
+    <div data-testid="token-hp">
+      <p className="sidebar-label">HP{known ? ` · ${hp} / ${max}` : ' · not tracked'}</p>
+      <div className="row wrap">
+        {known &&
+          [-5, -1, 1, 5].map((delta) => (
+            <button
+              key={delta}
+              type="button"
+              className="chip"
+              disabled={disabled}
+              onClick={() => change(delta)}
+              data-testid={`token-hp-${delta > 0 ? 'plus' : 'minus'}${Math.abs(delta)}`}
+            >
+              {delta > 0 ? `+${delta}` : `−${Math.abs(delta)}`}
+            </button>
+          ))}
+        <form
+          className="inline-field"
+          onSubmit={(event) => {
+            event.preventDefault()
+            const value = Number.parseInt(maxDraft, 10)
+            if (Number.isFinite(value) && value > 0) {
+              set({ maxHp: value, hp: known ? Math.min(hp, value) : value })
+            }
+          }}
+        >
+          <span>Max</span>
+          <input
+            inputMode="numeric"
+            value={maxDraft}
+            disabled={disabled}
+            onChange={(event) => setMaxDraft(event.target.value)}
+            aria-label="Max HP"
+            data-testid="token-hp-max"
+          />
+        </form>
+      </div>
+    </div>
   )
 }
 
@@ -795,6 +870,7 @@ function TokenPanel({
         </div>
       </div>
 
+      <TokenHp token={token} disabled={!canCosmetic} patch={patch} />
       <TokenLight scene={scene} token={token} isGm={isGm} disabled={!canCosmetic} patch={patch} />
 
       {isGm && (

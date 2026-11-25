@@ -151,48 +151,85 @@ export function errorCode(message: StunMessage): { code: number; reason: string 
 /* --------------------------------- client --------------------------------- */
 
 /**
- * Sends one request over UDP and resolves with the matching response,
- * retransmitting (RFC 5389 §7.2.1, simplified) until `timeoutMs`.
+ * One UDP socket for a series of requests. TURN binds nonces and allocations to
+ * the client's 5-tuple (address *and port*), so an Allocate and the Refresh
+ * that follows must come from the same socket; a new socket per request gets
+ * "438 Stale Nonce" forever from a real coturn.
  */
-export function transact(
+export class StunSession {
+  private readonly socket
+  private readonly waiting = new Map<string, (message: StunMessage) => void>()
+  private failure: Error | null = null
+
+  constructor(
+    private readonly host: string,
+    private readonly port: number,
+  ) {
+    this.socket = createSocket(host.includes(':') ? 'udp6' : 'udp4')
+    this.socket.on('message', (data) => {
+      try {
+        const message = decode(data)
+        this.waiting.get(message.transactionId.toString('hex'))?.(message)
+      } catch {
+        /* not ours */
+      }
+    })
+    this.socket.on('error', (error) => {
+      this.failure = error
+    })
+  }
+
+  /** Sends a request, retransmitting (RFC 5389 §7.2.1, simplified) until `timeoutMs`. */
+  request(build: (transactionId: Buffer) => Buffer, timeoutMs = 3000): Promise<StunMessage> {
+    return new Promise((resolve, reject) => {
+      const transactionId = randomBytes(12)
+      const key = transactionId.toString('hex')
+      const packet = build(transactionId)
+      let interval = 250
+      let timer: ReturnType<typeof setTimeout> | null = null
+      const done = (error: Error | null, message?: StunMessage) => {
+        if (timer) clearTimeout(timer)
+        clearTimeout(deadline)
+        this.waiting.delete(key)
+        if (error) reject(error)
+        else resolve(message!)
+      }
+      const deadline = setTimeout(
+        () =>
+          done(
+            this.failure ??
+              new Error(`no STUN response from ${this.host}:${this.port} within ${timeoutMs} ms`),
+          ),
+        timeoutMs,
+      )
+      this.waiting.set(key, (message) => done(null, message))
+      const send = () => {
+        this.socket.send(packet, this.port, this.host, (error) => error && done(error))
+        timer = setTimeout(send, interval)
+        interval = Math.min(interval * 2, 1600)
+      }
+      send()
+    })
+  }
+
+  close(): void {
+    this.socket.close()
+  }
+}
+
+/** A single request on its own socket (fine for Binding; not for TURN flows). */
+export async function transact(
   host: string,
   port: number,
   build: (transactionId: Buffer) => Buffer,
   timeoutMs = 3000,
 ): Promise<StunMessage> {
-  return new Promise((resolve, reject) => {
-    const socket = createSocket(host.includes(':') ? 'udp6' : 'udp4')
-    const transactionId = randomBytes(12)
-    const packet = build(transactionId)
-    let interval = 250
-    let timer: ReturnType<typeof setTimeout> | null = null
-    const done = (error: Error | null, message?: StunMessage) => {
-      if (timer) clearTimeout(timer)
-      clearTimeout(deadline)
-      socket.close()
-      if (error) reject(error)
-      else resolve(message!)
-    }
-    const deadline = setTimeout(
-      () => done(new Error(`no STUN response from ${host}:${port} within ${timeoutMs} ms`)),
-      timeoutMs,
-    )
-    const send = () => {
-      socket.send(packet, port, host, (error) => error && done(error))
-      timer = setTimeout(send, interval)
-      interval = Math.min(interval * 2, 1600)
-    }
-    socket.on('message', (data) => {
-      try {
-        const message = decode(data)
-        if (message.transactionId.equals(transactionId)) done(null, message)
-      } catch {
-        /* not ours */
-      }
-    })
-    socket.on('error', (error) => done(error))
-    send()
-  })
+  const session = new StunSession(host, port)
+  try {
+    return await session.request(build, timeoutMs)
+  } finally {
+    session.close()
+  }
 }
 
 /** Binding request: proves the server answers on UDP and reports our public address. */
@@ -224,11 +261,23 @@ export async function turnAllocate(
   password: string,
   timeoutMs = 4000,
 ): Promise<{ relayed: Address | null; realm: string }> {
+  const session = new StunSession(host, port)
+  try {
+    return await allocateOn(session, username, password, timeoutMs)
+  } finally {
+    session.close()
+  }
+}
+
+async function allocateOn(
+  session: StunSession,
+  username: string,
+  password: string,
+  timeoutMs: number,
+): Promise<{ relayed: Address | null; realm: string }> {
   const udp = Buffer.alloc(4)
   udp[0] = 17 // REQUESTED-TRANSPORT: UDP
-  const challenge = await transact(
-    host,
-    port,
+  const challenge = await session.request(
     (id) =>
       encode(Method.allocate | Class.request, id, [{ type: Attr.requestedTransport, value: udp }]),
     timeoutMs,
@@ -250,9 +299,7 @@ export async function turnAllocate(
       { type: Attr.realm, value: Buffer.from(realm) },
       { type: Attr.nonce, value: nonce ?? Buffer.alloc(0) },
     ]
-    const response = await transact(
-      host,
-      port,
+    const response = await session.request(
       (id) => encode(Method.allocate | Class.request, id, auth, key),
       timeoutMs,
     )
@@ -261,23 +308,23 @@ export async function turnAllocate(
       const relayed = relayedValue ? xorAddress(relayedValue, response.transactionId) : null
       // Best effort: free the relay port now rather than in 10 minutes.
       const lifetime = Buffer.alloc(4)
-      await transact(
-        host,
-        port,
-        (id) =>
-          encode(
-            Method.refresh | Class.request,
-            id,
-            [
-              { type: Attr.lifetime, value: lifetime },
-              { type: Attr.username, value: Buffer.from(username) },
-              { type: Attr.realm, value: Buffer.from(realm) },
-              { type: Attr.nonce, value: nonce ?? Buffer.alloc(0) },
-            ],
-            key,
-          ),
-        1500,
-      ).catch(() => undefined)
+      await session
+        .request(
+          (id) =>
+            encode(
+              Method.refresh | Class.request,
+              id,
+              [
+                { type: Attr.lifetime, value: lifetime },
+                { type: Attr.username, value: Buffer.from(username) },
+                { type: Attr.realm, value: Buffer.from(realm) },
+                { type: Attr.nonce, value: nonce ?? Buffer.alloc(0) },
+              ],
+              key,
+            ),
+          1500,
+        )
+        .catch(() => undefined)
       return { relayed, realm }
     }
     const error = errorCode(response)

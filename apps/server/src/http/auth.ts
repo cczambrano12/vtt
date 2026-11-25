@@ -2,6 +2,7 @@ import { LoginInput, SetupInput, newId } from '@vtt/shared'
 import { sql } from 'drizzle-orm'
 import type { FastifyPluginAsync } from 'fastify'
 import { hashPassword, verifyPassword } from '../auth/password'
+import { acceptRecoveryCode, acceptTotp } from '../auth/second-factor'
 import {
   clearSessionCookie,
   createAuthSession,
@@ -68,6 +69,20 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
 
       if (!user || !verifyPassword(input.password, user.passwordHash)) {
         throw new AppError(401, 'invalid_credentials', 'Incorrect password.')
+      }
+
+      // Two-factor: the password alone is not enough. The same 5/min limit
+      // applies to code guesses as to passwords.
+      if (user.totpSecret) {
+        if (input.recoveryCode) {
+          if (!acceptRecoveryCode(user, input.recoveryCode)) {
+            throw new AppError(401, 'invalid_totp', 'That recovery code is not valid or was used.')
+          }
+        } else if (!input.code) {
+          throw new AppError(401, 'totp_required', 'Enter the code from your authenticator app.')
+        } else if (!acceptTotp(user, input.code)) {
+          throw new AppError(401, 'invalid_totp', 'That code does not match.')
+        }
       }
 
       setSessionCookie(reply, createAuthSession(user.id))

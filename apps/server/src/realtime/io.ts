@@ -84,7 +84,7 @@ export function attachRealtime(app: FastifyInstance): VttIoServer {
       'socket joined table',
     )
 
-    socket.emit('snapshot', room.snapshot(member.id, identity.role === 'gm'))
+    socket.emit('snapshot', room.visibility.snapshotFor(room, member.id, identity.role === 'gm'))
     io.to(room.name).emit('presence', { members: room.presence() })
     io.to(room.name).emit('host:status', { online: room.hasGm() })
 

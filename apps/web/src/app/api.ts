@@ -75,8 +75,27 @@ export const getAuth = () => request<AuthStatus>('/api/auth/me')
 export const setup = (input: { name: string; password: string }) =>
   request<AuthStatus>('/api/auth/setup', { method: 'POST', ...json(input) })
 
-export const login = (password: string) =>
-  request<AuthStatus>('/api/auth/login', { method: 'POST', ...json({ password }) })
+export const login = (password: string, second?: { code?: string; recoveryCode?: string }) =>
+  request<AuthStatus>('/api/auth/login', { method: 'POST', ...json({ password, ...second }) })
+
+export type TotpStatus = { enabled: boolean; recoveryCodesLeft: number }
+
+export const getTotp = () => request<TotpStatus>('/api/auth/totp')
+export const setupTotp = (password: string) =>
+  request<{ secret: string; otpauthUrl: string }>('/api/auth/totp/setup', {
+    method: 'POST',
+    ...json({ password }),
+  })
+export const enableTotp = (code: string) =>
+  request<{ enabled: true; recoveryCodes: string[] }>('/api/auth/totp/enable', {
+    method: 'POST',
+    ...json({ code }),
+  })
+export const disableTotp = (password: string, code: string) =>
+  request<{ enabled: false }>('/api/auth/totp/disable', {
+    method: 'POST',
+    ...json({ password, code }),
+  })
 
 export const logout = () => request<{ ok: true }>('/api/auth/logout', { method: 'POST' })
 
@@ -133,6 +152,18 @@ export const uploadAsset = (campaignId: string, file: File, kind: Asset['kind'])
     `/api/campaigns/${campaignId}/assets?kind=${encodeURIComponent(kind)}`,
     { method: 'POST', body: form },
   )
+}
+
+/** Download URL for a campaign export (.vtt.zip); the GM cookie authorizes it. */
+export const campaignExportUrl = (id: string) => `/api/campaigns/${id}/export`
+
+export const importCampaign = (file: File) => {
+  const form = new FormData()
+  form.append('file', file)
+  return request<{ campaign: { id: string; name: string } }>('/api/campaigns/import', {
+    method: 'POST',
+    body: form,
+  })
 }
 
 export const deleteAsset = (id: string) => request<void>(`/api/assets/${id}`, { method: 'DELETE' })

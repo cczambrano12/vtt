@@ -7,6 +7,8 @@ export type ToolbarProps = {
   isGm: boolean
   diceOpen: boolean
   onDice: () => void
+  combatActive: boolean
+  onCombat: () => void
   onTool: (tool: Tool) => void
   onFit: () => void
   onZoomIn: () => void
@@ -21,6 +23,8 @@ export function Toolbar({
   isGm,
   diceOpen,
   onDice,
+  combatActive,
+  onCombat,
   onTool,
   onFit,
   onZoomIn,
@@ -87,6 +91,21 @@ export function Toolbar({
       >
         ⚄
       </button>
+      {isGm && (
+        <button
+          type="button"
+          className={`tool-btn${combatActive ? ' active' : ''}`}
+          aria-pressed={combatActive}
+          disabled={combatActive}
+          title={
+            combatActive ? 'Combat is running' : 'Start combat with the selected tokens (or all)'
+          }
+          data-testid="tool-combat"
+          onClick={onCombat}
+        >
+          ⚔
+        </button>
+      )}
       {isGm && (
         <button
           type="button"

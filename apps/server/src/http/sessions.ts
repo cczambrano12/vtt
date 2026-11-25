@@ -79,6 +79,7 @@ export const sessionRoutes: FastifyPluginAsync = async (app) => {
         id: sessionId,
         campaignId,
         sceneId: scene.id,
+        state: {},
         status: 'live',
         rev: 0,
         createdAt: now,

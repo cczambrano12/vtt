@@ -144,6 +144,14 @@ export function connectTable(sessionId: string, memberToken?: string): TableSock
     void playRoll(roll).then(() => useDice.getState().reveal(roll.id))
   })
 
+  socket.on('chat:message', ({ message }) => {
+    try {
+      useTableStore.getState().addChat(message)
+    } catch {
+      /* a malformed message is dropped, not fatal */
+    }
+  })
+
   socket.on('presence', ({ members }) => {
     useTableStore.getState().setPresence(members)
   })

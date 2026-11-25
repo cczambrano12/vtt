@@ -1,13 +1,24 @@
+import { lazy, Suspense } from 'react'
 import { Link, useRoute } from './app/router'
-import { Campaign } from './pages/Campaign'
-import { Home } from './pages/Home'
-import { Join } from './pages/Join'
-import { Table } from './pages/Table'
+import { Loading } from './ui/common'
+
+// Each page is its own chunk: a player opening an invite downloads the join
+// page, then the table (with Pixi); never the GM's campaign editor.
+const Campaign = lazy(() => import('./pages/Campaign').then((m) => ({ default: m.Campaign })))
+const Home = lazy(() => import('./pages/Home').then((m) => ({ default: m.Home })))
+const Join = lazy(() => import('./pages/Join').then((m) => ({ default: m.Join })))
+const Table = lazy(() => import('./pages/Table').then((m) => ({ default: m.Table })))
 
 export function App() {
   const route = useRoute()
 
-  if (route.name === 'table') return <Table sessionId={route.sessionId} />
+  if (route.name === 'table') {
+    return (
+      <Suspense fallback={<Loading label="Opening the table…" />}>
+        <Table sessionId={route.sessionId} />
+      </Suspense>
+    )
+  }
 
   return (
     <div className="app-shell">
@@ -23,9 +34,11 @@ export function App() {
       </header>
 
       <main className="page-scroll">
-        {route.name === 'home' && <Home />}
-        {route.name === 'campaign' && <Campaign id={route.id} />}
-        {route.name === 'join' && <Join code={route.code} />}
+        <Suspense fallback={<Loading />}>
+          {route.name === 'home' && <Home />}
+          {route.name === 'campaign' && <Campaign id={route.id} />}
+          {route.name === 'join' && <Join code={route.code} />}
+        </Suspense>
         {route.name === 'notFound' && (
           <div className="page narrow">
             <div className="hero">

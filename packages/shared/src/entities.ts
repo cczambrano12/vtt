@@ -188,6 +188,69 @@ export const Session = z.object({
 })
 export type Session = z.infer<typeof Session>
 
+/* ------------------------------ session state ----------------------------- */
+
+/** Shadowdark sides: the party, and everyone they are fighting. */
+export const CombatSide = z.enum(['party', 'foes'])
+export type CombatSide = z.infer<typeof CombatSide>
+
+export const CombatEntry = z.object({
+  id: z.string(),
+  tokenId: z.string().nullable(),
+  name: z.string().min(1).max(80),
+  side: CombatSide,
+  initiative: z.number().int().nullable(),
+})
+export type CombatEntry = z.infer<typeof CombatEntry>
+
+export const Combat = z.object({
+  round: z.number().int().min(1),
+  /** Index into `entries`, which are kept in turn order. */
+  turn: z.number().int().min(0),
+  entries: z.array(CombatEntry).max(100),
+})
+export type Combat = z.infer<typeof Combat>
+
+export const Handout = z.object({
+  assetId: z.string(),
+  title: z.string().max(80),
+  shownAt: z.number().int(),
+})
+export type Handout = z.infer<typeof Handout>
+
+/** Live, per-session state that is not part of the scene: combat and the shown handout. */
+export const SessionState = z.object({
+  combat: Combat.nullable().default(null),
+  handout: Handout.nullable().default(null),
+})
+export type SessionState = z.infer<typeof SessionState>
+
+export const ChatMessage = z.object({
+  id: z.string(),
+  sessionId: z.string(),
+  memberId: z.string(),
+  body: z.string().min(1).max(500),
+  /** Only the GM (and the sender) see a whisper. */
+  whisper: z.boolean(),
+  at: z.number().int(),
+})
+export type ChatMessage = z.infer<typeof ChatMessage>
+
+/** Turn order: highest initiative first, unrolled last, party before foes on ties. */
+export function orderCombat(entries: readonly CombatEntry[]): CombatEntry[] {
+  return [...entries].sort((a, b) => {
+    if (a.initiative === null && b.initiative !== null) return 1
+    if (b.initiative === null && a.initiative !== null) return -1
+    if (a.initiative !== b.initiative) return (b.initiative ?? 0) - (a.initiative ?? 0)
+    if (a.side !== b.side) return a.side === 'party' ? -1 : 1
+    return a.name.localeCompare(b.name)
+  })
+}
+
+/** Token footprint radius in world pixels (used by renderers and the server's visibility). */
+export const tokenRadius = (token: { w: number; h: number }): number =>
+  Math.max(token.w, token.h) / 2
+
 export const RollDie = z.object({
   sides: z.number().int().min(2).max(1000),
   face: z.number().int().min(1),

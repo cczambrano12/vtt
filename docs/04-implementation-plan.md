@@ -14,7 +14,7 @@ Phase 5  Lighting & shadows ......... 9 d   ← complete
 Phase 6  Dice ....................... 4 d   ← complete
 Phase 7  Screen share ............... 4 d   ← complete
 Phase 8  Hosting & hardening ........ 3 d   ← complete
-Phase 9  Polish ..................... ongoing   ← next
+Phase 9  Polish ..................... ongoing   ← first pass complete
                                    ≈ 49 d (≈ 10 weeks)
 ```
 
@@ -731,26 +731,106 @@ coturn (coturn is not installed on this machine). `brew install coturn` and one
 - **The dry run's one long step was the laptop sleeping** (the system log shows 679 s of
   maintenance sleep on battery). That is exactly what `caffeinate` in `pnpm serve` is for.
 
-## Phase 9 — Polish (ongoing)
+## Phase 9 — Polish (first pass) ✅
 
-Candidates, roughly in order of value for a Shadowdark table:
+This pass covered the four feature groups chosen for it plus a real-host verification. Pushing
+to GitHub for a CI run was deferred at the owner's request.
 
-- **Verify the real host once:** `brew install coturn caddy`, follow doc 05 §4, then
-  `pnpm preflight` and a phone-over-mobile-data screen share. The tooling is ready; it has not
-  met real coturn yet.
-- **A first green GitHub Actions run** of `ci.yml` and `nightly.yml` (reproduced locally only).
-- **Initiative tracker** (Shadowdark side initiative), **token HP bars**, **chat** (the
-  `chat_messages` table and retention already exist), **session recap log** built from rolls.
-- **Handouts** (images pushed to players, an alternative to screen share for static content).
-- **Campaign export/import** (zip of the database rows plus content-addressed files; the backup
-  code already does the file half).
-- **TOTP for the GM login.**
-- **Fog "explored" memory** (deferred from Phase 5), **players opening doors** (deferred from
-  Phase 4), door sounds.
-- **Bundle:** first paint is 316 of 350 KB; code-split the Campaign page and the Pixi
-  extensions before adding features to the table.
-- **Hidden-token filtering on the server** if the table ever includes players who would read
-  devtools (accepted risk for v1).
+### Real host tools (coturn 4.19, Caddy 2.11, installed with Homebrew on this Mac)
+
+Run in the foreground only (no login services, no router changes), then stopped.
+
+- `caddy validate` accepts the generated Caddyfile (including the new import-size route).
+  Behind a local Caddy with `tls internal`, the app's CSP and Caddy's HSTS combine, WebSockets
+  upgrade, and a spoofed `X-Forwarded-For` never reaches the app.
+- **coturn found five real problems in the Phase 8 tooling, all fixed:**
+  1. Under `brew services`, Caddy keeps certificates in `/opt/homebrew/var/lib/caddy`, not
+     `~/Library/Application Support/Caddy`, so TURN over TLS would never have started.
+  2. **No `external-ip`:** behind the home router, coturn advertised its LAN address as the relay,
+     which remote players cannot reach, so TURN would silently not work across the internet.
+     `setup-host` now renders `external-ip=<public>/<LAN>` and preflight fails when the relay
+     address coturn hands out differs from the DNS address.
+  3. `no-loopback-peers` is not a valid option in 4.19 (loopback is denied by default).
+  4. `no-cli` is deprecated (the CLI is off by default).
+  5. **The STUN/TURN client opened a new UDP socket per request.** Real coturn binds nonces to
+     the client's address *and port*, so every authenticated Allocate got "438 Stale Nonce".
+     The fake server in the unit tests did not model that; it does now, and the old code fails
+     it.
+- Preflight also crashed when `TURN_HOST` was an IP address (TLS SNI). Fixed.
+- Verified end to end: preflight against real coturn (STUN ✓, TURN auth ✓, wrong secret
+  reported as such), and **a real browser WebRTC data channel forced through coturn**
+  (`iceTransportPolicy: 'relay'`, credentials from the app's own function): message delivered,
+  selected candidate `relay`.
+
+### Table play
+
+| Path | Purpose |
+|---|---|
+| `packages/shared/src/entities.ts` | `SessionState` (combat, handout), `CombatEntry`, `orderCombat`, `ChatMessage`, `tokenRadius` |
+| `apps/server/drizzle/0007_*.sql` | `sessions.state`, `chat_messages.whisper`, TOTP columns, `recovery_codes` |
+| `apps/server/src/realtime/intents.ts` | `combat:*`, `chat:send`, `handout:show/hide`; owners may edit their token's stats |
+| `apps/server/src/http/recap.ts` | `GET /api/sessions/:id/recap`: Markdown log of rolls and chat (GM) |
+| `apps/web/src/table/InitiativePanel.tsx` | tracker: order, round, player rolls with DEX, foe side roll, turns |
+| `apps/web/src/table/ChatPanel.tsx` | the session log (chat + rolls), whispers, recap download |
+| `apps/web/src/table/Handouts.tsx` | GM upload/show/hide; player viewer with put-away and reopen |
+| `apps/web/src/table/layers/tokens.ts` | HP bars (GM: all; players: party and their own) |
+
+- **Initiative (Shadowdark):** the GM starts combat for the selected tokens; a player rolls d20 +
+  DEX (−4..+4) for their own token, the GM rolls once for all foes; highest first, party wins
+  ties; "End my turn" for the owner, Next/Prev/End for the GM; the current token gets a ring.
+  Rolls are real server rolls, so the dice animate for everyone and land in the log.
+- **HP bars** follow the no-hidden-information rule: players never see a monster's HP.
+- **Chat** with whispers to the GM; the log interleaves chat and rolls.
+- **Recap:** one click for the GM; whispers and secret rolls are marked.
+- **Handouts:** images shown to everyone, persisted in session state so late joiners get them.
+
+### Campaign export/import
+
+`GET /api/campaigns/:id/export` → `.vtt.zip` (`campaign.json` plus every asset's original,
+preview, thumbnail and tiles); `POST /api/campaigns/import` creates a new campaign with fresh
+ids. A dependency-free ZIP module (`apps/server/src/lib/zip.ts`) with a strict reader: stored or
+deflated only, CRC and size checked, inflation capped at the declared size (zip bombs), entry
+names matched against exact patterns (no traversal), originals verified against their SHA-256
+name. The Caddyfile allows 520 MB on the import route only.
+
+### Security and bundle
+
+- **Server-side fog:** players are no longer sent tokens they cannot see. Every patch is
+  rewritten per player (puts and deletes as tokens enter and leave their light), snapshots and
+  drag previews are filtered the same way, and unseen foes in the combat tracker are unnamed.
+  Every client still advances `rev` in lockstep (a player's patch may be empty). The rules
+  mirror the client's lighting with the same shared geometry. This closes the "read hidden
+  monsters from devtools" risk accepted in Phase 5.
+- **TOTP two-factor for the GM** (RFC 6238, verified against the RFC 4226/6238 vectors): opt-in
+  enrolment confirmed by a first code, codes never accepted twice, ten single-use recovery
+  codes (hashed), disable needs password and a code.
+- **Code-splitting:** each page is its own chunk. First paint **321 → 83 KB gzip**; the table
+  route (entry + Table chunk) is 254 KB. `pnpm build` now budgets both.
+
+### Bugs found by this pass's tests (all fixed, with regression tests)
+
+- A **damaged image** (valid header, corrupt pixel data) made uploads answer 500 instead of 415.
+- A player-owned NPC token was put on the **foe side**, so the GM's foe roll overwrote the
+  player's own initiative (found because two E2E runs produced equal initiatives).
+- A shown handout **covered the GM's controls** (its backdrop sat over the sidebar); the GM now
+  gets a compact "Showing players … View · Hide" bar.
+- Phase 2 sync tests and the Phase 3–4 E2E checks silently relied on players receiving every
+  token; they now run in daylight, and fog has its own tests.
+
+**Acceptance:** `pnpm test` 218 tests (shared 50, web 61, server 99, scripts 8), `pnpm audit`
+clean, and both the quick and the full E2E runs green in production mode. Measured in the full
+run: 12 lights + 2000 segments + 102 tokens at 1.7 ms/frame; a door toggle recomputed 4 lights in
+14.9–16.2 ms across two full runs (budget
+16.7 ms: close, worth watching); 720p share to 5 viewers at 8 fps for 0.81 Mbps.
+
+### Still open
+
+- **A first green GitHub Actions run** (waiting for a push).
+- Port forwarding and a public certificate on the real router (needs the owner's network).
+- Fog "explored" memory, players opening doors, door sounds, campaign templates.
+- A QR code for TOTP enrolment (the key and an `otpauth://` link work today).
+- Streaming export for very large campaigns (archives are built in memory; fine for hundreds of
+  MB, not for many GB).
 
 ---
 
@@ -789,7 +869,7 @@ so the real CSP is always under test. `pnpm drill` proves backups restore.
 |---|---|---|---|
 | Lighting perf/complexity | Medium | High | Pure geometry core, dirty tracking, documented fallback |
 | `table/stage.ts` grows past maintainable | High | Medium | Split into layer/input modules at the start of Phase 4 |
-| Players read hidden state from devtools | Low | Low | Accepted for v1 (friends at a table); server-side visibility filtering would be a v2 change |
+| Players read hidden state from devtools | Low | Low | Closed in Phase 9: tokens a player cannot see are never sent (walls still are) |
 | TURN on macOS / double NAT | Medium | Medium | Native coturn, preflight check, fallback to image share |
 | Laptop sleep mid-session | High | Low | Eager persistence, `caffeinate`, offline banner |
 | Scope creep (sheets, rules) | High | Medium | Explicit out-of-scope list, Shadowdark module stays data-only |

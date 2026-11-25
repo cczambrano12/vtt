@@ -99,6 +99,8 @@ async function fakeTurn(password: string): Promise<{ port: number; allocations: 
   const realm = 'vtt.test'
   let nonce = 'nonce-1'
   let staleSent = false
+  // Like coturn: a nonce is only valid from the address:port it was issued to.
+  const issuedTo = new Map<string, string>()
   let allocations = 0
   const xorValue = (address: string, port: number) => {
     const value = Buffer.alloc(8)
@@ -133,9 +135,19 @@ async function fakeTurn(password: string): Promise<{ port: number; allocations: 
       { type: Attr.realm, value: Buffer.from(realm) },
       { type: Attr.nonce, value: Buffer.from(nonce) },
     ]
+    const peerKey = `${peer.address}:${peer.port}`
     if (!username || !mi) {
+      issuedTo.set(peerKey, nonce)
       reply(method | Class.error, [
         { type: Attr.errorCode, value: error(401, 'Unauthorized') },
+        ...challenge,
+      ])
+      return
+    }
+    if (issuedTo.get(peerKey) !== attribute(message, Attr.nonce)?.toString()) {
+      issuedTo.set(peerKey, nonce)
+      reply(method | Class.error, [
+        { type: Attr.errorCode, value: error(438, 'Stale Nonce') },
         ...challenge,
       ])
       return
@@ -143,6 +155,7 @@ async function fakeTurn(password: string): Promise<{ port: number; allocations: 
     if (method === Method.allocate && !staleSent) {
       staleSent = true
       nonce = 'nonce-2'
+      issuedTo.set(peerKey, nonce)
       reply(method | Class.error, [
         { type: Attr.errorCode, value: error(438, 'Stale Nonce') },
         { type: Attr.realm, value: Buffer.from(realm) },

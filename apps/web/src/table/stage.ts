@@ -182,6 +182,7 @@ export class TableStage {
   private isGm = false
   private selfMemberId: string | null = null
   private wallDebug = false
+  private currentTurn: string | null = null
   private staticLights: Light[] = []
   private selectedLightId: string | null = null
   private lightDrag: { id: string; x: number; y: number } | null = null
@@ -231,6 +232,7 @@ export class TableStage {
       () => this.requestRender(),
       (id) => this.drag?.members.some((member) => member.id === id) ?? false,
       isDestroyed,
+      (token) => this.showsHp(token),
     )
     this.walls = new WallEditor({
       sceneId: () => this.scene?.id ?? '',
@@ -401,7 +403,24 @@ export class TableStage {
     this.isGm = isGm
     this.selfMemberId = selfMemberId
     this.wallLayer.setVisibility(isGm)
+    this.tokens.setHpRule((token) => this.showsHp(token))
     this.syncWalls()
+  }
+
+  /** The GM sees every HP bar; players see the party's and their own, never a monster's. */
+  private showsHp(token: Token): boolean {
+    if (this.isGm) return true
+    return (
+      token.kind === 'pc' ||
+      (token.ownerMemberId !== null && token.ownerMemberId === this.selfMemberId)
+    )
+  }
+
+  /** The token whose turn it is in combat, ringed for everyone who can see it. */
+  setCurrentTurn(tokenId: string | null): void {
+    if (this.currentTurn === tokenId) return
+    this.currentTurn = tokenId
+    this.requestRender()
   }
 
   setTool(tool: Tool): void {
@@ -739,6 +758,10 @@ export class TableStage {
       height: this.height,
       marquee: this.marquee,
       selection,
+      turn: (() => {
+        const view = this.currentTurn ? this.tokens.views.get(this.currentTurn) : undefined
+        return view && seen(view) ? view : null
+      })(),
       label: labelView && seen(labelView) ? labelView : null,
       measure: this.measure
         ? {

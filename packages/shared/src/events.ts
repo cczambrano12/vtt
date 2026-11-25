@@ -1,11 +1,14 @@
 import { z } from 'zod'
 import {
+  ChatMessage,
+  CombatSide,
   Light,
   LightCreate,
   Member,
   Point,
   RollResult,
   Scene,
+  SessionState,
   ScenePatch,
   Token,
   TokenCreate,
@@ -21,7 +24,7 @@ import {
  * Ephemeral events (drag previews, cursors) carry no `rev` and are never persisted.
  */
 
-export const PatchCollection = z.enum(['tokens', 'walls', 'lights', 'members', 'scene'])
+export const PatchCollection = z.enum(['tokens', 'walls', 'lights', 'members', 'scene', 'session'])
 export type PatchCollection = z.infer<typeof PatchCollection>
 
 export const PatchOp = z.discriminatedUnion('op', [
@@ -36,7 +39,9 @@ export type PatchOp = z.infer<typeof PatchOp>
 
 export const Patch = z.object({
   rev: z.number().int().nonnegative(),
-  ops: z.array(PatchOp).min(1).max(500),
+  // May be empty: a player whose view a change does not touch still gets the
+  // revision, so every client advances `rev` in lockstep.
+  ops: z.array(PatchOp).max(1000),
 })
 export type Patch = z.infer<typeof Patch>
 
@@ -53,6 +58,8 @@ export const Snapshot = z.object({
   selfMemberId: z.string(),
   /** Latest rolls this recipient may see, oldest first (secret ones only for the GM and roller). */
   recentRolls: z.array(RollResult).max(50).default([]),
+  recentChat: z.array(ChatMessage).max(100).default([]),
+  state: SessionState.default({ combat: null, handout: null }),
 })
 export type Snapshot = z.infer<typeof Snapshot>
 
@@ -129,6 +136,29 @@ export const IntentPayloads = {
   'share:stop': z.object({}),
   /** Relay a signalling message to one socket (sharer ↔ viewer only). */
   'rtc:signal': z.object({ to: z.string().min(1).max(64), data: RtcSignal }),
+  /* combat (GM unless noted) */
+  'combat:start': z.object({ tokenIds: z.array(z.string()).max(100) }),
+  'combat:end': z.object({}),
+  'combat:add': z.object({ tokenId: z.string() }),
+  'combat:remove': z.object({ entryId: z.string() }),
+  'combat:set': z.object({ entryId: z.string(), initiative: z.number().int().min(-20).max(60) }),
+  /** Players roll for entries whose token they own; the GM rolls once for a whole side. */
+  'combat:roll': z.object({
+    entryId: z.string().optional(),
+    side: CombatSide.optional(),
+    modifier: z.number().int().min(-10).max(20).default(0),
+  }),
+  /** GM: any time. Owner of the current entry: "end my turn". */
+  'combat:next': z.object({}),
+  'combat:prev': z.object({}),
+  /* chat */
+  'chat:send': z.object({
+    body: z.string().trim().min(1).max(500),
+    whisper: z.boolean().default(false),
+  }),
+  /* handouts (GM) */
+  'handout:show': z.object({ assetId: z.string(), title: z.string().max(80).default('') }),
+  'handout:hide': z.object({}),
   /** A member changes their own seat settings. */
   'member:update': z.object({ diceTheme: z.string().max(40) }),
   // Ephemeral — never persisted, never part of `rev`.
@@ -143,6 +173,7 @@ export const ServerEventPayloads = {
   patch: Patch,
   presence: z.object({ members: z.array(Member) }),
   'roll:result': z.object({ roll: RollResult }),
+  'chat:message': z.object({ message: ChatMessage }),
   /** Whether a screen share is live, and which socket is sending it. */
   'share:state': z.object({ active: z.boolean(), sharer: z.string().nullable() }),
   /** To the sharer: a viewer socket that needs an offer (new, or reconnected). */

@@ -23,6 +23,10 @@ export type SetupInput = z.infer<typeof SetupInput>
 
 export const LoginInput = z.object({
   password: z.string().min(1).max(200),
+  /** Six-digit authenticator code, when two-factor sign-in is on. */
+  code: z.string().max(10).optional(),
+  /** Or one of the single-use recovery codes. */
+  recoveryCode: z.string().max(20).optional(),
 })
 export type LoginInput = z.infer<typeof LoginInput>
 

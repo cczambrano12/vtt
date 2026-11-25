@@ -4,7 +4,9 @@ Browser-based virtual tabletop for playing **Shadowdark** (and other systems) re
 The GM runs it on their own laptop; players join with a link. Shared maps, tokens, 3D dice,
 dynamic shadows, and no cloud dependency.
 
-> **Status: Phase 8 — hosting and hardening.** v1 features are complete. A GM can set up an account, create campaigns and
+> **Status: Phase 9 — polish.** v1 is complete and hardened; this pass added table play
+> (initiative, HP, chat, handouts), campaign export/import, server-side fog and GM two-factor
+> sign-in. A GM can set up an account, create campaigns and
 > scenes, upload maps, start a live session and mint invite links. Players join by link and share
 > a live table with a calibrated grid, draggable tokens, a Shadowdark range measure and touch
 > gestures. The GM draws walls and doors; the map starts dark, torches and fixed lights reveal
@@ -74,6 +76,16 @@ dynamic shadows, and no cloud dependency.
   per viewer: five players cost the GM well under 1 Mbps for static content). Pause freezes
   the picture, a reconnecting player gets it back on their own, and anyone whose network blocks
   it is told to ask for the map as an image instead. Tablets can watch; sharing needs a desktop.
+- **Combat** — Shadowdark initiative: the GM starts a fight for the selected tokens, players roll
+  d20 + DEX for their own character, the GM rolls once for all foes; turns, rounds, "end my turn",
+  and a ring on whoever is acting. HP bars (players never see a monster's HP).
+- **Log and recap** — chat with whispers to the GM, interleaved with every roll; one click gives
+  the GM a Markdown recap of the session.
+- **Handouts** — show an image to every player; late joiners get it too.
+- **Campaign export/import** — a `.vtt.zip` with scenes, maps, tokens, walls and lights, to move
+  or share a campaign.
+- **Server-side fog** — players are never sent tokens they cannot see.
+- **Two-factor sign-in** — optional TOTP for the GM, with recovery codes.
 - **Table control** — GM roster with a two-tap kick; a kicked device cannot rejoin the session.
   Double-tap fits the map; a two-finger tap opens the menu on touch screens.
 - **Survives a refresh** — `rev`, calibration and all token state live in SQLite; reconnect
@@ -86,8 +98,9 @@ routes input, one module per layer (map, grid, walls, tokens), a HUD, and a wall
 no Pixi in it, and a lightmap layer. One change renders one frame, grid and walls are cached
 world geometry rather than a per-pan redraw, and shadow polygons are recomputed only when a light
 or a nearby wall changes. 12 lights, 2000 wall segments and 100 tokens measure about 2.6 ms per
-frame on an M1 Pro. First paint is ~310 KB gzip (budget 350, enforced by `pnpm build`); the dice
-module with three.js is a separate ~133 KB chunk loaded on the first roll.
+frame on an M1 Pro. Pages are code-split: first paint is ~83 KB gzip and the table route ~254 KB
+(budget 350, enforced by `pnpm build`); the dice module with three.js is a separate ~133 KB chunk
+loaded on the first roll.
 
 ## Quickstart
 

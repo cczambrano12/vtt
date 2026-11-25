@@ -7,6 +7,7 @@ import {
   createScene,
   createSession,
   deleteAsset,
+  campaignExportUrl,
   deleteCampaign,
   deleteScene,
   endSession,
@@ -59,17 +60,28 @@ export function Campaign({ id }: { id: string }) {
           <h1>{detail.campaign.name}</h1>
           {detail.campaign.description && <p className="lede">{detail.campaign.description}</p>}
         </div>
-        <button
-          className="btn btn-ghost"
-          type="button"
-          onClick={() => {
-            if (window.confirm(`Delete “${detail.campaign.name}” and everything in it?`)) {
-              removeCampaign.mutate()
-            }
-          }}
-        >
-          Delete campaign
-        </button>
+        <div className="row">
+          <a
+            className="btn btn-ghost"
+            href={campaignExportUrl(id)}
+            download
+            data-testid="campaign-export"
+            title="Scenes, maps, tokens, walls and lights as one .vtt.zip file"
+          >
+            Export
+          </a>
+          <button
+            className="btn btn-ghost"
+            type="button"
+            onClick={() => {
+              if (window.confirm(`Delete “${detail.campaign.name}” and everything in it?`)) {
+                removeCampaign.mutate()
+              }
+            }}
+          >
+            Delete campaign
+          </button>
+        </div>
       </header>
 
       <div className="split">

@@ -11,9 +11,10 @@
  * ~/Library/LaunchAgents is left to the person at the keyboard.
  */
 import { randomBytes } from 'node:crypto'
+import { resolve4 } from 'node:dns/promises'
 import { spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { homedir, networkInterfaces } from 'node:os'
+import { networkInterfaces } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -76,17 +77,23 @@ const brewPrefix =
   spawnSync('brew', ['--prefix'], { encoding: 'utf8' }).stdout?.trim() || '/opt/homebrew'
 const pnpm = spawnSync('which', ['pnpm'], { encoding: 'utf8' }).stdout?.trim() || 'pnpm'
 // coturn reuses the certificate Caddy obtains (and renews) for the same name.
-// Caddy keeps it under "Application Support"; coturn's config parser is not
-// trusted with spaces, so it reads it through a space-free symlink.
-const caddyCertSource = path.join(
-  homedir(),
-  'Library/Application Support/Caddy/certificates/acme-v02.api.letsencrypt.org-directory',
+// Under `brew services`, Caddy's data dir is <brew prefix>/var/lib/caddy
+// (see `brew info caddy`), not ~/Library/Application Support/Caddy.
+const caddyCertDir = path.join(
+  brewPrefix,
+  'var/lib/caddy/certificates/acme-v02.api.letsencrypt.org-directory',
   host,
 )
-const caddyCertDir = path.join(homedir(), '.local/share/vtt-caddy-certs')
 const lanAddress = Object.values(networkInterfaces())
   .flat()
   .find((entry) => entry && entry.family === 'IPv4' && !entry.internal)?.address
+// coturn must advertise the public address (see turnserver.conf.tmpl).
+const publicIp = await resolve4(host)
+  .then((addresses) => addresses[0] ?? null)
+  .catch(() => null)
+if (!publicIp) {
+  console.warn(`! ${host} does not resolve yet; set external-ip in turnserver.conf by hand.`)
+}
 const duckDomain = host.endsWith('.duckdns.org') ? host.replace(/\.duckdns\.org$/, '') : null
 
 const values: Record<string, string> = {
@@ -102,6 +109,10 @@ const values: Record<string, string> = {
     ? `allowed-peer-ip=${lanAddress}`
     : '# allowed-peer-ip=<this laptop LAN address> (none detected)',
   DUCKDNS_DOMAIN: duckDomain ?? '',
+  EXTERNAL_IP:
+    publicIp && lanAddress
+      ? `external-ip=${publicIp}/${lanAddress}`
+      : `# external-ip=<public IP>/<this laptop LAN IP>  (${host} did not resolve when generated)`,
 }
 
 const render = (text: string) =>
@@ -130,7 +141,6 @@ console.log(`  brew install caddy coturn`)
 console.log(
   `  cp deploy/generated/Caddyfile ${brewPrefix}/etc/Caddyfile && brew services restart caddy`,
 )
-console.log(`  mkdir -p ~/.local/share && ln -sfn "${caddyCertSource}" ${caddyCertDir}`)
 console.log(
   `  cp deploy/generated/turnserver.conf ${brewPrefix}/etc/turnserver.conf && brew services restart coturn`,
 )

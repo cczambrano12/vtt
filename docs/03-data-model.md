@@ -137,6 +137,7 @@ the GM is not capped.
 | scene_id | text FK | |
 | status | text | `live` \| `ended` |
 | rev | integer | last broadcast revision, persisted |
+| state | text JSON | `SessionState`: `{ combat, handout }` (Phase 9), written in the same transaction as the revision |
 | created_at / ended_at | integer | |
 
 `rev` lives on the row rather than in memory so a server restart resumes at the same revision
@@ -184,7 +185,7 @@ disables redisplay without breaking joins.
 
 ### rolls / chat_messages
 `rolls(id, session_id, member_id, request_id, formula, results_json, total, secret, created_at)`
-`chat_messages(id, session_id, member_id, body, roll_id, created_at)`
+`chat_messages(id, session_id, member_id, body, roll_id, whisper, created_at)`
 
 `results_json` holds `{ dice: { sides, face, dropped }[], modifier, label, theme }`; the theme is
 captured at roll time so history keeps the colours it was rolled in. `formula` is normalised
@@ -198,6 +199,12 @@ id from the same member returns the stored roll; from another member it is refus
 | id | text PK | |
 | name | text, unique | GM display name |
 | password_hash | text | `scrypt` with `N=32768, r=8, p=1` |
+| totp_secret | text, nullable | TOTP secret sealed with AES-GCM; null = two-factor off |
+| totp_pending | text, nullable | secret being enrolled, until a first code confirms it |
+| totp_last_step | integer, nullable | last accepted 30 s step: a code is never accepted twice |
+
+`recovery_codes(id, user_id, code_hash, used_at, created_at)`: ten single-use codes per
+enrolment, stored as SHA-256 hashes.
 | created_at | integer | |
 
 Only the GM needs an account; players are session-scoped `members`. The first-run setup route
@@ -260,6 +267,11 @@ sharer's socket. Everything crossing the boundary is validated on **both** sides
 | `member:kick` | `{ memberId }` | GM |
 | `roll:request` | `{ requestId, formula, secret?, label? }` | any; own rate budget |
 | `member:update` | `{ diceTheme }` | self |
+| `combat:start` / `combat:end` / `combat:add` / `combat:remove` / `combat:set` | tokens, entries, values | GM |
+| `combat:roll` | `{ entryId? , side?, modifier }` | owner of the entry, or GM (`side`: one roll for all foes) |
+| `combat:next` / `combat:prev` | `{}` | next: GM or owner of the current turn; prev: GM |
+| `chat:send` | `{ body (≤ 500), whisper }` | any; own rate budget |
+| `handout:show` / `handout:hide` | `{ assetId, title }` / `{}` | GM |
 | `share:start` / `share:stop` | `{}` | GM |
 | `rtc:signal` | `{ to: socketId, data: offer \| answer \| ice }` | sharer ↔ one viewer; own rate budget |
 | `drag:preview` | `{ id, x, y }` | owner / GM | *ephemeral* |
@@ -274,6 +286,7 @@ sharer's socket. Everything crossing the boundary is validated on **both** sides
 | `patch` | `{ rev, ops: PatchOp[] }` |
 | `presence` | `{ members }` |
 | `roll:result` | `{ roll }` (an event, outside `rev`; secret rolls to GM + roller only) |
+| `chat:message` | `{ message }` (whispers to the GM and the sender only) |
 | `share:state` | `{ active, sharer }` (to everyone; also on join while a share is live) |
 | `share:viewer` / `share:viewer-left` | `{ socketId, memberId? }` (to the sharer only) |
 | `rtc:signal` | `{ from: socketId, data }` (relayed to one socket) |
@@ -290,7 +303,7 @@ the member token and fetches map images as authenticated blobs.
 
 ```ts
 type PatchOp =
-  | { op: 'put'; coll: 'tokens' | 'walls' | 'lights' | 'members' | 'scene'; id: string; data: unknown }
+  | { op: 'put'; coll: 'tokens' | 'walls' | 'lights' | 'members' | 'scene' | 'session'; id: string; data: unknown }
   | { op: 'del'; coll: 'tokens' | 'walls' | 'lights' | 'members'; id: string }
 ```
 
@@ -343,3 +356,22 @@ SQLite runs in WAL mode with `synchronous = NORMAL`: safe against process crashe
 applies any unapplied files in lexical order inside a transaction and records them in
 `_migrations`. No down-migrations: restore from backup instead. Backwards-compatible column
 additions only; destructive changes ship as a new table + copy.
+
+## 8. Campaign export format (Phase 9)
+
+`GET /api/campaigns/:id/export` returns `<name>.vtt.zip`:
+
+```
+campaign.json                       { format: 'vtt-campaign', version: 1, exportedAt,
+                                      campaign, assets[], scenes[], tokens[], walls[], lights[] }
+files/uploads/<sha256>.webp         original (its name is its hash: verified on import)
+files/uploads/<sha256>.preview.webp 2048 px preview, when the original is larger
+files/thumbs/<sha256>.webp          256 px thumbnail
+files/tiles/<sha256>/<col>_<row>.webp  tiles for maps over 4096 px
+```
+
+Sessions, members, invites, rolls and chat are table history and stay behind. Import creates a
+new campaign with fresh ids for every row (so an archive can be imported next to its source),
+drops token owners (seats belong to the old install), keeps files it already has, and appends
+" (imported)" to a name that is taken. Archive limits: 500 MB upload, 20 000 entries, 200 MB per
+entry, 2 GB expanded.

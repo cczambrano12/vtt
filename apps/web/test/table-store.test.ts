@@ -65,6 +65,8 @@ const snapshot = (overrides: Partial<Snapshot> = {}): Snapshot => ({
   isGm: false,
   selfMemberId: 'mem_player',
   recentRolls: [],
+  recentChat: [],
+  state: { combat: null, handout: null },
   ...overrides,
 })
 
@@ -287,6 +289,41 @@ describe('table store', () => {
     expect(useTableStore.getState().addRoll(roll)).toBe(false)
     expect(useTableStore.getState().addRoll({ ...roll, id: 'rol_2', total: 3 })).toBe(true)
     expect(useTableStore.getState().rolls.map((entry) => entry.id)).toEqual(['rol_1', 'rol_2'])
+  })
+
+  it('applies session state patches and keeps chat in order without duplicates', () => {
+    useTableStore.getState().applySnapshot(snapshot())
+    const combat = {
+      round: 1,
+      turn: 0,
+      entries: [
+        { id: 'cbt_1', tokenId: 'tok_1', name: 'Ara', side: 'party' as const, initiative: 14 },
+      ],
+    }
+    const result = useTableStore.getState().applyPatch({
+      rev: 5,
+      ops: [{ op: 'put', coll: 'session', id: SESSION, data: { combat, handout: null } }],
+    })
+    expect(result).toBe('ok')
+    expect(useTableStore.getState().sessionState.combat?.entries[0]?.initiative).toBe(14)
+
+    const message = {
+      id: 'msg_1',
+      sessionId: SESSION,
+      memberId: 'mem_player',
+      body: 'Hi',
+      whisper: false,
+      at: 1,
+    }
+    useTableStore.getState().addChat(message)
+    useTableStore.getState().addChat(message)
+    expect(useTableStore.getState().chat).toHaveLength(1)
+  })
+
+  it('accepts an empty patch as a revision step (a change this player may not see)', () => {
+    useTableStore.getState().applySnapshot(snapshot())
+    expect(useTableStore.getState().applyPatch({ rev: 5, ops: [] })).toBe('ok')
+    expect(useTableStore.getState().rev).toBe(5)
   })
 
   it('ends the table with a reason', () => {

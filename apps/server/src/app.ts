@@ -13,6 +13,9 @@ import { registerErrorHandler } from './http/errors'
 import { healthRoutes } from './http/health'
 import { joinRoutes } from './http/join'
 import { sceneRoutes } from './http/scenes'
+import { recapRoutes } from './http/recap'
+import { totpRoutes } from './http/totp'
+import { transferRoutes } from './http/transfer'
 import { sessionRoutes } from './http/sessions'
 import { turnRoutes } from './http/turn'
 import { attachRealtime } from './realtime/io'
@@ -88,6 +91,9 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(sceneRoutes, { prefix: '/api' })
   await app.register(assetRoutes, { prefix: '/api' })
   await app.register(sessionRoutes, { prefix: '/api' })
+  await app.register(recapRoutes, { prefix: '/api' })
+  await app.register(transferRoutes, { prefix: '/api' })
+  await app.register(totpRoutes, { prefix: '/api' })
   await app.register(joinRoutes, { prefix: '/api' })
   await app.register(turnRoutes, { prefix: '/api' })
 

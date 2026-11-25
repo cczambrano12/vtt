@@ -19,6 +19,8 @@ export type TableStageProps = {
   walls: Wall[]
   lights: Light[]
   playerPreview?: boolean
+  /** Token whose turn it is in combat (ringed on the map). */
+  currentTurn?: string | null
   wallDebug?: boolean
   selectedIds: string[]
   isGm: boolean
@@ -114,6 +116,7 @@ export function TableStage(props: TableStageProps) {
         stage.setWalls(latest.current.walls)
         stage.setLights(latest.current.lights)
         stage.setPlayerPreview(latest.current.playerPreview ?? false)
+        stage.setCurrentTurn(latest.current.currentTurn ?? null)
         stage.setSelection(latest.current.selectedIds)
         stage.setTool(latest.current.tool)
         stage.setWallDebug(latest.current.wallDebug ?? false)
@@ -159,6 +162,10 @@ export function TableStage(props: TableStageProps) {
   useEffect(() => {
     stageRef.current?.setPlayerPreview(props.playerPreview ?? false)
   }, [props.playerPreview])
+
+  useEffect(() => {
+    stageRef.current?.setCurrentTurn(props.currentTurn ?? null)
+  }, [props.currentTurn])
 
   useEffect(() => {
     stageRef.current?.setSelection(props.selectedIds)

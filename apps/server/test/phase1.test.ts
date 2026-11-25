@@ -444,4 +444,21 @@ describe('Phase 1 HTTP surface', () => {
     expect(response.statusCode).toBe(200)
     expect(response.json()).toEqual({ enabled: false, ttl: 0, iceServers: [] })
   })
+  it('answers 415, not 500, for an image whose header is fine but data is damaged', async () => {
+    // A real-world reproducer: the header (and so the metadata) reads fine,
+    // the compressed pixel data does not ("libpng read error").
+    const damaged = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAI0lEQVR42mP8z8Dwn4EIwDiqkL4K/zMw/P/PwMAwqoAeAAC9OAp/qvCHOgAAAABJRU5ErkJggg==',
+      'base64',
+    )
+    const form = multipart('broken.png', 'image/png', damaged)
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/campaigns/${campaignId}/assets?kind=handout`,
+      headers: { ...gm(), 'content-type': form.contentType },
+      payload: form.body,
+    })
+    expect(response.statusCode).toBe(415)
+    expect(response.json().code).toBe('unsupported_image')
+  })
 })

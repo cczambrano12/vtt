@@ -10,17 +10,22 @@ static-auth-secret={{TURN_SECRET}}
 # A narrow relay range: forward exactly these UDP ports on the router.
 min-port=49160
 max-port=49200
-# Caddy's certificate for {{HOST}}, reused for TURN over TLS (5349).
+# Caddy's certificate for {{HOST}} (renewed by Caddy), reused for TURN over TLS (5349).
+# coturn reads it at start: restart coturn after a renewal (every ~60 days).
 cert={{CADDY_CERT_DIR}}/{{HOST}}.crt
 pkey={{CADDY_CERT_DIR}}/{{HOST}}.key
-no-cli
+# The admin CLI is off by default in coturn 4.19+ (no-cli is deprecated).
 no-multicast-peers
 stale-nonce=600
 user-quota=12
 total-quota=120
+# Behind the home router coturn only sees its LAN address; it must advertise the
+# public one or remote players get relay addresses they cannot reach. If your
+# public IP changes, rerun `pnpm setup-host` and restart coturn (preflight checks).
+{{EXTERNAL_IP}}
 # Never relay into private networks: TURN must not become a door into the LAN.
 # The one exception is this laptop's own LAN address, where the GM's browser lives.
-no-loopback-peers
+# (Loopback peers are refused by default.)
 denied-peer-ip=0.0.0.0-0.255.255.255
 denied-peer-ip=10.0.0.0-10.255.255.255
 denied-peer-ip=100.64.0.0-100.127.255.255

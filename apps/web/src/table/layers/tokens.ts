@@ -15,6 +15,7 @@ export type TokenView = {
   label: Text
   badge: Text
   lock: Text
+  hpBar: Graphics
   /** Style signature; lets us skip redraws on pure moves. */
   signature: string
   artAssetId: string | null
@@ -24,8 +25,17 @@ const TOKEN_TEXTURE_LIMIT = 96
 const REMOTE_PREVIEW_MS = 1400
 const DEG_TO_RAD = Math.PI / 180
 
-const styleSignature = (token: Token): string =>
+/** HP and max HP from the token's stats, or null when it has none. */
+export function hitPoints(token: Token): { hp: number; max: number } | null {
+  const hp = Number(token.stats.hp)
+  const max = Number(token.stats.maxHp)
+  if (!Number.isFinite(hp) || !Number.isFinite(max) || max <= 0) return null
+  return { hp: Math.max(0, Math.min(hp, max)), max }
+}
+
+const styleSignature = (token: Token, showHp: boolean): string =>
   [
+    showHp ? `${token.stats.hp ?? ''}/${token.stats.maxHp ?? ''}` : '-',
     token.w,
     token.h,
     token.rotation,
@@ -57,8 +67,19 @@ export class TokenLayer {
     private readonly onChange: () => void,
     private readonly isDragging: (id: string) => boolean,
     private readonly isDestroyed: () => boolean,
+    /** Who may see whose HP: the GM sees all, players their party and themselves. */
+    private showHp: (token: Token) => boolean = () => false,
   ) {
     this.container.sortableChildren = true
+  }
+
+  /** Permissions changed (seat resolved, GM preview): restyle every bar. */
+  setHpRule(rule: (token: Token) => boolean): void {
+    this.showHp = rule
+    for (const view of this.views.values()) {
+      view.signature = styleSignature(view.token, rule(view.token))
+      this.styleView(view)
+    }
   }
 
   get textureCount(): number {
@@ -89,7 +110,7 @@ export class TokenLayer {
       view.token = token
       view.root.zIndex = token.z
       if (changed) {
-        const signature = styleSignature(token)
+        const signature = styleSignature(token, this.showHp(token))
         if (signature !== view.signature) {
           view.signature = signature
           this.styleView(view)
@@ -186,6 +207,7 @@ export class TokenLayer {
       text: '',
       style: { fontFamily: font, fontSize: 18, fill: '#f3f3fa' },
     })
+    const hpBar = new Graphics()
     const lock = new Text({
       text: 'L',
       style: { fontFamily: font, fontSize: 14, fontWeight: '700', fill: '#1a1405' },
@@ -200,7 +222,7 @@ export class TokenLayer {
     lock.anchor.set(0.5)
 
     root.eventMode = 'none'
-    root.addChild(shadow, disc, art, mask, label, badge, lock)
+    root.addChild(shadow, disc, art, mask, label, badge, lock, hpBar)
 
     const view: TokenView = {
       token,
@@ -212,7 +234,8 @@ export class TokenLayer {
       label,
       badge,
       lock,
-      signature: styleSignature(token),
+      hpBar,
+      signature: styleSignature(token, this.showHp(token)),
       artAssetId: null,
     }
     this.styleView(view)
@@ -250,6 +273,8 @@ export class TokenLayer {
     view.lock.style.fontSize = Math.max(8, Math.round(radius * 0.42))
     view.lock.position.set(-radius * 0.72, -radius * 0.72)
 
+    this.drawHp(view, radius)
+
     view.root.rotation = token.rotation * DEG_TO_RAD
     view.root.alpha = 1
 
@@ -258,6 +283,31 @@ export class TokenLayer {
       view.label.visible = true
     }
     this.layoutArt(view)
+  }
+
+  /** A bar under the token: green, then amber below half, red below a quarter. */
+  private drawHp(view: TokenView, radius: number): void {
+    const bar = view.hpBar
+    bar.clear()
+    const points = this.showHp(view.token) ? hitPoints(view.token) : null
+    if (!points) return
+    const width = radius * 1.8
+    const height = Math.max(5, radius * 0.16)
+    const x = -width / 2
+    const y = radius + height * 0.6
+    const ratio = points.hp / points.max
+    const color = ratio > 0.5 ? 0x4fbf7a : ratio > 0.25 ? 0xe6c65a : 0xe05252
+    bar.roundRect(x, y, width, height, height / 2).fill({ color: 0x0b0b10, alpha: 0.85 })
+    if (ratio > 0) {
+      bar.roundRect(x, y, Math.max(height, width * ratio), height, height / 2).fill({ color })
+    }
+    bar.roundRect(x, y, width, height, height / 2).stroke({
+      width: Math.max(1, height * 0.15),
+      color: points.hp === 0 ? 0xe05252 : 0x000000,
+      alpha: 0.8,
+    })
+    // The bar must not rotate with the token art.
+    bar.rotation = -view.token.rotation * DEG_TO_RAD
   }
 
   private layoutArt(view: TokenView): void {

@@ -73,6 +73,8 @@ export const sessions = sqliteTable(
     status: text('status').notNull().default('live'),
     /** Monotonic patch revision. Persisted so it never regresses across restarts. */
     rev: integer('rev').notNull().default(0),
+    /** Combat tracker and the shown handout (`SessionState`), persisted with each change. */
+    state: text('state', { mode: 'json' }).$type<unknown>().notNull().default({}),
     createdAt: integer('created_at').notNull().$defaultFn(now),
     endedAt: integer('ended_at'),
   },
@@ -222,6 +224,8 @@ export const chatMessages = sqliteTable(
     memberId: text('member_id').notNull(),
     body: text('body').notNull(),
     rollId: text('roll_id'),
+    /** GM-only message (seen by the GM and the sender). */
+    whisper: integer('whisper', { mode: 'boolean' }).notNull().default(false),
     createdAt: integer('created_at').notNull().$defaultFn(now),
   },
   (t) => [index('chat_session_idx').on(t.sessionId)],
@@ -231,6 +235,12 @@ export const users = sqliteTable('users', {
   id: text('id').primaryKey(),
   name: text('name').notNull().unique(),
   passwordHash: text('password_hash').notNull(),
+  /** TOTP secret, sealed with the app secret; null when two-factor is off. */
+  totpSecret: text('totp_secret'),
+  /** A secret being enrolled, confirmed by the first valid code. */
+  totpPending: text('totp_pending'),
+  /** Last accepted time step: a code is never accepted twice. */
+  totpLastStep: integer('totp_last_step'),
   createdAt: integer('created_at').notNull().$defaultFn(now),
 })
 
@@ -247,4 +257,19 @@ export const authSessions = sqliteTable(
     lastSeen: integer('last_seen').notNull(),
   },
   (t) => [index('auth_sessions_user_idx').on(t.userId)],
+)
+
+/** Single-use TOTP recovery codes, stored as SHA-256 hashes. */
+export const recoveryCodes = sqliteTable(
+  'recovery_codes',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    codeHash: text('code_hash').notNull(),
+    usedAt: integer('used_at'),
+    createdAt: integer('created_at').notNull().$defaultFn(now),
+  },
+  (t) => [index('recovery_codes_user_idx').on(t.userId)],
 )

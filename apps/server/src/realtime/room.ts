@@ -1,10 +1,23 @@
-import type { Light, Member, PatchOp, RollResult, Scene, Snapshot, Token, Wall } from '@vtt/shared'
+import {
+  SessionState,
+  type ChatMessage,
+  type Light,
+  type Member,
+  type PatchOp,
+  type RollResult,
+  type Scene,
+  type Snapshot,
+  type Token,
+  type Wall,
+} from '@vtt/shared'
 import { newId } from '@vtt/shared'
 import { and, desc, eq, isNull } from 'drizzle-orm'
 import { db } from '../db/client'
-import { toLight, toMember, toRoll, toScene, toToken, toWall } from '../db/mappers'
+import { VisibilityTracker } from './visibility'
+import { toChat, toLight, toMember, toRoll, toScene, toToken, toWall } from '../db/mappers'
 import {
   campaigns as campaignsTable,
+  chatMessages as chatTable,
   lights as lightsTable,
   rolls as rollsTable,
   members as membersTable,
@@ -39,6 +52,12 @@ export class SessionRoom {
   private readonly seats = new Map<string, SocketSeat>()
   /** Socket id of the GM currently sharing their screen, if any. Not persisted. */
   sharer: string | null = null
+  /** Combat tracker and shown handout, persisted on `sessions.state`. */
+  state: SessionState = { combat: null, handout: null }
+  /** Bumped by every wall change; visibility caches key on it. */
+  wallsVersion = 0
+  /** What each player is allowed to see, and what they were last sent. */
+  readonly visibility = new VisibilityTracker()
 
   private constructor(
     readonly sessionId: string,
@@ -97,7 +116,7 @@ export class SessionRoom {
       .where(eq(campaignsTable.id, session.campaignId))
       .get()
 
-    return new SessionRoom(
+    const room = new SessionRoom(
       sessionId,
       session.campaignId,
       campaign?.systemId ?? 'shadowdark',
@@ -108,6 +127,9 @@ export class SessionRoom {
       wallRows.map(toWall),
       lightRows.map(toLight),
     )
+    const parsed = SessionState.safeParse(session.state ?? {})
+    room.state = parsed.success ? parsed.data : { combat: null, handout: null }
+    return room
   }
 
   /* ------------------------------ members ------------------------------- */
@@ -176,7 +198,25 @@ export class SessionRoom {
       isGm,
       selfMemberId,
       recentRolls: this.recentRolls(selfMemberId, isGm),
+      recentChat: this.recentChat(selfMemberId, isGm),
+      state: this.state,
     }
+  }
+
+  /** The last chat messages this member may see: whispers only for the GM and the sender. */
+  recentChat(selfMemberId: string, isGm: boolean, limit = 100): ChatMessage[] {
+    const rows = db
+      .select()
+      .from(chatTable)
+      .where(eq(chatTable.sessionId, this.sessionId))
+      .orderBy(desc(chatTable.createdAt), desc(chatTable.id))
+      .limit(limit * 2)
+      .all()
+    return rows
+      .map(toChat)
+      .filter((message) => !message.whisper || isGm || message.memberId === selfMemberId)
+      .slice(0, limit)
+      .reverse()
   }
 
   /** The last rolls this member may see: secret ones only for the GM and the roller. */
@@ -215,6 +255,11 @@ export class SessionRoom {
           else if (op.coll === 'scene') {
             this.writeScene(tx, op.data as Scene)
             sceneWritten = true
+          } else if (op.coll === 'session') {
+            tx.update(sessionsTable)
+              .set({ state: op.data })
+              .where(eq(sessionsTable.id, this.sessionId))
+              .run()
           }
         } else if (op.coll === 'tokens') {
           tx.delete(tokensTable).where(eq(tokensTable.id, op.id)).run()
@@ -239,6 +284,8 @@ export class SessionRoom {
         else if (op.coll === 'walls') this.walls.set(op.id, op.data as Wall)
         else if (op.coll === 'lights') this.lights.set(op.id, op.data as Light)
         else if (op.coll === 'scene') this.scene = op.data as Scene
+        else if (op.coll === 'session') this.state = op.data as SessionState
+        if (op.coll === 'walls') this.wallsVersion += 1
       } else if (op.coll === 'tokens') {
         this.tokens.delete(op.id)
       } else if (op.coll === 'walls') {

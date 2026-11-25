@@ -55,7 +55,6 @@ pnpm setup-host --init --host mygame.duckdns.org  # writes .env (random secrets,
 
 ```bash
 cp deploy/generated/Caddyfile /opt/homebrew/etc/Caddyfile && brew services restart caddy
-mkdir -p ~/.local/share && ln -sfn "~/Library/Application Support/Caddy/certificates/…/mygame.duckdns.org" ~/.local/share/vtt-caddy-certs
 cp deploy/generated/turnserver.conf /opt/homebrew/etc/turnserver.conf && brew services restart coturn
 cp deploy/generated/com.vtt.*.plist ~/Library/LaunchAgents/
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.vtt.app.plist      # the app, at login
@@ -74,12 +73,17 @@ mangles the UDP port range. Screen share then fails exactly when NAT traversal m
 Templates live in `deploy/templates/`; rendered files in `deploy/generated/` (gitignored, since
 `turnserver.conf` carries the TURN secret).
 
-- **Caddyfile**: TLS for the host, `reverse_proxy 127.0.0.1:3000`, 60 MB request bodies, HSTS,
+- **Caddyfile**: TLS for the host, `reverse_proxy 127.0.0.1:3000`, 60 MB request bodies (520 MB
+  for campaign imports only), HSTS,
   `nosniff`, `no-referrer`, a `Permissions-Policy` that allows only `display-capture`, rolled
   JSON logs. Caddy upgrades WebSockets on its own and sets `X-Forwarded-For`, which the app trusts
   only from loopback.
-- **turnserver.conf**: `use-auth-secret` with the same secret as `.env`, relay ports
-  49160–49200, Caddy's certificate for TURN over TLS on 5349 (through a space-free symlink),
+- **turnserver.conf**: `external-ip=<public>/<LAN>` (coturn must advertise the public address;
+  rerun `pnpm setup-host` and restart coturn if your public IP changes — preflight checks),
+  `use-auth-secret` with the same secret as `.env`, relay ports
+  49160–49200, Caddy's certificate for TURN over TLS on 5349 (read from
+  `/opt/homebrew/var/lib/caddy/…`, where `brew services` keeps Caddy's data; restart coturn after
+  Caddy renews it),
   quotas, and **no relaying into private networks** (`denied-peer-ip` for 10/8, 172.16/12,
   192.168/16, loopback, link-local, CGNAT and IPv6 ULA) except this laptop's own LAN address.
   Without that, anyone with credentials could use coturn to reach devices on your home network.
@@ -207,6 +211,7 @@ when the app starts; campaigns, scenes and sessions are never pruned.
 | Players get "not secure" / no join | Cert not issued, port 80 blocked | `pnpm preflight`; check `logs` and Caddy's log; verify the DNS A record |
 | Preflight: "public URL reaches a different server" | DNS points elsewhere, or another machine answers on 443 | Update DuckDNS; check the router forwards to this laptop's reserved LAN address |
 | Preflight: "TURN_SECRET differs" | `.env` and `turnserver.conf` drifted | Rerun `pnpm setup-host`, reinstall `turnserver.conf`, restart coturn |
+| Preflight: "coturn advertises 192.168…" | `external-ip` missing or stale (public IP changed) | Rerun `pnpm setup-host`, reinstall `turnserver.conf`, restart coturn |
 | Page loads, socket never connects | Proxy not passing upgrade | Caddy `reverse_proxy` only; remove any extra `handle` that strips headers |
 | Socket connects then drops every ~60 s | Idle timeout at router/ISP | Caddy keeps WSS alive; check router ALG/firewall |
 | "Slow down" errors for everyone | All traffic appears to come from one IP | Caddy must sit in front (it sets `X-Forwarded-For`); never expose port 3000 |
@@ -229,6 +234,9 @@ when the app starts; campaigns, scenes and sessions are never pruned.
   `connect-src 'self'` and the app's own `wss://` origin, `frame-ancestors 'none'`,
   `object-src 'none'`, and no third-party origins anywhere. The E2E suite runs in production mode,
   so a CSP violation fails the build.
+- **Two-factor:** turn it on from the campaigns page (any authenticator app); save the recovery
+  codes. Recommended for any table reachable from the internet.
+- **Hidden information:** players are only sent the tokens they can see.
 - **Auth:** GM password with scrypt (OWASP parameters), server-side sessions, `httpOnly`
   `SameSite=Lax` cookies, `Secure` over HTTPS. Players: 128-bit invite codes, hashed at rest,
   24 h TTL, usage caps, revocable; kicked seats are refused at the socket, at join and for TURN.
@@ -242,4 +250,5 @@ when the app starts; campaigns, scenes and sessions are never pruned.
   fonts, analytics or STUN servers.
 - **Secrets:** `.env` mode 600 (preflight checks); generated `turnserver.conf` mode 600; nothing
   secret in the client bundle; the DuckDNS agent reads its token from `.env` at run time.
-- **Next:** TOTP for the GM login (Phase 9).
+- **Imports:** campaign archives are checked entry by entry (sizes, CRCs, names, content hashes)
+  before anything is written.

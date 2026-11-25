@@ -17,6 +17,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import path from 'node:path'
+import { isIP } from 'node:net'
 import { connect } from 'node:tls'
 import { fileURLToPath } from 'node:url'
 import { turnCredentials } from '../apps/server/src/lib/turn-credentials'
@@ -319,6 +320,17 @@ async function turnChecks(host: string, secret: string) {
     // The exact credentials /api/turn would mint, so a pass here means browsers will pass too.
     const { username, credential } = turnCredentials(secret, 'preflight', 600)
     const allocation = await turnAllocate(host, 3478, username, credential, 4000)
+    // The relay address coturn hands out must be the public one, or remote
+    // players get a LAN address they cannot reach.
+    const expected = await resolve4(host).catch(() => [] as string[])
+    const relayed = allocation.relayed?.address
+    if (relayed && expected.length && !expected.includes(relayed)) {
+      add(
+        'fail',
+        'TURN relay',
+        `coturn advertises ${relayed}, but ${host} is ${expected.join(', ')}; rerun \`pnpm setup-host\` and restart coturn (external-ip)`,
+      )
+    }
     add(
       'ok',
       'TURN auth',
@@ -329,9 +341,12 @@ async function turnChecks(host: string, secret: string) {
   }
 }
 
+/** SNI only for names: Node refuses an IP address as TLS servername. */
+const sni = (host: string) => (isIP(host) ? {} : { servername: host })
+
 function certificateDaysLeft(host: string): Promise<{ days: number | null; error: string }> {
   return new Promise((done) => {
-    const socket = connect({ host, port: 443, servername: host, timeout: 5000 }, () => {
+    const socket = connect({ host, port: 443, ...sni(host), timeout: 5000 }, () => {
       const cert = socket.getPeerCertificate()
       socket.end()
       if (!cert?.valid_to) {
@@ -353,7 +368,7 @@ function certificateDaysLeft(host: string): Promise<{ days: number | null; error
 
 function tlsReachable(host: string, port: number): Promise<boolean> {
   return new Promise((done) => {
-    const socket = connect({ host, port, servername: host, timeout: 4000 }, () => {
+    const socket = connect({ host, port, ...sni(host), timeout: 4000 }, () => {
       socket.end()
       done(true)
     })

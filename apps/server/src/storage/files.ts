@@ -33,7 +33,7 @@ export const thumbFilePath = (sha: string) => path.join(env.thumbsDir, `${sha}.w
 export const previewFilePath = (sha: string) => path.join(env.uploadsDir, `${sha}.preview.webp`)
 export const tileDirPath = (sha: string) => path.join(env.tilesDir, sha)
 
-function writeAtomic(target: string, data: Buffer): void {
+export function writeAtomic(target: string, data: Buffer): void {
   mkdirSync(path.dirname(target), { recursive: true })
   const temp = `${target}.${process.pid}.${Date.now()}.tmp`
   writeFileSync(temp, data)
@@ -57,10 +57,18 @@ export async function processImage(input: Buffer): Promise<ProcessedImage> {
     throw new AppError(415, 'unsupported_image', 'Use a PNG, JPEG, WebP, AVIF, GIF or TIFF image.')
   }
 
-  const { data, info } = await sharp(input)
-    .rotate()
-    .webp({ quality: 84, effort: 4 })
-    .toBuffer({ resolveWithObject: true })
+  // The header can be fine while the pixel data is not (truncated or
+  // corrupt files): that is a bad upload (415), not a server error.
+  let encoded: { data: Buffer; info: { width: number; height: number; size: number } }
+  try {
+    encoded = await sharp(input, { limitInputPixels: 160_000_000, failOn: 'error' })
+      .rotate()
+      .webp({ quality: 84, effort: 4 })
+      .toBuffer({ resolveWithObject: true })
+  } catch {
+    throw new AppError(415, 'unsupported_image', 'That image is damaged and could not be read.')
+  }
+  const { data, info } = encoded
 
   const width = info.width
   const height = info.height

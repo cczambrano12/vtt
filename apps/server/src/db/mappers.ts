@@ -3,6 +3,7 @@ import type {
   Campaign,
   Light,
   Member,
+  ChatMessage,
   RollDie,
   RollResult,
   Scene,
@@ -14,6 +15,7 @@ import type { InferSelectModel } from 'drizzle-orm'
 import type {
   assets,
   campaigns,
+  chatMessages,
   lights,
   members,
   rolls,
@@ -32,6 +34,18 @@ type TokenRow = InferSelectModel<typeof tokens>
 type WallRow = InferSelectModel<typeof walls>
 type LightRow = InferSelectModel<typeof lights>
 type RollRow = InferSelectModel<typeof rolls>
+type ChatRow = InferSelectModel<typeof chatMessages>
+
+export function toChat(row: ChatRow): ChatMessage {
+  return {
+    id: row.id,
+    sessionId: row.sessionId,
+    memberId: row.memberId,
+    body: row.body,
+    whisper: row.whisper,
+    at: row.createdAt,
+  }
+}
 
 /** What `rolls.results` holds: everything about a roll that is not its own column. */
 export type StoredRoll = { dice: RollDie[]; modifier: number; label: string; theme: string }

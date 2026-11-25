@@ -25,6 +25,9 @@ import { Toolbar } from '../table/Toolbar'
 import { useDice } from '../dice/state'
 import { DiceCards } from '../table/DiceCards'
 import { DiceTray } from '../table/DiceTray'
+import { ChatPanel } from '../table/ChatPanel'
+import { HandoutView, HandoutsPanel } from '../table/Handouts'
+import { InitiativePanel } from '../table/InitiativePanel'
 import { LightPanel } from '../table/LightPanel'
 import { ShareBar, ShareView } from '../table/ShareBar'
 import { WallPanel } from '../table/WallPanel'
@@ -122,6 +125,9 @@ function TableScreen({
   const walls = useTableStore((state) => state.walls)
   const lights = useTableStore((state) => state.lights)
   const rolls = useTableStore((state) => state.rolls)
+  const chat = useTableStore((state) => state.chat)
+  const sessionState = useTableStore((state) => state.sessionState)
+  const combat = sessionState.combat
   const diceOpen = useDice((state) => state.trayOpen)
   const members = useTableStore((state) => state.members)
   const online = useTableStore((state) => state.online)
@@ -306,6 +312,7 @@ function TableScreen({
           walls={wallList}
           lights={lightList}
           playerPreview={playerPreview}
+          currentTurn={combat?.entries[combat.turn]?.tokenId ?? null}
           wallDebug={wallDebug}
           selectedIds={selectedIds}
           isGm={isGm}
@@ -356,6 +363,12 @@ function TableScreen({
           isGm={isGm}
           diceOpen={diceOpen}
           onDice={() => useDice.getState().setTray(!diceOpen)}
+          combatActive={combat !== null}
+          onCombat={() =>
+            sendIntent('combat:start', {
+              tokenIds: selectedIds.length > 0 ? selectedIds : tokenList.map((token) => token.id),
+            })
+          }
           onTool={setTool}
           onFit={() => stageRef.current?.fit()}
           onZoomIn={() => stageRef.current?.zoomBy(1.2)}
@@ -377,6 +390,17 @@ function TableScreen({
           />
         )}
         <DiceCards rolls={rolls} members={members} />
+        {combat && (
+          <InitiativePanel
+            combat={combat}
+            tokens={tokens}
+            isGm={isGm}
+            selfMemberId={selfMemberId}
+            selectedIds={selectedIds}
+            flush={!sidebarOpen}
+          />
+        )}
+        <HandoutView handout={sessionState.handout} memberToken={memberToken} isGm={isGm} />
         {isGm && <ShareBar members={members} />}
         <ShareView />
 
@@ -391,6 +415,16 @@ function TableScreen({
             center={centerFor}
             onClose={() => setSidebarOpen(false)}
             online={online}
+            chatPanel={
+              <ChatPanel
+                chat={chat}
+                rolls={rolls}
+                members={members}
+                isGm={isGm}
+                sessionId={sessionId}
+              />
+            }
+            handoutsPanel={<HandoutsPanel scene={scene} shown={sessionState.handout} />}
             lightingPanel={
               isGm ? (
                 <LightingPanel scene={scene} preview={playerPreview} onPreview={setPlayerPreview} />

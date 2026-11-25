@@ -6,7 +6,12 @@ import {
   getSystem,
   IntentPayloads,
   parseFormula,
+  type ChatMessage,
+  type Combat,
+  type CombatEntry,
+  orderCombat,
   type RollResult,
+  type SessionState,
   PLAYER_LIGHT_MAX_FEET,
   newId,
   type PatchOp,
@@ -25,12 +30,14 @@ import {
   assets,
   lights as lightsTable,
   members as membersTable,
+  chatMessages as chatTable,
   rolls as rollsTable,
   walls as wallsTable,
 } from '../db/schema'
 import { toRoll, type StoredRoll } from '../db/mappers'
 import { IntentError } from './errors'
 import type { SessionRoom } from './room'
+import { publish } from './visibility'
 import type { SocketIdentity } from './identity'
 import type { VttIoServer, VttSocket } from './types'
 
@@ -61,7 +68,9 @@ function bucket(limit: number, windowMs: number): () => boolean {
   }
 }
 
-const ROOM_MUTATION_KEYS = new Set(['name', 'rotation', 'conditions', 'light'])
+// What a player may change on a token they own: its look, its light, and its
+// stats (HP and the rest of their own character).
+const ROOM_MUTATION_KEYS = new Set(['name', 'rotation', 'conditions', 'light', 'stats'])
 
 export function registerIntents(ctx: IntentContext): void {
   const { io, socket, room, identity, log } = ctx
@@ -125,8 +134,8 @@ export function registerIntents(ctx: IntentContext): void {
   }
 
   function emitPatch(ops: PatchOp[]): void {
-    const rev = room.commit(ops)
-    io.to(room.name).emit('patch', { rev, ops })
+    // Each socket gets its own copy: players only see tokens they can see.
+    publish(io, room, ops)
   }
 
   function assertAsset(assetId: string | null | undefined): void {
@@ -399,6 +408,51 @@ export function registerIntents(ctx: IntentContext): void {
 
   /* --------------------------------- dice --------------------------------- */
 
+  /** Rolls on the server (the only source of truth for numbers) and stores the result. */
+  function createRoll(
+    memberId: string,
+    parsed: ReturnType<typeof parseFormula>,
+    label: string,
+    secret: boolean,
+    requestId: string = newId('req'),
+  ): RollResult {
+    const result = evaluateFormula(parsed, (sides) => randomInt(1, sides + 1))
+    const roll: RollResult = {
+      id: newId('rol'),
+      sessionId: room.sessionId,
+      memberId,
+      formula: parsed.text,
+      label,
+      dice: result.dice,
+      modifier: result.modifier,
+      total: result.total,
+      secret,
+      theme: room.members.get(memberId)?.diceTheme ?? 'ruby',
+      requestId,
+      at: Date.now(),
+    }
+    const stored: StoredRoll = {
+      dice: roll.dice,
+      modifier: roll.modifier,
+      label: roll.label,
+      theme: roll.theme,
+    }
+    db.insert(rollsTable)
+      .values({
+        id: roll.id,
+        sessionId: roll.sessionId,
+        memberId: roll.memberId,
+        requestId: roll.requestId,
+        formula: roll.formula,
+        results: stored,
+        total: roll.total,
+        secret: roll.secret,
+        createdAt: roll.at,
+      })
+      .run()
+    return roll
+  }
+
   /** Public rolls go to the room; secret ones to the GM's sockets and the roller's. */
   function deliverRoll(roll: RollResult): void {
     if (!roll.secret) {
@@ -441,42 +495,7 @@ export function registerIntents(ctx: IntentContext): void {
         if (error instanceof FormulaError) throw new IntentError('invalid', error.message)
         throw error
       }
-      // The only source of truth for the numbers: a CSPRNG on the server.
-      const result = evaluateFormula(parsed, (sides) => randomInt(1, sides + 1))
-      const roll: RollResult = {
-        id: newId('rol'),
-        sessionId: room.sessionId,
-        memberId: self,
-        formula: parsed.text,
-        label: payload.label.trim(),
-        dice: result.dice,
-        modifier: result.modifier,
-        total: result.total,
-        secret: payload.secret,
-        theme: room.members.get(self)?.diceTheme ?? 'ruby',
-        requestId: payload.requestId,
-        at: Date.now(),
-      }
-      const stored: StoredRoll = {
-        dice: roll.dice,
-        modifier: roll.modifier,
-        label: roll.label,
-        theme: roll.theme,
-      }
-      db.insert(rollsTable)
-        .values({
-          id: roll.id,
-          sessionId: roll.sessionId,
-          memberId: roll.memberId,
-          requestId: roll.requestId,
-          formula: roll.formula,
-          results: stored,
-          total: roll.total,
-          secret: roll.secret,
-          createdAt: roll.at,
-        })
-        .run()
-      deliverRoll(roll)
+      deliverRoll(createRoll(self, parsed, payload.label.trim(), payload.secret, payload.requestId))
     },
     rollBudget,
   )
@@ -517,6 +536,205 @@ export function registerIntents(ctx: IntentContext): void {
     },
     rtcBudget,
   )
+
+  /* -------------------------------- combat -------------------------------- */
+
+  const chatBudget = bucket(10, 10_000)
+
+  function saveState(patch: Partial<SessionState>): void {
+    const next: SessionState = { ...room.state, ...patch }
+    emitPatch([{ op: 'put', coll: 'session', id: room.sessionId, data: next }])
+  }
+
+  function requireCombat(): Combat {
+    if (!room.state.combat) throw new IntentError('invalid', 'No combat is running.')
+    return room.state.combat
+  }
+
+  /**
+   * Re-sorts entries into turn order. Before anyone has acted (round 1, first
+   * turn) the top of the new order goes first; afterwards the entry that is
+   * acting stays the current one.
+   */
+  function reorder(combat: Combat, entries: CombatEntry[]): Combat {
+    const ordered = orderCombat(entries)
+    if (combat.round === 1 && combat.turn === 0) return { ...combat, entries: ordered, turn: 0 }
+    const current = combat.entries[combat.turn]?.id
+    const turn = Math.max(
+      0,
+      ordered.findIndex((entry) => entry.id === current),
+    )
+    return { ...combat, entries: ordered, turn: Math.min(turn, Math.max(0, ordered.length - 1)) }
+  }
+
+  const entryFor = (token: Token): CombatEntry => ({
+    id: newId('cbt'),
+    tokenId: token.id,
+    name: token.name,
+    // A token a player controls fights with the party, whatever its kind.
+    side: token.kind === 'pc' || token.ownerMemberId !== null ? 'party' : 'foes',
+    initiative: null,
+  })
+
+  const ownsEntry = (entry: CombatEntry | undefined) =>
+    entry?.tokenId !== null &&
+    entry?.tokenId !== undefined &&
+    room.tokens.get(entry.tokenId)?.ownerMemberId === memberId
+
+  on('combat:start', (payload) => {
+    requireGm()
+    const tokens = payload.tokenIds
+      .map((id) => room.tokens.get(id))
+      .filter((token): token is Token => token !== undefined)
+    if (tokens.length === 0) throw new IntentError('invalid', 'Pick the tokens that fight.')
+    saveState({ combat: { round: 1, turn: 0, entries: orderCombat(tokens.map(entryFor)) } })
+  })
+
+  on('combat:end', () => {
+    requireGm()
+    saveState({ combat: null })
+  })
+
+  on('combat:add', (payload) => {
+    requireGm()
+    const combat = requireCombat()
+    const token = room.tokens.get(payload.tokenId)
+    if (!token) throw new IntentError('not_found', 'That token no longer exists.')
+    if (combat.entries.some((entry) => entry.tokenId === token.id)) return
+    saveState({ combat: reorder(combat, [...combat.entries, entryFor(token)]) })
+  })
+
+  on('combat:remove', (payload) => {
+    requireGm()
+    const combat = requireCombat()
+    const index = combat.entries.findIndex((entry) => entry.id === payload.entryId)
+    if (index < 0) return
+    const entries = combat.entries.filter((entry) => entry.id !== payload.entryId)
+    if (entries.length === 0) {
+      saveState({ combat: null })
+      return
+    }
+    const turn = index < combat.turn ? combat.turn - 1 : Math.min(combat.turn, entries.length - 1)
+    saveState({ combat: { ...combat, entries, turn } })
+  })
+
+  on('combat:set', (payload) => {
+    requireGm()
+    const combat = requireCombat()
+    const entries = combat.entries.map((entry) =>
+      entry.id === payload.entryId ? { ...entry, initiative: payload.initiative } : entry,
+    )
+    saveState({ combat: reorder(combat, entries) })
+  })
+
+  on(
+    'combat:roll',
+    (payload) => {
+      const self = requireMemberId()
+      const combat = requireCombat()
+      let targets: CombatEntry[]
+      let label: string
+      if (payload.side) {
+        // Shadowdark: the GM rolls once for all the monsters.
+        requireGm()
+        targets = combat.entries.filter((entry) => entry.side === payload.side)
+        label = payload.side === 'foes' ? 'Initiative: foes' : 'Initiative: party'
+      } else {
+        const entry = combat.entries.find((candidate) => candidate.id === payload.entryId)
+        if (!entry) throw new IntentError('not_found', 'That combatant is gone.')
+        if (!isGm && !ownsEntry(entry)) {
+          throw new IntentError('forbidden', 'You can only roll for your own character.')
+        }
+        targets = [entry]
+        label = `Initiative: ${entry.name}`
+      }
+      if (targets.length === 0) return
+      const modifier = payload.modifier
+      const formula = modifier ? `1d20${modifier > 0 ? '+' : ''}${modifier}` : '1d20'
+      const roll = createRoll(self, parseFormula(formula), label, false)
+      deliverRoll(roll)
+      const ids = new Set(targets.map((entry) => entry.id))
+      const entries = combat.entries.map((entry) =>
+        ids.has(entry.id) ? { ...entry, initiative: roll.total } : entry,
+      )
+      saveState({ combat: reorder(combat, entries) })
+    },
+    rollBudget,
+  )
+
+  on('combat:next', () => {
+    const combat = requireCombat()
+    if (!isGm && !ownsEntry(combat.entries[combat.turn])) {
+      throw new IntentError('forbidden', 'It is not your turn.')
+    }
+    const last = combat.turn >= combat.entries.length - 1
+    saveState({
+      combat: { ...combat, turn: last ? 0 : combat.turn + 1, round: combat.round + (last ? 1 : 0) },
+    })
+  })
+
+  on('combat:prev', () => {
+    requireGm()
+    const combat = requireCombat()
+    if (combat.turn > 0) saveState({ combat: { ...combat, turn: combat.turn - 1 } })
+    else if (combat.round > 1) {
+      saveState({ combat: { ...combat, round: combat.round - 1, turn: combat.entries.length - 1 } })
+    }
+  })
+
+  /* ------------------------------ chat & handouts --------------------------- */
+
+  on(
+    'chat:send',
+    (payload) => {
+      const self = requireMemberId()
+      const message: ChatMessage = {
+        id: newId('msg'),
+        sessionId: room.sessionId,
+        memberId: self,
+        body: payload.body,
+        whisper: payload.whisper,
+        at: Date.now(),
+      }
+      db.insert(chatTable)
+        .values({
+          id: message.id,
+          sessionId: message.sessionId,
+          memberId: message.memberId,
+          body: message.body,
+          whisper: message.whisper,
+          createdAt: message.at,
+        })
+        .run()
+      if (!message.whisper) {
+        io.to(room.name).emit('chat:message', { message })
+        return
+      }
+      for (const id of room.socketsWhere((seat) => seat.role === 'gm' || seat.memberId === self)) {
+        io.sockets.sockets.get(id)?.emit('chat:message', { message })
+      }
+    },
+    chatBudget,
+  )
+
+  on('handout:show', (payload) => {
+    requireGm()
+    assertAsset(payload.assetId)
+    const row = db.select().from(assets).where(eq(assets.id, payload.assetId)).get()
+    saveState({
+      handout: {
+        assetId: payload.assetId,
+        title:
+          payload.title.trim() || (row?.originalName ?? 'Handout').replace(/\.[a-z0-9]+$/i, ''),
+        shownAt: Date.now(),
+      },
+    })
+  })
+
+  on('handout:hide', () => {
+    requireGm()
+    saveState({ handout: null })
+  })
 
   /* ------------------------------- members -------------------------------- */
 
@@ -569,7 +787,7 @@ export function registerIntents(ctx: IntentContext): void {
     'session:join',
     () => {
       // The handshake already joined a room; this is the client's resync path.
-      socket.emit('snapshot', room.snapshot(requireMemberId(), isGm))
+      socket.emit('snapshot', room.visibility.snapshotFor(room, requireMemberId(), isGm))
     },
     resyncBudget,
   )
@@ -579,7 +797,13 @@ export function registerIntents(ctx: IntentContext): void {
   on(
     'drag:preview',
     (payload) => {
-      socket.to(room.name).emit('drag:preview', { ...payload, memberId: requireMemberId() })
+      // A preview reveals where a token is going: only to those who can see it.
+      const relay = { ...payload, memberId: requireMemberId() }
+      for (const [socketId, seat] of room.seatEntries()) {
+        if (socketId === socket.id) continue
+        if (seat.role !== 'gm' && !room.visibility.wasSent(seat.memberId, payload.id)) continue
+        io.sockets.sockets.get(socketId)?.emit('drag:preview', relay)
+      }
     },
     ephemeralBudget,
   )

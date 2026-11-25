@@ -1,4 +1,15 @@
-import { Light, Member, Patch, RollResult, Scene, Snapshot, Token, Wall } from '@vtt/shared'
+import {
+  ChatMessage,
+  Light,
+  Member,
+  Patch,
+  RollResult,
+  Scene,
+  SessionState,
+  Snapshot,
+  Token,
+  Wall,
+} from '@vtt/shared'
 import { create } from 'zustand'
 
 export type ConnectionStatus = 'connecting' | 'live' | 'reconnecting' | 'offline' | 'ended'
@@ -25,6 +36,10 @@ export type TableState = Collections & {
   selectedTokenIds: string[]
   /** Recent rolls this client may see, oldest first. */
   rolls: RollResult[]
+  /** Recent chat this client may see, oldest first. */
+  chat: ChatMessage[]
+  /** Combat tracker and the shown handout. */
+  sessionState: SessionState
 
   begin: (sessionId: string) => void
   setStatus: (status: ConnectionStatus, problem?: string | null) => void
@@ -39,10 +54,12 @@ export type TableState = Collections & {
   noteProblem: (message: string | null) => void
   /** Adds a live roll; returns false when it is already known (a retried request). */
   addRoll: (roll: RollResult) => boolean
+  addChat: (message: ChatMessage) => void
   end: (reason: string) => void
 }
 
 const ROLL_HISTORY = 50
+const CHAT_HISTORY = 200
 
 const emptyCollections = (): Collections => ({ tokens: {}, walls: {}, lights: {}, members: {} })
 
@@ -65,6 +82,8 @@ export const useTableStore = create<TableState>()((set, get) => ({
   problem: null,
   selectedTokenIds: [],
   rolls: [],
+  chat: [],
+  sessionState: { combat: null, handout: null },
 
   begin: (sessionId) =>
     set({
@@ -80,6 +99,8 @@ export const useTableStore = create<TableState>()((set, get) => ({
       problem: null,
       selectedTokenIds: [],
       rolls: [],
+      chat: [],
+      sessionState: { combat: null, handout: null },
     }),
 
   setStatus: (status, problem = null) => set({ status, problem }),
@@ -111,6 +132,8 @@ export const useTableStore = create<TableState>()((set, get) => ({
       problem: get().status === 'live' ? get().problem : null,
       selectedTokenIds: get().selectedTokenIds.filter((id) => tokens[id] !== undefined),
       rolls: parsed.recentRolls,
+      chat: parsed.recentChat,
+      sessionState: parsed.state,
     })
   },
 
@@ -127,6 +150,7 @@ export const useTableStore = create<TableState>()((set, get) => ({
     const lights = touched.has('lights') ? { ...current.lights } : current.lights
     const members = touched.has('members') ? { ...current.members } : current.members
     let scene = current.scene
+    let sessionState = current.sessionState
 
     try {
       for (const op of patch.ops) {
@@ -136,6 +160,7 @@ export const useTableStore = create<TableState>()((set, get) => ({
           else if (op.coll === 'lights') lights[op.id] = Light.parse(op.data)
           else if (op.coll === 'members') members[op.id] = Member.parse(op.data)
           else if (op.coll === 'scene') scene = Scene.parse(op.data)
+          else if (op.coll === 'session') sessionState = SessionState.parse(op.data)
         } else if (op.coll === 'tokens') {
           delete tokens[op.id]
         } else if (op.coll === 'walls') {
@@ -158,6 +183,7 @@ export const useTableStore = create<TableState>()((set, get) => ({
       lights,
       members,
       scene,
+      sessionState,
       selectedTokenIds: touched.has('tokens')
         ? current.selectedTokenIds.filter((id) => tokens[id] !== undefined)
         : current.selectedTokenIds,
@@ -208,6 +234,12 @@ export const useTableStore = create<TableState>()((set, get) => ({
   },
 
   noteProblem: (problem) => set({ problem }),
+
+  addChat: (message) => {
+    const parsed = ChatMessage.parse(message)
+    if (get().chat.some((entry) => entry.id === parsed.id)) return
+    set({ chat: [...get().chat, parsed].slice(-CHAT_HISTORY) })
+  },
 
   addRoll: (roll) => {
     const parsed = RollResult.parse(roll)

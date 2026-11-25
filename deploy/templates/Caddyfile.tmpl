@@ -2,7 +2,13 @@
 #   cp deploy/generated/Caddyfile {{BREW_PREFIX}}/etc/Caddyfile && brew services restart caddy
 {{HOST}} {
 	encode zstd gzip
-	request_body {
+	# Uploads are capped at 50 MB by the app; campaign imports at 500 MB.
+	@import path /api/campaigns/import
+	request_body @import {
+		max_size 520MB
+	}
+	@other not path /api/campaigns/import
+	request_body @other {
 		max_size 60MB
 	}
 	# The app binds loopback only; Caddy is the one public listener.

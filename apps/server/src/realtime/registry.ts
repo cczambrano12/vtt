@@ -1,5 +1,6 @@
 import type { Scene } from '@vtt/shared'
 import { SessionRoom } from './room'
+import { publish } from './visibility'
 import type { VttIoServer } from './types'
 
 /**
@@ -53,8 +54,7 @@ export function publishSceneUpdate(scene: Scene): void {
   for (const room of rooms.values()) {
     if (room.scene.id !== scene.id) continue
     const ops = [{ op: 'put' as const, coll: 'scene' as const, id: scene.id, data: scene }]
-    const rev = room.commit(ops)
-    server.to(room.name).emit('patch', { rev, ops })
+    publish(server, room, ops)
   }
 }
 
