@@ -74,6 +74,7 @@ export function DiceTray({
   }
 
   const themes = getSystem('shadowdark').diceThemes
+  const selectedTheme = themes.find((theme) => theme.id === self?.diceTheme)
   const recent = rolls.slice(-8).reverse()
 
   return (
@@ -190,25 +191,30 @@ export function DiceTray({
         </label>
       )}
 
-      <div className="chip-row" role="radiogroup" aria-label={t('dice.yours')}>
-        {themes.map((theme) => (
-          <button
-            key={theme.id}
-            type="button"
-            role="radio"
-            aria-checked={self?.diceTheme === theme.id}
-            className={`chip${self?.diceTheme === theme.id ? ' active' : ''}`}
-            title={themeLabel(theme.id, theme.label)}
-            onClick={() => sendIntent('member:update', { diceTheme: theme.id })}
-            data-testid={`dice-theme-${theme.id}`}
-          >
-            <span
-              className="token-swatch"
-              style={{ background: theme.color, borderColor: theme.textColor }}
-            />
-            {themeLabel(theme.id, theme.label)}
-          </button>
-        ))}
+      <div className="dice-themes-head small muted">
+        {t('dice.yours')}
+        {selectedTheme && <strong>{themeLabel(selectedTheme.id, selectedTheme.label)}</strong>}
+      </div>
+      <div className="dice-themes" role="radiogroup" aria-label={t('dice.yours')}>
+        {themes.map((theme) => {
+          const name = themeLabel(theme.id, theme.label)
+          return (
+            <button
+              key={theme.id}
+              type="button"
+              role="radio"
+              aria-checked={self?.diceTheme === theme.id}
+              aria-label={name}
+              className={`dice-theme${self?.diceTheme === theme.id ? ' active' : ''}`}
+              title={name}
+              style={{ background: theme.color, color: theme.textColor }}
+              onClick={() => sendIntent('member:update', { diceTheme: theme.id })}
+              data-testid={`dice-theme-${theme.id}`}
+            >
+              <span aria-hidden="true" />
+            </button>
+          )
+        })}
       </div>
       <label className="check">
         <input

@@ -1608,6 +1608,54 @@ textarea:focus {
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
 }
 
+.dice-themes-head {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+
+.dice-themes-head strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Fifteen colours in two rows: swatches, with the chosen name in the heading. */
+.dice-themes {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 6px;
+}
+
+.dice-theme {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 50%;
+  box-shadow: inset 0 -3px 6px rgba(0, 0, 0, 0.3);
+  cursor: pointer;
+}
+
+/* The dot is the number colour, as on the dice. */
+.dice-theme span {
+  width: 28%;
+  height: 28%;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.dice-theme:hover {
+  transform: scale(1.08);
+}
+
+.dice-theme.active {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
 .dice-tray input {
   min-height: 34px;
   padding: 6px 9px;

@@ -96,6 +96,16 @@ export const shadowdark: SystemDefinition = {
     { id: 'sapphire', label: 'Sapphire', color: '#1e3f8f', textColor: '#d6e2ff' },
     { id: 'bone', label: 'Bone', color: '#e6dcc3', textColor: '#3a3226' },
     { id: 'gold', label: 'Gold', color: '#b8892b', textColor: '#2b2210' },
+    { id: 'amethyst', label: 'Amethyst', color: '#6e3b9e', textColor: '#efdcff' },
+    { id: 'topaz', label: 'Topaz', color: '#f0bf33', textColor: '#3a2a05' },
+    { id: 'amber', label: 'Amber', color: '#b8600f', textColor: '#ffe6c4' },
+    { id: 'coral', label: 'Coral', color: '#e8735f', textColor: '#3a120a' },
+    { id: 'iron', label: 'Iron', color: '#5a6067', textColor: '#e4e7eb' },
+    { id: 'copper', label: 'Copper', color: '#b0603a', textColor: '#ffe2d1' },
+    { id: 'malachite', label: 'Malachite', color: '#0f9a72', textColor: '#032a1e' },
+    { id: 'jade', label: 'Jade', color: '#86b892', textColor: '#14301e' },
+    // Ultramarine with pyrite-gold numbers, so it reads apart from sapphire.
+    { id: 'lapislazuli', label: 'Lapis Lazuli', color: '#1b2a6b', textColor: '#e8c35a' },
   ],
   // Torch: 30 ft radius, warm light.
   defaultTokenLight: { enabled: true, radius: 120, color: '#ffb45e', intensity: 0.9 },

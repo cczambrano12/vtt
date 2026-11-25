@@ -3,7 +3,12 @@ import path from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { t, translate, useLanguageStore } from '../src/i18n'
 import { DEFAULT_LANGUAGE } from '../src/i18n/core'
-import { localizeFormulaError, localizeServerMessage, conditionLabel } from '../src/i18n/localize'
+import {
+  conditionLabel,
+  localizeFormulaError,
+  localizeServerMessage,
+  themeLabel,
+} from '../src/i18n/localize'
 import { messages } from '../src/i18n/messages'
 import { parseFormula, shadowdark } from '@vtt/shared'
 
@@ -58,6 +63,16 @@ describe('i18n', () => {
     for (const condition of shadowdark.conditions) {
       expect(conditionLabel(condition.key, '?')).not.toBe('?')
     }
+  })
+
+  it('names every dice colour, with distinct ids and colours', () => {
+    for (const theme of shadowdark.diceThemes) {
+      expect(themeLabel(theme.id, '?'), theme.id).not.toBe('?')
+    }
+    const ids = shadowdark.diceThemes.map((theme) => theme.id)
+    const colors = shadowdark.diceThemes.map((theme) => theme.color)
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(new Set(colors).size).toBe(colors.length)
   })
 
   // Guard: a new server error message without a Spanish translation fails here.
