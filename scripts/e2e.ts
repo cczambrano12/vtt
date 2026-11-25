@@ -45,6 +45,7 @@ type DebugToken = {
   locked: boolean
   ownerMemberId: string | null
   conditions: string[]
+  light?: { enabled: boolean; radius: number } | null
 }
 
 type DebugScene = {
@@ -1356,6 +1357,21 @@ async function main(): Promise<void> {
       playerPage,
       `s.tokens[${JSON.stringify(ogre.id)}].light?.enabled === true`,
       'the torch on the player',
+    )
+    // The token's own light controls: a 60 ft reach reaches the player, then
+    // back to the torch's 30 ft for the shadow checks below.
+    const torchRadius = (await readState(playerPage))!.tokens[ogre.id]!.light!.radius
+    await sidebar.getByTestId('token-light-radius-60').click()
+    await waitForState(
+      playerPage,
+      `Math.abs(s.tokens[${JSON.stringify(ogre.id)}].light.radius - ${torchRadius * 2}) < 0.5`,
+      'the 60 ft token light on the player',
+    )
+    await sidebar.getByTestId('token-light-radius-30').click()
+    await waitForState(
+      playerPage,
+      `Math.abs(s.tokens[${JSON.stringify(ogre.id)}].light.radius - ${torchRadius}) < 0.5`,
+      'the torch reach restored',
     )
     // A closed door 300 px east of the Ogre, inside the torch's 30 ft.
     const shadowDoorId = 'wal_00000000000000005e55'

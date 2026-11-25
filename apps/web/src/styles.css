@@ -2328,3 +2328,16 @@ textarea:focus {
   padding: 3px 6px;
   font-family: var(--mono);
 }
+
+/* A token's own light: presets, then reach / colour / brightness. */
+.token-light {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.token-light .note {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}

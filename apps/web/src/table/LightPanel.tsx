@@ -10,9 +10,9 @@ import { sendIntent } from '../app/socket'
 import { ConfirmButton } from '../ui/common'
 import { tKey, useT } from '../i18n'
 
-const RADII_FEET = [5, 10, 20, 30, 60, 90]
-const INTENSITIES = [0.25, 0.5, 0.75, 1]
-const COLORS = ['#ffb35c', '#ffe0a3', '#ffcf8a', '#d6e6ff', '#9fe6b0', '#c9a0ff', '#ff7a5c']
+export const RADII_FEET = [5, 10, 20, 30, 60, 90]
+export const INTENSITIES = [0.25, 0.5, 0.75, 1]
+export const COLORS = ['#ffb35c', '#ffe0a3', '#ffcf8a', '#d6e6ff', '#9fe6b0', '#c9a0ff', '#ff7a5c']
 
 export type LightPanelProps = {
   scene: Scene

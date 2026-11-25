@@ -21,6 +21,10 @@ import { KIND_CSS, kindLabel, SIZE_PRESETS, tokenSizeForCells } from './token-vi
 import { tKey, useT } from '../i18n'
 import { conditionLabel } from '../i18n/localize'
 import type { GridPreview } from './layers/grid'
+import { COLORS, INTENSITIES, RADII_FEET } from './LightPanel'
+
+/** At or above this ambient level the lighting layer is off (Day). */
+const DAYLIGHT = 0.999
 
 type TokenKind = Token['kind']
 
@@ -211,6 +215,10 @@ function TokenLight({
   const grid = { type: scene.gridType, size: scene.gridSize }
   const light = token.light
   const presets = LIGHT_PRESETS.filter((preset) => isGm || preset.feet <= PLAYER_LIGHT_MAX_FEET)
+  const feet = light ? pixelsToFeet(light.radius, grid) : 0
+  const set = (change: Partial<NonNullable<Token['light']>>) => {
+    if (light) patch({ light: { ...light, ...change, enabled: true } })
+  }
   const activeKey =
     light?.enabled &&
     presets.find(
@@ -220,7 +228,7 @@ function TokenLight({
     )?.key
 
   return (
-    <div data-testid="token-light">
+    <div className="token-light" data-testid="token-light">
       <p className="sidebar-label">
         {t('tl.label', { feet: light?.enabled ? pixelsToFeet(light.radius, grid) : null })}
       </p>
@@ -258,6 +266,68 @@ function TokenLight({
           </button>
         ))}
       </div>
+
+      {light?.enabled && (
+        <>
+          <div className="chip-row" role="group" aria-label={t('lights.radius')}>
+            {RADII_FEET.filter((value) => isGm || value <= PLAYER_LIGHT_MAX_FEET).map((value) => (
+              <button
+                key={value}
+                type="button"
+                className={`chip${feet === value ? ' active' : ''}`}
+                disabled={disabled}
+                onClick={() => set({ radius: feetToPixels(value, grid) })}
+                data-testid={`token-light-radius-${value}`}
+              >
+                {t('common.ft', { n: value })}
+              </button>
+            ))}
+          </div>
+          <div className="chip-row" role="group" aria-label={t('lights.colour')}>
+            {COLORS.map((color) => (
+              <button
+                key={color}
+                type="button"
+                className={`chip${light.color.toLowerCase() === color ? ' active' : ''}`}
+                disabled={disabled}
+                onClick={() => set({ color })}
+                aria-label={t('lights.colourOf', { color })}
+              >
+                <span className="token-swatch" style={{ background: color }} />
+              </button>
+            ))}
+            {INTENSITIES.map((value) => (
+              <button
+                key={value}
+                type="button"
+                className={`chip${Math.abs(light.intensity - value) < 0.01 ? ' active' : ''}`}
+                disabled={disabled}
+                onClick={() => set({ intensity: value })}
+                title={t('lights.brightness')}
+              >
+                {Math.round(value * 100)}%
+              </button>
+            ))}
+          </div>
+          <p className="muted small">{t('tl.follows')}</p>
+        </>
+      )}
+
+      {light?.enabled && scene.ambientLight >= DAYLIGHT && (
+        <div className="note small" role="status" data-testid="token-light-daylight">
+          {isGm ? t('tl.dayGm') : t('tl.dayPlayer')}
+          {isGm && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => sendIntent('scene:update', { patch: { ambientLight: 0.2 } })}
+              data-testid="token-light-dim"
+            >
+              {t('tl.makeDim')}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   )
 }
@@ -1093,6 +1163,8 @@ function TokenPanel({
         )}
       </div>
 
+      <TokenLight scene={scene} token={token} isGm={isGm} disabled={!canCosmetic} patch={patch} />
+
       <div>
         <p className="sidebar-label">{t('tok.conditions')}</p>
         <div className="row wrap">
@@ -1118,7 +1190,6 @@ function TokenPanel({
       </div>
 
       <TokenHp token={token} disabled={!canCosmetic} patch={patch} />
-      <TokenLight scene={scene} token={token} isGm={isGm} disabled={!canCosmetic} patch={patch} />
 
       {isGm && (
         <div>

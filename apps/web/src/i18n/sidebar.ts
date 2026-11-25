@@ -25,6 +25,19 @@ export const sidebar = {
     (p: { feet: number | null }) => (p.feet === null ? 'Light · none' : `Light · ${p.feet} ft`),
     (p) => (p.feet === null ? 'Luz · ninguna' : `Luz · ${p.feet} pies`),
   ),
+  'tl.follows': m(
+    'The light is part of the token: it moves with it, whoever drags it.',
+    'La luz forma parte de la ficha: se mueve con ella, la arrastre quien la arrastre.',
+  ),
+  'tl.dayGm': m(
+    'The scene is in Day lighting, so lights are not drawn. Switch to Dark, Dim or Twilight in Lighting to see it.',
+    'La escena tiene iluminación de Día, así que las luces no se dibujan. Cambia a Oscuro, Penumbra o Crepúsculo en Iluminación para verla.',
+  ),
+  'tl.dayPlayer': m(
+    'It is daylight in this scene; your light will show when it gets dark.',
+    'Es de día en esta escena; tu luz se verá cuando oscurezca.',
+  ),
+  'tl.makeDim': m('Make it dim', 'Poner en penumbra'),
   'tl.off': m('Off', 'Apagada'),
 
   'amb.dark': m('Dark', 'Oscuro'),
