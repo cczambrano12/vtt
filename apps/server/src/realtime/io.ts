@@ -5,6 +5,8 @@ import { Server } from 'socket.io'
 import { db } from '../db/client'
 import { toMember } from '../db/mappers'
 import { members } from '../db/schema'
+import { env } from '../env'
+import { clientAddress, handshakeLimiter, isLoopback } from './handshake-limit'
 import { SocketAuthError, resolveSocketIdentity } from './identity'
 import { registerIntents } from './intents'
 import { dropRoom, getOrCreateRoom, setRealtimeServer } from './registry'
@@ -24,7 +26,15 @@ export function attachRealtime(app: FastifyInstance): VttIoServer {
   })
   setRealtimeServer(io)
 
+  // 30 handshakes per minute per address: plenty for reconnect backoff on a
+  // flaky phone, useless for brute-forcing seat tokens.
+  const allowHandshake = handshakeLimiter(env.isTest ? 10_000 : 30, 60_000)
   io.use((socket, next) => {
+    const address = clientAddress(socket.request)
+    if (!(env.rateLimitExemptLoopback && isLoopback(address)) && !allowHandshake(address)) {
+      next(new Error('rate_limited'))
+      return
+    }
     try {
       socket.data.identity = resolveSocketIdentity(socket.request, socket.handshake.auth)
       next()

@@ -11,3 +11,6 @@ playwright-report/
 test-results/
 .turbo/
 /.vscode/
+deploy/generated/
+logs/
+data.before-restore-*/

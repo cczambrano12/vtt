@@ -18,9 +18,9 @@ import { createServer } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createRequire } from 'node:module'
 import { inflateSync } from 'node:zlib'
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core'
+import { io as connectSocket } from 'socket.io-client'
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
 const PASSWORD = 'e2e table password'
@@ -312,25 +312,25 @@ async function waitForState(
   label: string,
   timeoutMs = 10_000,
 ): Promise<void> {
-  try {
-    await page.waitForFunction(
-      (source: string) => {
-        const vtt = window.__vtt
-        if (!vtt?.ready()) return false
-        const state = vtt.state()
-        try {
-          const check = new Function('s', 'vtt', `return (${source})`)
-          return Boolean(check(state, vtt))
-        } catch {
-          return false
-        }
-      },
-      expression,
-      { timeout: timeoutMs, polling: 50 },
-    )
-  } catch {
-    fail(`Timed out waiting for ${label}`)
+  // Polled from Node with `page.evaluate` (a DevTools-protocol call, outside
+  // the page's CSP). Playwright's in-page polling would build the predicate
+  // with eval, which the production CSP refuses, as it should.
+  const probe = `(() => {
+    const vtt = window.__vtt
+    if (!vtt || !vtt.ready()) return false
+    const s = vtt.state()
+    try {
+      return Boolean(${expression})
+    } catch {
+      return false
+    }
+  })()`
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (await page.evaluate(probe).catch(() => false)) return
+    await new Promise((resolve) => setTimeout(resolve, 50))
   }
+  fail(`Timed out waiting for ${label}`)
 }
 
 async function waitReady(page: Page, label: string): Promise<void> {
@@ -497,6 +497,11 @@ async function drag(page: Page, from: Vec, to: Vec, steps = 14): Promise<void> {
 
 /* ----------------------------------- main --------------------------------- */
 
+/** E2E_QUICK=1: the CI slice (no perf benches, no 100 rolls, one share viewer). */
+const quick = process.env.E2E_QUICK === '1'
+/** E2E_SKIP_PERF=1: everything but the GPU benches (CI runners have no GPU). */
+const skipPerf = process.env.E2E_SKIP_PERF === '1'
+
 async function main(): Promise<void> {
   if (!existsSync(path.join(repoRoot, 'apps/web/dist/index.html'))) {
     fail('apps/web/dist is missing. Run `pnpm build` first.')
@@ -510,14 +515,19 @@ async function main(): Promise<void> {
     cwd: repoRoot,
     env: {
       ...process.env,
-      NODE_ENV: 'test',
+      // Production mode: the real CSP, cookie and logging paths are what we test.
+      NODE_ENV: 'production',
       HOST: '127.0.0.1',
       PORT: String(port),
       DATA_DIR: dataDir,
       APP_URL: base,
-      SESSION_SECRET: 'e2e-only-session-secret-value',
+      SESSION_SECRET: 'e2e-only-session-secret-value-that-is-long-enough',
+      // Six browsers from one loopback address would trip the per-IP limits.
+      RATE_LIMIT_EXEMPT_LOOPBACK: '1',
     },
-    stdio: ['ignore', 'pipe', 'pipe'],
+    // stdout is not read: production logs every request and an unread pipe
+    // would eventually block the server.
+    stdio: ['ignore', 'ignore', 'pipe'],
   })
   server.stderr?.on('data', (chunk: Buffer) => process.stderr.write(chunk))
 
@@ -533,7 +543,12 @@ async function main(): Promise<void> {
       headless: true,
       // WebRTC between two local pages: use real host candidates instead of
       // mDNS names, which do not resolve between headless contexts.
-      args: ['--disable-features=WebRtcHideLocalIpsWithMdns'],
+      args: [
+        '--disable-features=WebRtcHideLocalIpsWithMdns',
+        // CI runners have no GPU: render WebGL with SwiftShader, which newer
+        // Chrome no longer enables on its own.
+        ...(process.env.CI ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : []),
+      ],
     })
     const errors: string[] = []
     console.log('• browser launched')
@@ -1609,382 +1624,403 @@ async function main(): Promise<void> {
       )
     }
 
-    /* ---------------------------- 100-token perf ------------------------- */
+    if (!quick && !skipPerf) {
+      /* ---------------------------- 100-token perf ------------------------- */
 
-    // The room has a 120-mutations-per-10s budget; let the earlier intents age
-    // out before adding the perf population in one burst.
-    console.log('• waiting out the room mutation window before the perf burst…')
-    await gmPage.waitForTimeout(10_500)
-    const population = await readState(gmPage)
-    assert(population, 'no state before the perf population')
-    const baseCount = Object.keys(population.tokens).length
+      // The room has a 120-mutations-per-10s budget; let the earlier intents age
+      // out before adding the perf population in one burst.
+      console.log('• waiting out the room mutation window before the perf burst…')
+      await gmPage.waitForTimeout(10_500)
+      const population = await readState(gmPage)
+      assert(population, 'no state before the perf population')
+      const baseCount = Object.keys(population.tokens).length
 
-    // Measure the renderer itself before and after the population. Counting
-    // requestAnimationFrame ticks in a headless runner mostly measures the
-    // compositor's vsync behaviour, not the cost of the stage.
-    const benchBefore = await gmPage.evaluate(() => window.__vtt?.bench(60))
-    assert(benchBefore, 'no renderer bench before the burst')
+      // Measure the renderer itself before and after the population. Counting
+      // requestAnimationFrame ticks in a headless runner mostly measures the
+      // compositor's vsync behaviour, not the cost of the stage.
+      const benchBefore = await gmPage.evaluate(() => window.__vtt?.bench(60))
+      assert(benchBefore, 'no renderer bench before the burst')
 
-    await gmPage.evaluate((count) => {
-      const vtt = window.__vtt
-      if (!vtt) return
-      for (let index = 0; index < count; index++) {
-        const col = index % 10
-        const row = Math.floor(index / 10)
-        vtt.addToken(`Perf ${index + 1}`, {
-          kind: index % 3 === 0 ? 'pc' : 'npc',
-          x: 380 + col * 560,
-          y: 330 + row * 290,
-          w: 72,
-          h: 72,
-          z: 3 + index,
-        })
-      }
-    }, 100)
-    await waitForState(
-      gmPage,
-      `Object.keys(s.tokens).length >= ${baseCount + 100}`,
-      'the 100-token population',
-      15_000,
-    )
-    // The store update reaches React one effect later; wait until the renderer
-    // has actually built the token views before sampling frames.
-    await gmPage.waitForFunction(
-      (expected) => (window.__vtt?.perf().tokens ?? 0) >= expected,
-      baseCount + 100,
-      { timeout: 10_000, polling: 50 },
-    )
-
-    const benchAfter = await gmPage.evaluate(() => window.__vtt?.bench(60))
-    assert(benchAfter, 'no renderer bench after the burst')
-
-    const beforeSample = await gmPage.evaluate(() => window.__vtt?.perf())
-    assert(beforeSample, 'no perf sample before the run')
-    const perf = await gmPage.evaluate(async () => {
-      const vtt = window.__vtt
-      if (!vtt) throw new Error('debug bridge missing')
-      vtt.fit()
-      const start = performance.now()
-      let frame = 0
-      await new Promise<void>((resolve) => {
-        const tick = () => {
-          const camera = vtt.camera()
-          vtt.setCamera(
-            camera.x + (frame % 2 === 0 ? 4 : -4),
-            camera.y + (frame % 3 === 0 ? 3 : -3),
-            camera.scale,
-          )
-          frame += 1
-          if (performance.now() - start < 1800) requestAnimationFrame(tick)
-          else resolve()
+      await gmPage.evaluate((count) => {
+        const vtt = window.__vtt
+        if (!vtt) return
+        for (let index = 0; index < count; index++) {
+          const col = index % 10
+          const row = Math.floor(index / 10)
+          vtt.addToken(`Perf ${index + 1}`, {
+            kind: index % 3 === 0 ? 'pc' : 'npc',
+            x: 380 + col * 560,
+            y: 330 + row * 290,
+            w: 72,
+            h: 72,
+            z: 3 + index,
+          })
         }
-        requestAnimationFrame(tick)
+      }, 100)
+      await waitForState(
+        gmPage,
+        `Object.keys(s.tokens).length >= ${baseCount + 100}`,
+        'the 100-token population',
+        15_000,
+      )
+      // The store update reaches React one effect later; wait until the renderer
+      // has actually built the token views before sampling frames.
+      await gmPage.waitForFunction(
+        (expected) => (window.__vtt?.perf().tokens ?? 0) >= expected,
+        baseCount + 100,
+        { timeout: 10_000, polling: 50 },
+      )
+
+      const benchAfter = await gmPage.evaluate(() => window.__vtt?.bench(60))
+      assert(benchAfter, 'no renderer bench after the burst')
+
+      const beforeSample = await gmPage.evaluate(() => window.__vtt?.perf())
+      assert(beforeSample, 'no perf sample before the run')
+      const perf = await gmPage.evaluate(async () => {
+        const vtt = window.__vtt
+        if (!vtt) throw new Error('debug bridge missing')
+        vtt.fit()
+        const start = performance.now()
+        let frame = 0
+        await new Promise<void>((resolve) => {
+          const tick = () => {
+            const camera = vtt.camera()
+            vtt.setCamera(
+              camera.x + (frame % 2 === 0 ? 4 : -4),
+              camera.y + (frame % 3 === 0 ? 3 : -3),
+              camera.scale,
+            )
+            frame += 1
+            if (performance.now() - start < 1800) requestAnimationFrame(tick)
+            else resolve()
+          }
+          requestAnimationFrame(tick)
+        })
+        return vtt.perf()
       })
-      return vtt.perf()
-    })
 
-    const sampledFrames = perf.frames - beforeSample.frames
-    console.log(
-      `  bench: ${benchBefore.ms} ms/frame at ${baseCount} tokens, ` +
-        `${benchAfter.ms} ms/frame at ${baseCount + 100} tokens ` +
-        `(~${benchAfter.fps} fps render budget)`,
-    )
-    console.log(
-      `  rAF sample: ${sampledFrames} frames, ${perf.fps} fps, ` +
-        `${perf.tokens} tokens, ${perf.textures} textures, DPR ${perf.dpr}`,
-    )
+      const sampledFrames = perf.frames - beforeSample.frames
+      console.log(
+        `  bench: ${benchBefore.ms} ms/frame at ${baseCount} tokens, ` +
+          `${benchAfter.ms} ms/frame at ${baseCount + 100} tokens ` +
+          `(~${benchAfter.fps} fps render budget)`,
+      )
+      console.log(
+        `  rAF sample: ${sampledFrames} frames, ${perf.fps} fps, ` +
+          `${perf.tokens} tokens, ${perf.textures} textures, DPR ${perf.dpr}`,
+      )
 
-    assert(perf.tokens >= baseCount + 100, `only ${perf.tokens} tokens reached the stage`)
-    assert(perf.textures <= 97, `texture budget exceeded: ${perf.textures} textures`)
-    assert(
-      benchAfter.ms <= 16.7,
-      `the renderer took ${benchAfter.ms} ms per frame at 100 tokens; that is under 60 fps`,
-    )
-    // On battery, Chromium/macOS may cap a headless run at 30 fps regardless of
-    // the page (the bench above is the renderer's own cost). Lower the bar with
-    // E2E_MIN_FPS=25 when running unplugged.
-    const minFps = Number(process.env.E2E_MIN_FPS ?? 40)
-    assert(
-      perf.fps >= minFps,
-      `the stage only reached ${perf.fps} fps with 100 tokens while the camera moved ` +
-        `(minimum ${minFps}; on battery, try E2E_MIN_FPS=25)`,
-    )
-    assert(sampledFrames > 30, `the stage rendered only ${sampledFrames} frames during the sample`)
-    console.log(
-      `• 100-token acceptance: ${benchAfter.ms} ms/frame, ${perf.fps} fps, ` +
-        `${perf.tokens} tokens, ${perf.textures} textures, DPR ${perf.dpr}`,
-    )
+      assert(perf.tokens >= baseCount + 100, `only ${perf.tokens} tokens reached the stage`)
+      assert(perf.textures <= 97, `texture budget exceeded: ${perf.textures} textures`)
+      assert(
+        benchAfter.ms <= 16.7,
+        `the renderer took ${benchAfter.ms} ms per frame at 100 tokens; that is under 60 fps`,
+      )
+      // On battery, Chromium/macOS may cap a headless run at 30 fps regardless of
+      // the page (the bench above is the renderer's own cost). Lower the bar with
+      // E2E_MIN_FPS=25 when running unplugged.
+      const minFps = Number(process.env.E2E_MIN_FPS ?? 40)
+      assert(
+        perf.fps >= minFps,
+        `the stage only reached ${perf.fps} fps with 100 tokens while the camera moved ` +
+          `(minimum ${minFps}; on battery, try E2E_MIN_FPS=25)`,
+      )
+      assert(
+        sampledFrames > 30,
+        `the stage rendered only ${sampledFrames} frames during the sample`,
+      )
+      console.log(
+        `• 100-token acceptance: ${benchAfter.ms} ms/frame, ${perf.fps} fps, ` +
+          `${perf.tokens} tokens, ${perf.textures} textures, DPR ${perf.dpr}`,
+      )
 
-    /* ----------------------------- 2000-segment perf ---------------------- */
+      /* ----------------------------- 2000-segment perf ---------------------- */
 
-    // NFR-3: up to 2000 wall segments. 400 five-segment strokes in one batch.
-    await gmPage.waitForTimeout(10_500)
-    const wallsBefore = wallCount(await readState(gmPage))
-    await gmPage.evaluate(() => {
-      const vtt = window.__vtt
-      if (!vtt) return
-      const put = []
-      for (let index = 0; index < 400; index++) {
-        const x = 150 + (index % 20) * 285
-        const y = 150 + Math.floor(index / 20) * 160
-        put.push({
-          points: [
-            [x, y],
-            [x + 60, y],
-            [x + 60, y + 50],
-            [x + 120, y + 50],
-            [x + 120, y + 100],
-            [x + 180, y + 100],
-          ],
-          kind: index % 7 === 0 ? 'door' : 'wall',
-          open: false,
-          blocksLight: true,
-          blocksMove: true,
-        })
-      }
-      vtt.send('walls:batch', { put, del: [] })
-    })
-    await waitForState(
-      gmPage,
-      `Object.keys(s.walls).length >= ${wallsBefore + 400}`,
-      'the 2000-segment wall set',
-      15_000,
-    )
-    await gmPage.waitForFunction(
-      (expected) => (window.__vtt?.perf().walls ?? 0) >= expected,
-      wallsBefore + 400,
-      { timeout: 10_000, polling: 50 },
-    )
-    await gmPage.keyboard.press('w')
-    const wallBench = await gmPage.evaluate(() => {
-      const vtt = window.__vtt
-      if (!vtt) return null
-      vtt.fit()
-      return vtt.bench(60)
-    })
-    await gmPage.keyboard.press('Escape')
-    assert(wallBench, 'no renderer bench with walls')
-    console.log(
-      `• 2000-segment acceptance: ${wallBench.ms} ms/frame with ${wallsBefore + 400} strokes ` +
-        `and ${perf.tokens} tokens in the wall tool`,
-    )
-    assert(
-      wallBench.ms <= 16.7,
-      `the renderer took ${wallBench.ms} ms per frame with 2000 wall segments`,
-    )
+      // NFR-3: up to 2000 wall segments. 400 five-segment strokes in one batch.
+      await gmPage.waitForTimeout(10_500)
+      const wallsBefore = wallCount(await readState(gmPage))
+      await gmPage.evaluate(() => {
+        const vtt = window.__vtt
+        if (!vtt) return
+        const put = []
+        for (let index = 0; index < 400; index++) {
+          const x = 150 + (index % 20) * 285
+          const y = 150 + Math.floor(index / 20) * 160
+          put.push({
+            points: [
+              [x, y],
+              [x + 60, y],
+              [x + 60, y + 50],
+              [x + 120, y + 50],
+              [x + 120, y + 100],
+              [x + 180, y + 100],
+            ],
+            kind: index % 7 === 0 ? 'door' : 'wall',
+            open: false,
+            blocksLight: true,
+            blocksMove: true,
+          })
+        }
+        vtt.send('walls:batch', { put, del: [] })
+      })
+      await waitForState(
+        gmPage,
+        `Object.keys(s.walls).length >= ${wallsBefore + 400}`,
+        'the 2000-segment wall set',
+        15_000,
+      )
+      await gmPage.waitForFunction(
+        (expected) => (window.__vtt?.perf().walls ?? 0) >= expected,
+        wallsBefore + 400,
+        { timeout: 10_000, polling: 50 },
+      )
+      await gmPage.keyboard.press('w')
+      const wallBench = await gmPage.evaluate(() => {
+        const vtt = window.__vtt
+        if (!vtt) return null
+        vtt.fit()
+        return vtt.bench(60)
+      })
+      await gmPage.keyboard.press('Escape')
+      assert(wallBench, 'no renderer bench with walls')
+      console.log(
+        `• 2000-segment acceptance: ${wallBench.ms} ms/frame with ${wallsBefore + 400} strokes ` +
+          `and ${perf.tokens} tokens in the wall tool`,
+      )
+      assert(
+        wallBench.ms <= 16.7,
+        `the renderer took ${wallBench.ms} ms per frame with 2000 wall segments`,
+      )
 
-    /* ------------------------------ 12-light perf ------------------------ */
+      /* ------------------------------ 12-light perf ------------------------ */
 
-    // NFR-3: 12 lights over the 2000-segment dungeon, as the player sees it.
-    await gmPage.waitForTimeout(10_500)
-    const lightsBefore = Object.keys((await readState(gmPage))!.lights).length
-    await gmPage.evaluate((count) => {
-      const vtt = window.__vtt
-      if (!vtt) return
-      for (let index = 0; index < count; index++) {
-        vtt.send('light:save', {
-          light: {
-            x: 500 + (index % 4) * 1400,
-            y: 500 + Math.floor(index / 4) * 1100,
-            radius: 900,
-            color: index % 2 ? '#ffb35c' : '#d6e6ff',
-            intensity: 1,
-            enabled: true,
-          },
-        })
-      }
-    }, 12 - lightsBefore)
-    await waitForState(gmPage, `Object.keys(s.lights).length >= 12`, 'the 12 lights')
-    await gmPage.evaluate(() => {
-      window.__vtt?.preview(true)
-      window.__vtt?.fit()
-    })
-    await gmPage.waitForFunction(() => (window.__vtt?.lighting().lights ?? 0) >= 12, undefined, {
-      timeout: 10_000,
-    })
-    const lightBench = await gmPage.evaluate(() => window.__vtt?.bench(60))
-    const lighting = await gmPage.evaluate(() => window.__vtt?.lighting())
-    assert(lightBench && lighting, 'no lighting bench')
+      // NFR-3: 12 lights over the 2000-segment dungeon, as the player sees it.
+      await gmPage.waitForTimeout(10_500)
+      const lightsBefore = Object.keys((await readState(gmPage))!.lights).length
+      await gmPage.evaluate((count) => {
+        const vtt = window.__vtt
+        if (!vtt) return
+        for (let index = 0; index < count; index++) {
+          vtt.send('light:save', {
+            light: {
+              x: 500 + (index % 4) * 1400,
+              y: 500 + Math.floor(index / 4) * 1100,
+              radius: 900,
+              color: index % 2 ? '#ffb35c' : '#d6e6ff',
+              intensity: 1,
+              enabled: true,
+            },
+          })
+        }
+      }, 12 - lightsBefore)
+      await waitForState(gmPage, `Object.keys(s.lights).length >= 12`, 'the 12 lights')
+      await gmPage.evaluate(() => {
+        window.__vtt?.preview(true)
+        window.__vtt?.fit()
+      })
+      await gmPage.waitForFunction(() => (window.__vtt?.lighting().lights ?? 0) >= 12, undefined, {
+        timeout: 10_000,
+      })
+      const lightBench = await gmPage.evaluate(() => window.__vtt?.bench(60))
+      const lighting = await gmPage.evaluate(() => window.__vtt?.lighting())
+      assert(lightBench && lighting, 'no lighting bench')
 
-    // Toggling a door recomputes only the lights near it, inside one frame budget.
-    const anyDoor = await gmPage.evaluate(
-      () =>
-        Object.values(window.__vtt!.state().walls).find(
-          (w) => (w as { kind: string }).kind === 'door',
-        ) as { id: string; open: boolean },
-    )
-    const recomputesBefore = lighting.recomputes
-    await gmPage.evaluate(
-      (door) => window.__vtt?.send('door:toggle', { id: door.id, open: !door.open }),
-      anyDoor,
-    )
-    await gmPage.waitForFunction(
-      (before) => (window.__vtt?.lighting().recomputes ?? before) > before,
-      recomputesBefore,
-      { timeout: 5000 },
-    )
-    const afterDoor = await gmPage.evaluate(() => window.__vtt?.lighting())
-    await gmPage.evaluate(() => window.__vtt?.preview(false))
-    assert(afterDoor, 'no lighting stats after the door')
-    const relit = afterDoor.recomputes - recomputesBefore
-    console.log(
-      `• 12-light acceptance: ${lightBench.ms} ms/frame with ${lighting.lights} lights, ` +
-        `2000 segments and ${perf.tokens} tokens; a door toggle recomputed ${relit} ` +
-        `light(s) in ${afterDoor.lastComputeMs} ms`,
-    )
-    assert(lightBench.ms <= 16.7, `the renderer took ${lightBench.ms} ms per frame with 12 lights`)
-    assert(
-      afterDoor.lastComputeMs <= 16.7,
-      `a door toggle took ${afterDoor.lastComputeMs} ms of shadow geometry`,
-    )
-    assert(
-      relit < lighting.lights,
-      'a door toggle recomputed every light instead of the nearby ones',
-    )
-
-    /* ------------------------ five clients, 100 rolls --------------------- */
-
-    // Three extra seats as bare sockets (more pages would slow headless rAF).
-    const requireWeb = createRequire(path.join(repoRoot, 'apps/web/package.json'))
-    const { io: connectSocket } = requireWeb(
-      'socket.io-client',
-    ) as typeof import('socket.io-client')
-    type Recorder = {
-      name: string
-      rolls: Map<string, DebugRoll>
-      socket: ReturnType<typeof connectSocket>
-      token: string
+      // Toggling a door recomputes only the lights near it, inside one frame budget.
+      const anyDoor = await gmPage.evaluate(
+        () =>
+          Object.values(window.__vtt!.state().walls).find(
+            (w) => (w as { kind: string }).kind === 'door',
+          ) as { id: string; open: boolean },
+      )
+      const recomputesBefore = lighting.recomputes
+      await gmPage.evaluate(
+        (door) => window.__vtt?.send('door:toggle', { id: door.id, open: !door.open }),
+        anyDoor,
+      )
+      await gmPage.waitForFunction(
+        (before) => (window.__vtt?.lighting().recomputes ?? before) > before,
+        recomputesBefore,
+        { timeout: 5000 },
+      )
+      const afterDoor = await gmPage.evaluate(() => window.__vtt?.lighting())
+      await gmPage.evaluate(() => window.__vtt?.preview(false))
+      assert(afterDoor, 'no lighting stats after the door')
+      const relit = afterDoor.recomputes - recomputesBefore
+      console.log(
+        `• 12-light acceptance: ${lightBench.ms} ms/frame with ${lighting.lights} lights, ` +
+          `2000 segments and ${perf.tokens} tokens; a door toggle recomputed ${relit} ` +
+          `light(s) in ${afterDoor.lastComputeMs} ms`,
+      )
+      assert(
+        lightBench.ms <= 16.7,
+        `the renderer took ${lightBench.ms} ms per frame with 12 lights`,
+      )
+      assert(
+        afterDoor.lastComputeMs <= 16.7,
+        `a door toggle took ${afterDoor.lastComputeMs} ms of shadow geometry`,
+      )
+      assert(
+        relit < lighting.lights,
+        'a door toggle recomputed every light instead of the nearby ones',
+      )
+    } else {
+      console.log('• perf benches skipped (E2E_QUICK or E2E_SKIP_PERF)')
     }
-    const recorders: Recorder[] = []
-    for (const name of ['Cora', 'Dain', 'Esk']) {
-      const joined = await fetch(`${base}/api/join/${inviteCode}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          displayName: name,
-          guestKey: `guest-e2e-${name.toLowerCase()}-0001`,
-        }),
+
+    if (!quick) {
+      /* ------------------------ five clients, 100 rolls --------------------- */
+
+      // Three extra seats as bare sockets (more pages would slow headless rAF).
+      type Recorder = {
+        name: string
+        rolls: Map<string, DebugRoll>
+        socket: ReturnType<typeof connectSocket>
+        token: string
+      }
+      const recorders: Recorder[] = []
+      for (const name of ['Cora', 'Dain', 'Esk']) {
+        const joined = await fetch(`${base}/api/join/${inviteCode}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            displayName: name,
+            guestKey: `guest-e2e-${name.toLowerCase()}-0001`,
+          }),
+        })
+        assert(joined.ok, `${name} could not join (${joined.status})`)
+        const { memberToken } = (await joined.json()) as { memberToken: string }
+        const socket = connectSocket(base, {
+          path: '/socket.io',
+          transports: ['websocket'],
+          reconnection: false,
+          auth: { token: memberToken, sessionId },
+        })
+        const recorder: Recorder = { name, rolls: new Map(), socket, token: memberToken }
+        socket.on('roll:result', ({ roll }: { roll: DebugRoll }) =>
+          recorder.rolls.set(roll.id, roll),
+        )
+        await new Promise<void>((resolve, reject) => {
+          socket.once('connect', () => resolve())
+          socket.once('connect_error', reject)
+        })
+        recorders.push(recorder)
+      }
+
+      // Each of the five clients rolls 20 times: 100 rolls, inside every rate budget.
+      await gmPage.waitForTimeout(10_500)
+      const gmBefore = new Set(
+        (await gmPage.evaluate(() => window.__vtt!.allRolls())).map((r) => r.id),
+      )
+      const fire = (page: Page) =>
+        page.evaluate(() => {
+          for (let index = 0; index < 20; index++) window.__vtt?.roll('1d20+1d6')
+        })
+      await Promise.all([fire(gmPage), fire(playerPage)])
+      let sequence = 0
+      for (const recorder of recorders) {
+        for (let index = 0; index < 20; index++) {
+          recorder.socket.emit('roll:request', {
+            requestId: `req_e2e_${recorder.name}_${(sequence++).toString().padStart(4, '0')}`,
+            formula: '1d20+1d6',
+            secret: false,
+            label: '',
+          })
+        }
+      }
+      const fresh = async (page: Page) =>
+        (await page.evaluate(() => window.__vtt!.allRolls())).filter(
+          (roll) => !gmBefore.has(roll.id),
+        )
+      await waitFor(
+        async () => ((await fresh(gmPage)).length >= 100 ? true : null),
+        'the GM to receive 100 rolls',
+        30_000,
+      )
+      await waitFor(
+        async () =>
+          (await fresh(playerPage)).length >= 100 && recorders.every((r) => r.rolls.size >= 100)
+            ? true
+            : null,
+        'every client to receive 100 rolls',
+        30_000,
+      )
+      const signature = (roll: DebugRoll) =>
+        JSON.stringify([
+          roll.id,
+          roll.formula,
+          roll.dice.map((d) => d.face),
+          roll.total,
+          roll.theme,
+        ])
+      const reference = new Map((await fresh(gmPage)).map((roll) => [roll.id, signature(roll)]))
+      const views: [string, DebugRoll[]][] = [
+        ['player', await fresh(playerPage)],
+        ...recorders.map((r): [string, DebugRoll[]] => [r.name, [...r.rolls.values()]]),
+      ]
+      assert(reference.size === 100, `the GM saw ${reference.size} new rolls, not 100`)
+      for (const [name, rolls] of views) {
+        const mine = rolls.filter((roll) => reference.has(roll.id))
+        assert(mine.length === 100, `${name} saw ${mine.length} of the 100 rolls`)
+        for (const roll of mine) {
+          assert(signature(roll) === reference.get(roll.id), `${name} disagrees on roll ${roll.id}`)
+        }
+      }
+      const faces = [...reference.values()].length
+      console.log(
+        `• five clients (GM, player, 3 sockets) saw identical numbers for all ${faces} rolls`,
+      )
+
+      // A roll whose sender drops mid-request resolves exactly once on retry.
+      await gmPage.waitForTimeout(10_500)
+      const retryId = 'req_e2e_retry_0001'
+      const flaky = recorders[0]!
+      flaky.socket.emit('roll:request', {
+        requestId: retryId,
+        formula: 'd20',
+        secret: false,
+        label: '',
       })
-      assert(joined.ok, `${name} could not join (${joined.status})`)
-      const { memberToken } = (await joined.json()) as { memberToken: string }
-      const socket = connectSocket(base, {
+      flaky.socket.disconnect()
+      const again = connectSocket(base, {
         path: '/socket.io',
         transports: ['websocket'],
         reconnection: false,
-        auth: { token: memberToken, sessionId },
+        auth: { token: flaky.token, sessionId },
       })
-      const recorder: Recorder = { name, rolls: new Map(), socket, token: memberToken }
-      socket.on('roll:result', ({ roll }: { roll: DebugRoll }) => recorder.rolls.set(roll.id, roll))
-      await new Promise<void>((resolve, reject) => {
-        socket.once('connect', () => resolve())
-        socket.once('connect_error', reject)
-      })
-      recorders.push(recorder)
-    }
-
-    // Each of the five clients rolls 20 times: 100 rolls, inside every rate budget.
-    await gmPage.waitForTimeout(10_500)
-    const gmBefore = new Set(
-      (await gmPage.evaluate(() => window.__vtt!.allRolls())).map((r) => r.id),
-    )
-    const fire = (page: Page) =>
-      page.evaluate(() => {
-        for (let index = 0; index < 20; index++) window.__vtt?.roll('1d20+1d6')
-      })
-    await Promise.all([fire(gmPage), fire(playerPage)])
-    let sequence = 0
-    for (const recorder of recorders) {
-      for (let index = 0; index < 20; index++) {
-        recorder.socket.emit('roll:request', {
-          requestId: `req_e2e_${recorder.name}_${(sequence++).toString().padStart(4, '0')}`,
-          formula: '1d20+1d6',
-          secret: false,
-          label: '',
+      const retried = await new Promise<DebugRoll>((resolve, reject) => {
+        again.on('roll:result', ({ roll }: { roll: DebugRoll }) => {
+          if (roll.requestId === retryId) resolve(roll)
         })
-      }
-    }
-    const fresh = async (page: Page) =>
-      (await page.evaluate(() => window.__vtt!.allRolls())).filter((roll) => !gmBefore.has(roll.id))
-    await waitFor(
-      async () => ((await fresh(gmPage)).length >= 100 ? true : null),
-      'the GM to receive 100 rolls',
-      30_000,
-    )
-    await waitFor(
-      async () =>
-        (await fresh(playerPage)).length >= 100 && recorders.every((r) => r.rolls.size >= 100)
-          ? true
-          : null,
-      'every client to receive 100 rolls',
-      30_000,
-    )
-    const signature = (roll: DebugRoll) =>
-      JSON.stringify([roll.id, roll.formula, roll.dice.map((d) => d.face), roll.total, roll.theme])
-    const reference = new Map((await fresh(gmPage)).map((roll) => [roll.id, signature(roll)]))
-    const views: [string, DebugRoll[]][] = [
-      ['player', await fresh(playerPage)],
-      ...recorders.map((r): [string, DebugRoll[]] => [r.name, [...r.rolls.values()]]),
-    ]
-    assert(reference.size === 100, `the GM saw ${reference.size} new rolls, not 100`)
-    for (const [name, rolls] of views) {
-      const mine = rolls.filter((roll) => reference.has(roll.id))
-      assert(mine.length === 100, `${name} saw ${mine.length} of the 100 rolls`)
-      for (const roll of mine) {
-        assert(signature(roll) === reference.get(roll.id), `${name} disagrees on roll ${roll.id}`)
-      }
-    }
-    const faces = [...reference.values()].length
-    console.log(
-      `• five clients (GM, player, 3 sockets) saw identical numbers for all ${faces} rolls`,
-    )
-
-    // A roll whose sender drops mid-request resolves exactly once on retry.
-    await gmPage.waitForTimeout(10_500)
-    const retryId = 'req_e2e_retry_0001'
-    const flaky = recorders[0]!
-    flaky.socket.emit('roll:request', {
-      requestId: retryId,
-      formula: 'd20',
-      secret: false,
-      label: '',
-    })
-    flaky.socket.disconnect()
-    const again = connectSocket(base, {
-      path: '/socket.io',
-      transports: ['websocket'],
-      reconnection: false,
-      auth: { token: flaky.token, sessionId },
-    })
-    const retried = await new Promise<DebugRoll>((resolve, reject) => {
-      again.on('roll:result', ({ roll }: { roll: DebugRoll }) => {
-        if (roll.requestId === retryId) resolve(roll)
+        again.once('connect', () =>
+          again.emit('roll:request', {
+            requestId: retryId,
+            formula: 'd20',
+            secret: false,
+            label: '',
+          }),
+        )
+        again.once('connect_error', reject)
+        setTimeout(() => reject(new Error('no answer to the retried roll')), 5000)
       })
-      again.once('connect', () =>
-        again.emit('roll:request', {
-          requestId: retryId,
-          formula: 'd20',
-          secret: false,
-          label: '',
-        }),
+      await gmPage.waitForTimeout(400)
+      const copies = (await gmPage.evaluate(() => window.__vtt!.allRolls())).filter(
+        (roll) => roll.requestId === retryId,
       )
-      again.once('connect_error', reject)
-      setTimeout(() => reject(new Error('no answer to the retried roll')), 5000)
-    })
-    await gmPage.waitForTimeout(400)
-    const copies = (await gmPage.evaluate(() => window.__vtt!.allRolls())).filter(
-      (roll) => roll.requestId === retryId,
-    )
-    assert(copies.length === 1, `the retried roll exists ${copies.length} times on the GM`)
-    assert(copies[0]!.id === retried.id, 'the retry returned a different roll')
-    again.disconnect()
-    for (const recorder of recorders) recorder.socket.disconnect()
-    console.log(`• a roll retried after a dropped connection resolved once (${retried.total})`)
+      assert(copies.length === 1, `the retried roll exists ${copies.length} times on the GM`)
+      assert(copies[0]!.id === retried.id, 'the retry returned a different roll')
+      again.disconnect()
+      for (const recorder of recorders) recorder.socket.disconnect()
+      console.log(`• a roll retried after a dropped connection resolved once (${retried.total})`)
+    } else {
+      console.log('• quick mode: skipped the 100-roll comparison')
+    }
 
     /* ------------------------ Phase 7: screen share ----------------------- */
 
     // Four more players join in their own browsers: five viewers with Ara.
     const viewers: { name: string; page: Page }[] = [{ name: 'Ara', page: playerPage }]
-    for (const name of ['Fin', 'Gale', 'Hale', 'Ivo']) {
+    // Quick mode shares to Ara alone; the full run adds four more browsers.
+    for (const name of quick ? [] : ['Fin', 'Gale', 'Hale', 'Ivo']) {
       const context = await browser.newContext({ viewport: { width: 800, height: 600 } })
       contexts.push(context)
       await installTranspileShim(context)
@@ -2018,14 +2054,18 @@ async function main(): Promise<void> {
     await waitFor(
       async () => {
         const stats = await gmPage.evaluate(() => window.__vtt!.shareStats())
-        return stats.peers.filter((peer) => peer.state === 'connected').length === 5 ? true : null
+        return stats.peers.filter((peer) => peer.state === 'connected').length === viewers.length
+          ? true
+          : null
       },
-      'the GM to have five connected viewers',
+      'the GM to have every viewer connected',
       10_000,
     )
     await waitFor(
       async () =>
-        (await gmPage.getByTestId('share-count').innerText()).startsWith('5 watching')
+        (await gmPage.getByTestId('share-count').innerText()).startsWith(
+          `${viewers.length} watching`,
+        )
           ? true
           : null,
       'the share bar to say five are watching',
@@ -2048,7 +2088,7 @@ async function main(): Promise<void> {
     const fps = frames1.map((frames, index) => (frames - frames0[index]!) / seconds)
     const size = (await viewerStats(playerPage)).viewer!
     console.log(
-      `  share: ${size.width}×${size.height}, viewer fps ${fps.map((f) => f.toFixed(1)).join(' / ')}, GM upload ${mbps.toFixed(2)} Mbps to 5 viewers`,
+      `  share: ${size.width}×${size.height}, viewer fps ${fps.map((f) => f.toFixed(1)).join(' / ')}, GM upload ${mbps.toFixed(2)} Mbps to ${viewers.length} viewers`,
     )
     assert(
       size.width === 1280 && size.height === 720,
@@ -2060,7 +2100,7 @@ async function main(): Promise<void> {
     )
     assert(mbps < 6, `GM upload ${mbps.toFixed(2)} Mbps exceeds the 6 Mbps budget`)
     console.log(
-      `• 720p share reached 5 viewers at ~${Math.round(Math.min(...fps))}+ fps with ${mbps.toFixed(2)} Mbps GM upload`,
+      `• 720p share reached ${viewers.length} viewer(s) at ~${Math.round(Math.min(...fps))}+ fps with ${mbps.toFixed(2)} Mbps GM upload`,
     )
 
     // A viewer reloads: they get the screen back and nobody else notices.
@@ -2086,12 +2126,12 @@ async function main(): Promise<void> {
     // Pause freezes the last frame for everyone; resume picks up without renegotiating.
     await gmPage.getByTestId('share-pause').click()
     await gmPage.waitForTimeout(800)
-    const pausedAt = await decoded(viewers[1]!.page)
+    const pausedAt = await decoded(viewers.at(-1)!.page)
     await gmPage.waitForTimeout(1500)
-    const stillPaused = await decoded(viewers[1]!.page)
+    const stillPaused = await decoded(viewers.at(-1)!.page)
     await gmPage.getByTestId('share-pause').click()
     await waitFor(
-      async () => ((await decoded(viewers[1]!.page)) > stillPaused + 4 ? true : null),
+      async () => ((await decoded(viewers.at(-1)!.page)) > stillPaused + 4 ? true : null),
       'frames after resume',
       10_000,
     )
@@ -2102,7 +2142,7 @@ async function main(): Promise<void> {
     console.log('• pause froze the picture and resume brought it back')
 
     if (process.env.E2E_SCREENSHOTS !== '0') {
-      const ivo = viewers[4]!.page
+      const ivo = viewers.at(-1)!.page
       await ivo.getByTestId('share-size').click()
       await ivo.waitForTimeout(400)
       await ivo.screenshot({ path: path.join(repoRoot, 'docs/assets/phase7-share.png') })

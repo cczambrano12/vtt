@@ -1,11 +1,18 @@
 import { buildApp } from './app'
 import { env } from './env'
 import { sqlite } from './db/client'
+import { pruneOldRolls } from './db/maintenance'
 import { runMigrations } from './db/migrate'
 
 const { applied } = runMigrations()
 if (applied.length > 0) {
   console.log(`Applied ${applied.length} migration(s): ${applied.join(', ')}`)
+}
+const pruned = pruneOldRolls(env.rollRetentionDays)
+if (pruned.rolls + pruned.chat > 0) {
+  console.log(
+    `Pruned ${pruned.rolls} roll(s) and ${pruned.chat} chat message(s) from sessions ended over ${env.rollRetentionDays} days ago`,
+  )
 }
 
 const app = await buildApp()

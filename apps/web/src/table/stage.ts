@@ -12,6 +12,9 @@ import {
   type WallCreate,
 } from '@vtt/shared'
 import { Application, Container } from 'pixi.js'
+// The production CSP forbids eval (no 'unsafe-eval'); this swaps Pixi's
+// generated shader/uniform code for precompiled functions.
+import 'pixi.js/unsafe-eval'
 import {
   clampCamera,
   fitCamera,

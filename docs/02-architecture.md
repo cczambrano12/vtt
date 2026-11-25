@@ -279,11 +279,12 @@ a versioned `hooks` field then — not before.
 | Player auth | 128-bit invite code, stored hashed, TTL (default 24 h), usage cap, revocable |
 | Identity | `guestKey` in localStorage; server maps it to a member seat |
 | Join abuse | 10 joins/min/IP, per-session capacity, GM kick/ban |
-| Socket abuse | per-socket message rate limit, Zod validation, ownership checks |
+| Socket abuse | 30 handshakes/min/IP (client IP from `X-Forwarded-For` only via loopback); per-socket budgets for mutations, ephemeral events, resyncs, rolls and signalling; Zod validation; ownership checks |
+| Browser | same-origin CSP in production (no inline or eval'd script, no third-party origins); exercised by the E2E suite |
 | Uploads | GM only, max 50 MB, `sharp` decode + re-encode (never trust mime), content-addressed |
-| TURN abuse | HMAC ephemeral credentials, 1 h expiry, relay port range restricted |
+| TURN abuse | HMAC ephemeral credentials, 1 h expiry, refused to kicked seats, relay port range restricted, no relaying into private networks |
 | Exposure | app bound to loopback; only Caddy on 443; HSTS, nosniff, no-referrer |
-| Secrets | `.env` on disk, 0600; no secrets in client bundle |
+| Secrets | `.env` on disk, 0600 (checked by preflight); the app refuses weak secrets in production; no secrets in client bundle |
 
 ## 10. Performance budgets
 
@@ -307,5 +308,6 @@ a versioned `hooks` field then — not before.
 | Client refresh | Same seat via `guestKey`; snapshot; no duplicate roster |
 | Wi-Fi drop mid-drag | Drag aborted locally; last committed position wins on resync |
 | TURN unreachable | Screen share fails with actionable message; game continues |
-| Cert expiry | `pnpm preflight` warns before the session |
+| Cert expiry | `pnpm preflight` warns at ≤ 7 days and fails at ≤ 1 |
+| Data loss | Nightly and pre-session backups (integrity-checked); `pnpm restore`; `pnpm drill` proves it in CI |
 | Big map on iPad | Tiled derivatives + capped DPR prevent tab death |

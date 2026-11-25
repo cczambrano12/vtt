@@ -32,70 +32,63 @@ range; a 40-port window is plenty for a table of nine and is far less attractive
 ## 3. DNS
 
 1. Create a free DuckDNS subdomain, e.g. `mygame.duckdns.org`, pointing at your public IP.
-2. Install the DuckDNS updater (or run `curl "https://www.duckdns.org/update?domains=…&token=…"`
-   from `scripts/preflight.ts` on boot) because home IPs drift.
-3. HTTP-01 validation works with a plain Caddy build — no DNS plugin required.
+2. Put the DuckDNS token in `.env` as `DUCKDNS_TOKEN=…`; the generated `com.vtt.duckdns` agent
+   refreshes the record every 5 minutes, because home IPs drift.
+3. HTTP-01 validation works with a plain Caddy build — no DNS plugin required (port 80 must be
+   forwarded for issuance and renewal).
 
 A real domain later is nicer to read aloud and lets you use DNS-01 (no port 80 needed).
 
-## 4. Install (macOS, native — not Docker)
+## 4. First-time setup (macOS, native — not Docker)
+
+Target: a fresh laptop to a playable table in about 20 minutes, most of it downloads.
 
 ```bash
-brew install caddy coturn node@24 pnpm
-brew services start caddy        # after writing /opt/homebrew/etc/Caddyfile
-brew services start coturn       # after writing /opt/homebrew/etc/turnserver.conf
+brew install caddy coturn node@24 pnpm            # ~5 min
+git clone <repo> ~/Documents/projects/Rol\ Games/vtt && cd "$_"
+pnpm install && pnpm build                        # ~2 min
+pnpm setup-host --init --host mygame.duckdns.org  # writes .env (random secrets, mode 600)
+                                                  # and renders deploy/generated/*
 ```
+
+`pnpm setup-host` prints the exact install commands for this machine. In short:
+
+```bash
+cp deploy/generated/Caddyfile /opt/homebrew/etc/Caddyfile && brew services restart caddy
+mkdir -p ~/.local/share && ln -sfn "~/Library/Application Support/Caddy/certificates/…/mygame.duckdns.org" ~/.local/share/vtt-caddy-certs
+cp deploy/generated/turnserver.conf /opt/homebrew/etc/turnserver.conf && brew services restart coturn
+cp deploy/generated/com.vtt.*.plist ~/Library/LaunchAgents/
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.vtt.app.plist      # the app, at login
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.vtt.backup.plist   # nightly 04:00
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.vtt.duckdns.plist  # IP updates
+```
+
+Then forward the router ports (§2), give the laptop a DHCP reservation (the script prints its LAN
+address), and run `pnpm preflight` until it is green.
 
 Why native: Docker Desktop on macOS runs in a VM, which rewrites the TURN relay address and
 mangles the UDP port range. Screen share then fails exactly when NAT traversal matters.
 
-### Caddyfile
+### What gets generated
 
-```caddyfile
-mygame.duckdns.org {
-	encode zstd gzip
-	request_body {
-		max_size 60MB
-	}
-	reverse_proxy 127.0.0.1:3000
+Templates live in `deploy/templates/`; rendered files in `deploy/generated/` (gitignored, since
+`turnserver.conf` carries the TURN secret).
 
-	header {
-		Strict-Transport-Security "max-age=31536000; includeSubDomains"
-		X-Content-Type-Options "nosniff"
-		Referrer-Policy "no-referrer"
-		Permissions-Policy "camera=(), microphone=(), geolocation=()"
-		-Server
-	}
+- **Caddyfile**: TLS for the host, `reverse_proxy 127.0.0.1:3000`, 60 MB request bodies, HSTS,
+  `nosniff`, `no-referrer`, a `Permissions-Policy` that allows only `display-capture`, rolled
+  JSON logs. Caddy upgrades WebSockets on its own and sets `X-Forwarded-For`, which the app trusts
+  only from loopback.
+- **turnserver.conf**: `use-auth-secret` with the same secret as `.env`, relay ports
+  49160–49200, Caddy's certificate for TURN over TLS on 5349 (through a space-free symlink),
+  quotas, and **no relaying into private networks** (`denied-peer-ip` for 10/8, 172.16/12,
+  192.168/16, loopback, link-local, CGNAT and IPv6 ULA) except this laptop's own LAN address.
+  Without that, anyone with credentials could use coturn to reach devices on your home network.
+- **com.vtt.app.plist**: `pnpm serve` at login, restarted if it crashes, logs to `logs/app.log`.
+- **com.vtt.backup.plist**: `pnpm backup --kind nightly` at 04:00 (or at next wake).
+- **com.vtt.duckdns.plist**: the DNS updater (only for `*.duckdns.org` hosts).
 
-	log {
-		output file /opt/homebrew/var/log/caddy/vtt.log
-		format json
-	}
-}
-```
-
-Caddy upgrades WebSockets automatically; there is no special directive. `X-Forwarded-For` is
-set for you — the app trusts it only from loopback (`trustProxy: 'loopback'`).
-
-### turnserver.conf
-
-```conf
-realm=vtt.local
-listening-port=3478
-tls-listening-port=5349
-fingerprint
-use-auth-secret
-static-auth-secret=REPLACE_WITH_LONG_RANDOM
-min-port=49160
-max-port=49200
-no-multicast-peers
-no-cli
-no-tcp-relay=false
-cert=/opt/homebrew/etc/coturn/fullchain.pem
-pkey=/opt/homebrew/etc/coturn/privkey.pem
-```
-
-Ephemeral credentials (TURN REST API), minted by `/api/turn`:
+Ephemeral TURN credentials (TURN REST API), minted by `/api/turn` and by `pnpm preflight` with
+the same function (`apps/server/src/lib/turn-credentials.ts`):
 
 ```
 username   = "<unixExpiry>:<memberId>"          // e.g. 1763000000:mem_abc
@@ -103,12 +96,12 @@ credential = base64( HMAC-SHA1(static-auth-secret, username) )
 ttl        = 3600 seconds
 ```
 
-The secret never leaves the server. Expired credentials cannot relay. Rotate the secret and
-restart coturn if it ever leaks.
+The secret never leaves the server, and kicked seats are refused. Rotate it (edit `.env`, rerun
+`pnpm setup-host`, reinstall `turnserver.conf`, restart coturn and the app) if it ever leaks.
 
 ## 5. Application environment
 
-`.env` (mode 0600, gitignored):
+`.env` (mode 600, gitignored), as written by `pnpm setup-host --init`:
 
 ```dotenv
 NODE_ENV=production
@@ -116,72 +109,137 @@ HOST=127.0.0.1
 PORT=3000
 DATA_DIR=./data
 APP_URL=https://mygame.duckdns.org
-SESSION_SECRET=<32+ random bytes, base64>
-TURN_SECRET=<same as static-auth-secret>
+SESSION_SECRET=<48 random bytes>
 TURN_HOST=mygame.duckdns.org
+TURN_SECRET=<48 random bytes; coturn's static-auth-secret>
 TURN_TTL=3600
+# DUCKDNS_TOKEN=<from duckdns.org>
+# ROLL_RETENTION_DAYS=90
 ```
 
-Generate secrets with `openssl rand -base64 48`. The app refuses to start in production with a
-default/short secret.
+In production the app refuses to start with a default or short `SESSION_SECRET` (< 32
+characters) or a `TURN_SECRET` under 16 characters when `TURN_HOST` is set. Cookies are `Secure`
+whenever `APP_URL` is `https://`. `RATE_LIMIT_EXEMPT_LOOPBACK` is a test-only switch; preflight
+fails if it is set in production.
 
 ## 6. Starting a session
 
 ```bash
 cd ~/Documents/projects/Rol\ Games/vtt
-pnpm preflight          # pre-flight: node, disk, API, DNS, TLS, STUN/TURN
-pnpm serve           # caffeinate + server + (dev) web
+pnpm backup --kind pre-session   # kept forever, unlike nightlies
+pnpm preflight                   # everything below must be ✓
+pnpm serve                       # or let the com.vtt.app agent run it
 ```
 
 `pnpm serve` wraps the process in `caffeinate -dimsu` on macOS so the lid/sleep settings do not
-interrupt play. The UI shows a persistent "GM offline" banner to players if the host stops
-responding, and resyncs automatically on return.
+interrupt play. Players see a "GM offline" banner if the host stops responding and resync
+automatically on return.
+
+### What preflight checks
+
+| Check | Fails when | Warns when |
+|---|---|---|
+| node | < 24 | |
+| `.env` | missing with a public `APP_URL` | readable by others (fix: `chmod 600 .env`) |
+| secrets (production) | weak/default session secret; test-only rate-limit switch set | `NODE_ENV` is not production with a public URL |
+| data dir | not writable; < 0.5 GB free | < 5 GB free |
+| database | `PRAGMA quick_check` not ok | migrations pending (applied on start) |
+| backups | | none, or newest older than 7 days |
+| local API | not running (when checking the public side) | |
+| DNS | the name does not resolve | |
+| public URL | not reachable, or reaches a **different** server (compares a per-process id from `/api/health`) | HSTS or CSP header missing |
+| TLS certificate | ≤ 1 day left | ≤ 7 days left |
+| port 80 | | not redirecting to HTTPS (renewal needs it) |
+| STUN 3478/udp | coturn does not answer a Binding request | |
+| TURN 5349/tls | | unreachable |
+| TURN auth | an authenticated Allocate fails (`TURN_SECRET` ≠ coturn's secret) | |
+
+`pnpm preflight --local` skips the internet-facing checks (useful before the router is set up).
 
 ## 7. Pre-session checklist
 
-- [ ] `pnpm preflight` — all green (DNS points here, cert valid > 7 days, TURN reachable)
-- [ ] `pnpm backup` from last session exists
+- [ ] `pnpm backup --kind pre-session`
+- [ ] `pnpm preflight` — all ✓ (DNS points here, public URL reaches this app, cert > 7 days,
+      STUN answers, TURN accepts the secret)
 - [ ] Laptop on power, `caffeinate` active, Wi-Fi/Ethernet stable
 - [ ] Ports 80/443/3478/5349 + relay range still forwarded (router reboots forget)
 - [ ] Invite link opens on your phone **over mobile data**, not Wi-Fi
+- [ ] A screen share reaches that phone over mobile data (proves TURN end to end)
 - [ ] Audio devices / Discord set up (voice is out of scope)
-- [ ] `DATA_DIR` has ≥ 5 GB free
 
-## 8. Backups
+## 8. Backups and restore
 
-`pnpm backup` writes `backups/<timestamp>/` containing:
+`pnpm backup [--kind nightly|pre-session|manual]` writes `backups/<timestamp>-<kind>/`:
 
-- `vtt.db` produced via SQLite online backup (safe while running, WAL-checkpointed),
-- `uploads/` (hard-linked where possible, so it is cheap),
-- `manifest.json` with app version, schema migration id, asset count.
+- `vtt.db` via SQLite's online backup (safe while the app runs), then `PRAGMA integrity_check`
+  on the copy; a failed check deletes the partial backup and exits non-zero;
+- `uploads/`, `thumbs/`, `tiles/` **hard-linked** (asset files are content-addressed and never
+  rewritten, so a backup costs almost no disk), with a copy fallback across volumes;
+- `manifest.json`: kind, app version, applied migrations, row counts, file counts and sizes.
 
-Retention: last 14 nightly + all pre-session. Restore = stop app, put `vtt.db` and `uploads/`
-back, `pnpm db:migrate`, start. Drill the restore once before you need it.
+Retention: the newest 14 nightly backups (`--keep-nightly N`); pre-session and manual backups are
+never deleted automatically.
+
+Restore:
+
+```bash
+# stop the app first (launchctl bootout gui/$(id -u)/com.vtt.app, or Ctrl-C)
+pnpm restore latest            # or a backup name; refuses while the app answers
+pnpm serve
+```
+
+The current data directory is moved aside to `data.before-restore-<timestamp>` (never deleted),
+the backup is verified and copied in, and pending migrations are applied so an older backup comes
+back on the current schema.
+
+**Drill it:** `pnpm drill` runs the whole cycle in a throwaway directory against a real server —
+live table, live backup, more changes, stop, restore, start — and checks that the campaign, the
+map file, the GM login, the token, the `rev`, the roll and the player's seat all come back. It
+takes about 5 seconds and runs in CI.
+
+Rolls and chat of sessions that ended more than `ROLL_RETENTION_DAYS` (default 90) ago are pruned
+when the app starts; campaigns, scenes and sessions are never pruned.
 
 ## 9. Troubleshooting
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| Players get "not secure" / no join | Cert not issued, port 80 blocked | `pnpm preflight`; check Caddy logs; verify DNS A record |
+| Players get "not secure" / no join | Cert not issued, port 80 blocked | `pnpm preflight`; check `logs` and Caddy's log; verify the DNS A record |
+| Preflight: "public URL reaches a different server" | DNS points elsewhere, or another machine answers on 443 | Update DuckDNS; check the router forwards to this laptop's reserved LAN address |
+| Preflight: "TURN_SECRET differs" | `.env` and `turnserver.conf` drifted | Rerun `pnpm setup-host`, reinstall `turnserver.conf`, restart coturn |
 | Page loads, socket never connects | Proxy not passing upgrade | Caddy `reverse_proxy` only; remove any extra `handle` that strips headers |
 | Socket connects then drops every ~60 s | Idle timeout at router/ISP | Caddy keeps WSS alive; check router ALG/firewall |
-| Screen share black or fails | UDP blocked / TURN down | Verify 3478, relay range; test `/api/turn` creds; try TURN/TLS 5349 |
+| "Slow down" errors for everyone | All traffic appears to come from one IP | Caddy must sit in front (it sets `X-Forwarded-For`); never expose port 3000 |
+| Screen share black or fails | UDP blocked / TURN down | Preflight STUN/TURN lines; verify 3478, relay range; try TURN/TLS 5349 |
 | Screen share works for some, not others | Symmetric NAT on one side | TURN is mandatory for those peers; confirm relay range |
-| GM's bar says a player "cannot connect" | Their network blocks UDP and TURN is not configured or not reachable | Configure `TURN_HOST`/`TURN_SECRET` (§5) and forward 3478/5349 + relay range; meanwhile share the map as an image |
-| Share works on the LAN, not for remote players | No TURN: the app uses no public STUN servers by design | Set up coturn (§4–5); `curl -s https://<host>/api/turn` with a member token should return `enabled: true` |
+| GM's bar says a player "cannot connect" | Their network blocks UDP and TURN is unreachable | Fix TURN (above); meanwhile share the map as an image |
+| Share works on the LAN, not for remote players | No TURN: the app uses no public STUN servers by design | Set up coturn (§4–5) |
 | Everything freezes at random | Laptop sleep | `caffeinate`, disable "sleep on battery", check `pmset -g` |
 | iPad tab reloads during play | Texture memory | Use tiled maps, cap DPR, reduce simultaneous lights |
 | Players see stale tokens after wake | Missed snapshots | Client auto-resyncs on `rev` gap; reload to force |
-| DB grows unexpectedly | Chat/roll history | Add retention job in Phase 9; not a v1 concern |
+| App will not start: "Refusing to start in production" | Weak secret in `.env` | `pnpm setup-host --init --host … --force` (new secrets) or fix by hand |
 
 ## 10. Security posture
 
-- Only 443/tcp and TURN ports are public.
-- Invite links: 128-bit codes, hashed at rest, 24 h TTL default, usage-capped, revocable.
-- Players cannot upload files or create assets.
-- All socket payloads validated with Zod; ownership checked server-side (never trust the client).
-- Rate limits: HTTP 300 req/min/IP overall; joins 10/min/IP (invite preview 30/min);
-  uploads 20/min. Per socket: 120 mutations per 10 s, 50 ephemeral events (drag preview,
-  cursor, measure) per second, 10 resyncs per 10 s.
-- No third-party scripts, fonts, or analytics. CSP allows `self` plus `blob:` for workers.
-- GM password: scrypt (OWASP parameters); consider TOTP in Phase 9.
+- **Exposure:** the app binds loopback; only Caddy (80/443) and coturn (3478, 5349, relay range)
+  are public. coturn refuses to relay into private networks.
+- **Headers:** Caddy sends HSTS, `nosniff`, `no-referrer`, a minimal `Permissions-Policy`. The app
+  sends a same-origin CSP in production: `script-src 'self'` (no inline script, no `eval` — Pixi
+  runs through its eval-free module), `style-src 'self'` plus inline style *attributes* only,
+  `connect-src 'self'` and the app's own `wss://` origin, `frame-ancestors 'none'`,
+  `object-src 'none'`, and no third-party origins anywhere. The E2E suite runs in production mode,
+  so a CSP violation fails the build.
+- **Auth:** GM password with scrypt (OWASP parameters), server-side sessions, `httpOnly`
+  `SameSite=Lax` cookies, `Secure` over HTTPS. Players: 128-bit invite codes, hashed at rest,
+  24 h TTL, usage caps, revocable; kicked seats are refused at the socket, at join and for TURN.
+- **Rate limits:** HTTP 300 req/min/IP overall; login and setup 5/min; joins 10/min/IP (invite
+  preview 30/min); uploads 20/min; **socket handshakes 30/min/IP**. Per socket: 120 mutations
+  per 10 s, 50 ephemeral events per second, 10 resyncs per 10 s, 20 rolls per 10 s, 300 signalling
+  messages per 10 s. Client IPs come from `X-Forwarded-For` only when the direct peer is loopback.
+- **Validation:** every socket payload and REST body through Zod; ownership and roles checked on
+  the server; uploads re-encoded by `sharp`; players cannot upload.
+- **Dependencies:** `pnpm audit --prod` runs in CI (clean at Phase 8). No third-party scripts,
+  fonts, analytics or STUN servers.
+- **Secrets:** `.env` mode 600 (preflight checks); generated `turnserver.conf` mode 600; nothing
+  secret in the client bundle; the DuckDNS agent reads its token from `.env` at run time.
+- **Next:** TOTP for the GM login (Phase 9).

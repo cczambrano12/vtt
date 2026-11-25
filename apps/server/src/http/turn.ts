@@ -1,4 +1,3 @@
-import { createHmac } from 'node:crypto'
 import type { TurnResponse } from '@vtt/shared'
 import type { FastifyPluginAsync } from 'fastify'
 import { memberTokenFromHeader, verifyMemberToken } from '../auth/member'
@@ -7,14 +6,10 @@ import { eq } from 'drizzle-orm'
 import { db } from '../db/client'
 import { members } from '../db/schema'
 import { env } from '../env'
+import { turnCredentials } from '../lib/turn-credentials'
 import { AppError } from './errors'
 
-/**
- * TURN REST API credentials (coturn `use-auth-secret`):
- *   username   = "<unixExpiry>:<identity>"
- *   credential = base64(HMAC-SHA1(static-auth-secret, username))
- * Short-lived, per-member, and the secret never reaches the browser.
- */
+/** Short-lived, per-member TURN credentials; the secret never reaches the browser. */
 export const turnRoutes: FastifyPluginAsync = async (app) => {
   app.get('/turn', async (request) => {
     if (!env.turnHost || !env.turnSecret) {
@@ -37,9 +32,7 @@ export const turnRoutes: FastifyPluginAsync = async (app) => {
     }
 
     const identity = gm ? `gm_${gm.id}` : (token?.memberId ?? 'anon')
-    const expiry = Math.floor(Date.now() / 1000) + env.turnTtl
-    const username = `${expiry}:${identity}`
-    const credential = createHmac('sha1', env.turnSecret).update(username).digest('base64')
+    const { username, credential } = turnCredentials(env.turnSecret, identity, env.turnTtl)
 
     const response: TurnResponse = {
       enabled: true,

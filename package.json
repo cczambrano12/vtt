@@ -13,8 +13,8 @@
     "dev:web": "pnpm --filter @vtt/web dev",
     "build": "pnpm --filter @vtt/web build && tsx scripts/check-bundle.ts",
     "start": "pnpm --filter @vtt/server start",
-    "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r --if-present test",
+    "typecheck": "pnpm -r typecheck && tsc -p tsconfig.scripts.json",
+    "test": "pnpm -r --if-present test && vitest run --config vitest.scripts.config.ts",
     "e2e": "tsx scripts/e2e.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -22,12 +22,16 @@
     "db:migrate": "pnpm --filter @vtt/server db:migrate",
     "preflight": "tsx scripts/preflight.ts",
     "serve": "tsx scripts/serve.ts",
-    "backup": "tsx scripts/backup.ts"
+    "backup": "tsx scripts/backup.ts",
+    "restore": "tsx scripts/restore.ts",
+    "drill": "tsx scripts/drill.ts",
+    "setup-host": "tsx scripts/setup-host.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
     "playwright-core": "^1.65.1",
     "prettier": "^3.10.1",
+    "socket.io-client": "^4.8.4",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^5.1.1"

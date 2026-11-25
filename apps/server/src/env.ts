@@ -24,6 +24,14 @@ const EnvSchema = z.object({
   TURN_HOST: z.string().default(''),
   TURN_SECRET: z.string().default(''),
   TURN_TTL: z.coerce.number().int().min(60).max(86_400).default(3600),
+  /** Rolls and chat of sessions that ended longer ago than this are pruned at boot. */
+  ROLL_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(90),
+  /**
+   * Test-only: skip rate limits for direct loopback connections (the E2E run
+   * drives six browsers from 127.0.0.1). Behind Caddy, real clients arrive
+   * with X-Forwarded-For and are limited anyway. Preflight warns if it is set.
+   */
+  RATE_LIMIT_EXEMPT_LOOPBACK: z.enum(['0', '1']).default('0'),
 })
 
 const parsed = EnvSchema.safeParse(process.env)
@@ -38,10 +46,30 @@ if (!parsed.success) {
 
 const raw = parsed.data
 
-if (raw.NODE_ENV === 'production' && raw.SESSION_SECRET === DEV_SECRET) {
-  console.error('Refusing to start: set SESSION_SECRET to a real random value in production.')
-  process.exit(1)
+if (raw.NODE_ENV === 'production') {
+  const problems: string[] = []
+  if (raw.SESSION_SECRET === DEV_SECRET || raw.SESSION_SECRET.length < 32) {
+    problems.push('SESSION_SECRET must be a real random value of 32+ characters')
+  }
+  if (raw.TURN_HOST && raw.TURN_SECRET.length < 16) {
+    problems.push('TURN_SECRET must be 16+ characters when TURN_HOST is set')
+  }
+  if (problems.length > 0) {
+    console.error('Refusing to start in production:')
+    for (const problem of problems) console.error(`  ${problem}`)
+    console.error('Generate secrets with: openssl rand -base64 48')
+    process.exit(1)
+  }
 }
+
+const publicUrl = (() => {
+  try {
+    return new URL(raw.APP_URL)
+  } catch {
+    console.error(`APP_URL is not a URL: ${raw.APP_URL}`)
+    process.exit(1)
+  }
+})()
 
 const dataDir = path.isAbsolute(raw.DATA_DIR) ? raw.DATA_DIR : path.join(repoRoot, raw.DATA_DIR)
 
@@ -52,6 +80,11 @@ export const env = {
   host: raw.HOST,
   port: raw.PORT,
   appUrl: raw.APP_URL,
+  /** Served over HTTPS (behind Caddy): Secure cookies, HSTS-friendly CSP. */
+  publicHttps: publicUrl.protocol === 'https:',
+  publicHost: publicUrl.host,
+  rollRetentionDays: raw.ROLL_RETENTION_DAYS,
+  rateLimitExemptLoopback: raw.RATE_LIMIT_EXEMPT_LOOPBACK === '1',
   sessionSecret: raw.SESSION_SECRET,
   turnHost: raw.TURN_HOST,
   turnSecret: raw.TURN_SECRET,

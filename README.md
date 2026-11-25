@@ -4,14 +4,16 @@ Browser-based virtual tabletop for playing **Shadowdark** (and other systems) re
 The GM runs it on their own laptop; players join with a link. Shared maps, tokens, 3D dice,
 dynamic shadows, and no cloud dependency.
 
-> **Status: Phase 7 — screen share.** A GM can set up an account, create campaigns and
+> **Status: Phase 8 — hosting and hardening.** v1 features are complete. A GM can set up an account, create campaigns and
 > scenes, upload maps, start a live session and mint invite links. Players join by link and share
 > a live table with a calibrated grid, draggable tokens, a Shadowdark range measure and touch
 > gestures. The GM draws walls and doors; the map starts dark, torches and fixed lights reveal
 > it, walls and closed doors cast shadows, and players see black outside the light while the GM
 > sees a dimmed map. Everyone rolls 3D dice in their own colours, and every screen shows the same
 > server-decided numbers. The GM can share a screen, window or tab with every player, peer to
-> peer. Hosting hardening arrives in Phase 8.
+> peer. Hosting is scripted: `pnpm setup-host` writes the Caddy, coturn and launchd configuration,
+> `pnpm preflight` proves the public URL, certificate and TURN work before a session, and backups
+> are verified by an automated restore drill.
 
 | Player view (torch, door shadow) | GM view (dimmed) |
 |---|---|
@@ -91,17 +93,18 @@ module with three.js is a separate ~133 KB chunk loaded on the first roll.
 
 ```bash
 pnpm install
-cp .env.example .env        # then set SESSION_SECRET (openssl rand -base64 48)
+cp .env.example .env        # development defaults
 pnpm dev
 ```
 
 - Web app: <http://localhost:5173>
 - API: <http://localhost:3000/api/health>
 
-Run the pre-flight check before a real session:
+Hosting a real table on your laptop: follow [doc 05](docs/05-hosting-runbook.md) (about 20
+minutes, mostly downloads), then before every session:
 
 ```bash
-pnpm preflight
+pnpm backup --kind pre-session && pnpm preflight && pnpm serve
 ```
 
 ## Scripts
@@ -113,12 +116,15 @@ pnpm preflight
 | `pnpm start` | Start the server (serves `apps/web/dist` if present) |
 | `pnpm serve` | Build if needed, then run the server under `caffeinate` (macOS) |
 | `pnpm test` | Vitest across packages |
-| `pnpm e2e` | Two-browser Playwright acceptance run (build first; `E2E_MIN_FPS=25` on battery) |
+| `pnpm e2e` | Browser acceptance run in production mode (build first). `E2E_QUICK=1` for the CI slice, `E2E_SKIP_PERF=1` without a GPU, `E2E_MIN_FPS=25` on battery |
 | `pnpm typecheck` | `tsc --noEmit` across packages |
 | `pnpm db:generate` | Generate SQL migrations from the Drizzle schema |
 | `pnpm db:migrate` | Apply pending migrations |
-| `pnpm preflight` | Check node, disk, local API, public URL, TLS expiry |
-| `pnpm backup` | SQLite online backup + uploads into `backups/<timestamp>` |
+| `pnpm setup-host --init --host <name>` | Write a production `.env` (random secrets) and render Caddy, coturn and launchd configs into `deploy/generated/` |
+| `pnpm preflight [--local]` | Pre-session check: config, secrets, disk, DB, backups, DNS, public URL identity, TLS, STUN and TURN auth |
+| `pnpm backup [--kind nightly\|pre-session\|manual]` | Integrity-checked online backup with hard-linked assets into `backups/` |
+| `pnpm restore <name\|latest>` | Restore a backup (current data is moved aside, never deleted) |
+| `pnpm drill` | Automated restore drill against a real server in a throwaway directory |
 
 ## Documentation
 

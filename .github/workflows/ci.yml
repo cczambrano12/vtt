@@ -15,6 +15,32 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check
       - run: pnpm typecheck
       - run: pnpm test
+      # Also enforces the 350 KB first-paint budget.
       - run: pnpm build
+      - run: pnpm audit --prod
+
+  # The browser slice: restore drill plus the quick E2E run (production mode,
+  # real CSP; no GPU benches, no 100-roll batch, one screen-share viewer).
+  e2e:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: sudo apt-get update && sudo apt-get install -y sqlite3
+      - run: pnpm exec playwright-core install --with-deps chromium
+      - run: pnpm build
+      - run: pnpm drill
+      - run: pnpm e2e
+        env:
+          E2E_QUICK: '1'
+          E2E_SCREENSHOTS: '0'

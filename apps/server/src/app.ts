@@ -19,6 +19,32 @@ import { attachRealtime } from './realtime/io'
 
 const MEGABYTE = 1024 * 1024
 
+/**
+ * Same-origin everything. `'self'` covers same-origin WebSockets in current
+ * browsers; the explicit `ws(s)://host` keeps older Safari happy. Inline style
+ * *attributes* are allowed (React `style={}`), inline style *elements* and all
+ * inline or eval'd script are not. No third-party origins at all (NFR-6).
+ */
+export function cspDirectives(): Record<string, string[]> {
+  const socket = `${env.publicHttps ? 'wss' : 'ws'}://${env.publicHost}`
+  return {
+    defaultSrc: ["'self'"],
+    scriptSrc: ["'self'"],
+    styleSrc: ["'self'"],
+    styleSrcAttr: ["'unsafe-inline'"],
+    imgSrc: ["'self'", 'data:', 'blob:'],
+    mediaSrc: ["'self'", 'blob:'],
+    fontSrc: ["'self'"],
+    connectSrc: ["'self'", socket],
+    workerSrc: ["'self'", 'blob:'],
+    frameAncestors: ["'none'"],
+    baseUri: ["'self'"],
+    formAction: ["'self'"],
+    objectSrc: ["'none'"],
+    ...(env.publicHttps ? { upgradeInsecureRequests: [] } : {}),
+  }
+}
+
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
     logger: {
@@ -31,24 +57,13 @@ export async function buildApp(): Promise<FastifyInstance> {
   })
 
   await app.register(fastifyHelmet, {
+    // Vite's dev server needs inline scripts and HMR sockets; CSP is a
+    // production concern and is exercised by the E2E run.
     contentSecurityPolicy: env.isProduction
-      ? {
-          directives: {
-            defaultSrc: ["'self'"],
-            scriptSrc: ["'self'"],
-            styleSrc: ["'self'", "'unsafe-inline'"],
-            imgSrc: ["'self'", 'data:', 'blob:'],
-            mediaSrc: ["'self'", 'blob:'],
-            fontSrc: ["'self'"],
-            connectSrc: ["'self'", 'wss:', 'ws:'],
-            workerSrc: ["'self'", 'blob:'],
-            frameAncestors: ["'none'"],
-            baseUri: ["'self'"],
-            formAction: ["'self'"],
-            objectSrc: ["'none'"],
-          },
-        }
+      ? { useDefaults: false, directives: cspDirectives() }
       : false,
+    // HSTS is Caddy's job (it knows the real scheme); a plain-HTTP LAN run must not get it.
+    hsts: false,
     crossOriginEmbedderPolicy: false,
   })
 
@@ -58,7 +73,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     global: true,
     max: env.isTest ? 100_000 : 300,
     timeWindow: '1 minute',
-    allowList: [],
+    allowList: env.rateLimitExemptLoopback ? ['127.0.0.1', '::1', '::ffff:127.0.0.1'] : [],
   })
 
   await app.register(fastifyMultipart, {

@@ -1,122 +1,366 @@
 /**
- * Pre-flight check. Run before every session: `pnpm preflight`.
- * Exits non-zero if something required is broken.
+ * Pre-flight check: run before every session (`pnpm preflight`, or
+ * `pnpm preflight --local` to skip the internet-facing checks).
+ *
+ * Exits non-zero when anything required is broken. Each line says what was
+ * checked and, when it failed, what to do about it.
  */
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { resolve4 } from 'node:dns/promises'
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  statfsSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import path from 'node:path'
 import { connect } from 'node:tls'
 import { fileURLToPath } from 'node:url'
+import { turnCredentials } from '../apps/server/src/lib/turn-credentials'
+import { stunBinding, turnAllocate } from './lib/stun'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
+const envFile = path.join(root, '.env')
+const localOnly = process.argv.includes('--local')
 
 try {
-  process.loadEnvFile(path.join(root, '.env'))
+  process.loadEnvFile(envFile)
 } catch {
-  /* defaults are fine for local development */
+  /* reported below */
 }
 
-const port = Number(process.env.PORT ?? 3000)
-const dataDir = path.resolve(root, process.env.DATA_DIR ?? './data')
-const appUrl = process.env.APP_URL ?? 'http://localhost:5173'
-const publicHost = (() => {
+const DEV_SECRET = 'dev-only-insecure-secret-change-me'
+const env = process.env
+const production = env.NODE_ENV === 'production'
+const port = Number(env.PORT ?? 3000)
+const dataDir = path.resolve(root, env.DATA_DIR ?? './data')
+const dbPath = path.join(dataDir, 'vtt.db')
+const appUrl = env.APP_URL ?? 'http://localhost:5173'
+const publicUrl = (() => {
   try {
     const url = new URL(appUrl)
-    return url.hostname === 'localhost' || url.hostname === '127.0.0.1' ? null : url.hostname
+    return ['localhost', '127.0.0.1', '::1'].includes(url.hostname) ? null : url
   } catch {
     return null
   }
 })()
 
-type Result = { ok: boolean; required: boolean; label: string; detail: string }
-const results: Result[] = []
-const add = (ok: boolean, required: boolean, label: string, detail: string) =>
-  results.push({ ok, required, label, detail })
-
-const icon = (r: Result) => (r.ok ? '✓' : r.required ? '✗' : '!')
+type Level = 'ok' | 'warn' | 'fail' | 'info'
+const results: { level: Level; label: string; detail: string }[] = []
+const add = (level: Level, label: string, detail: string) => results.push({ level, label, detail })
+const ICON: Record<Level, string> = { ok: '✓', warn: '!', fail: '✗', info: '·' }
 
 async function main() {
+  /* ------------------------------ machine ------------------------------ */
   const major = Number(process.versions.node.split('.')[0])
-  add(major >= 24, true, 'node', `v${process.versions.node} (need >= 24)`)
+  add(major >= 24 ? 'ok' : 'fail', 'node', `v${process.versions.node} (need 24+)`)
 
+  /* ---------------------------- configuration ---------------------------- */
+  if (!existsSync(envFile)) {
+    add(publicUrl ? 'fail' : 'warn', '.env', 'missing — run `pnpm setup-host --init --host <name>`')
+  } else if (process.platform !== 'win32') {
+    const mode = statSync(envFile).mode & 0o777
+    add(
+      mode & 0o077 ? 'warn' : 'ok',
+      '.env',
+      mode & 0o077 ? `mode ${mode.toString(8)}; run \`chmod 600 .env\`` : 'present, mode 600',
+    )
+  }
+
+  if (production) {
+    const secret = env.SESSION_SECRET ?? ''
+    add(
+      secret === DEV_SECRET || secret.length < 32 ? 'fail' : 'ok',
+      'session secret',
+      secret.length >= 32 && secret !== DEV_SECRET ? `${secret.length} chars` : 'weak or default',
+    )
+    if (env.RATE_LIMIT_EXEMPT_LOOPBACK === '1') {
+      add('fail', 'rate limits', 'RATE_LIMIT_EXEMPT_LOOPBACK is a test-only switch; remove it')
+    }
+  } else if (publicUrl) {
+    add(
+      'warn',
+      'NODE_ENV',
+      `${env.NODE_ENV ?? 'unset'}: set NODE_ENV=production for internet play (CSP, logging)`,
+    )
+  }
+  if (publicUrl && publicUrl.protocol !== 'https:') {
+    add('fail', 'APP_URL', `${appUrl} must be https:// for internet play (Caddy terminates TLS)`)
+  }
+
+  /* -------------------------------- data -------------------------------- */
   try {
     mkdirSync(dataDir, { recursive: true })
     const probe = path.join(dataDir, '.preflight-probe')
     writeFileSync(probe, 'ok')
     rmSync(probe)
-    add(true, true, 'data dir', `${dataDir} (writable)`)
+    const fs = statfsSync(dataDir)
+    const freeGb = (fs.bavail * fs.bsize) / 1024 ** 3
+    add(
+      freeGb < 0.5 ? 'fail' : freeGb < 5 ? 'warn' : 'ok',
+      'data dir',
+      `${dataDir} (writable, ${freeGb.toFixed(1)} GB free${freeGb < 5 ? '; keep 5 GB' : ''})`,
+    )
   } catch (error) {
-    add(false, true, 'data dir', `${dataDir} (${(error as Error).message})`)
+    add('fail', 'data dir', `${dataDir} (${(error as Error).message})`)
   }
 
+  if (existsSync(dbPath)) {
+    const query = (sql: string) =>
+      // Not -readonly: a WAL database whose -shm file does not exist yet cannot be
+      // opened read-only. quick_check and a select do not write.
+      spawnSync('sqlite3', [dbPath, sql], { encoding: 'utf8' })
+    const check = query('PRAGMA quick_check;')
+    if (!check.error && check.status !== 0) {
+      add('fail', 'database', `sqlite3 could not open ${dbPath}: ${check.stderr.trim()}`)
+    } else if (check.error) {
+      add('warn', 'database', 'sqlite3 CLI not found; skipped the integrity check')
+    } else {
+      add(
+        check.stdout.trim() === 'ok' ? 'ok' : 'fail',
+        'database',
+        `quick_check: ${check.stdout.trim()}`,
+      )
+      const applied = new Set(query('select name from _migrations;').stdout.trim().split('\n'))
+      const files = readdirSync(path.join(root, 'apps/server/drizzle')).filter((f) =>
+        f.endsWith('.sql'),
+      )
+      const pending = files.filter((file) => !applied.has(file))
+      add(
+        pending.length ? 'warn' : 'ok',
+        'migrations',
+        pending.length
+          ? `${pending.length} pending (applied on next start)`
+          : `${files.length} applied`,
+      )
+    }
+  } else {
+    add('info', 'database', 'not created yet (first start creates it)')
+  }
+
+  const backupsDir = path.join(root, 'backups')
+  const backups = existsSync(backupsDir)
+    ? readdirSync(backupsDir).filter((name) =>
+        existsSync(path.join(backupsDir, name, 'manifest.json')),
+      )
+    : []
+  const newest = backups
+    .map((name) => statSync(path.join(backupsDir, name, 'manifest.json')).mtimeMs)
+    .sort((a, b) => b - a)[0]
+  const ageDays = newest ? (Date.now() - newest) / 86_400_000 : null
+  add(
+    ageDays === null || ageDays > 7 ? 'warn' : 'ok',
+    'backups',
+    ageDays === null
+      ? 'none yet — run `pnpm backup --kind pre-session`'
+      : `${backups.length} kept, newest ${ageDays < 1 ? 'today' : `${Math.floor(ageDays)} day(s) ago`}`,
+  )
+
+  /* ------------------------------- the app ------------------------------- */
+  let localInstance: string | null = null
   const local = `http://127.0.0.1:${port}/api/health`
   try {
     const response = await fetch(local, { signal: AbortSignal.timeout(2000) })
-    const body = (await response.json()) as { ok?: boolean }
-    add(response.ok && body.ok === true, false, 'local API', `${local} (ok)`)
+    const body = (await response.json()) as { ok?: boolean; instance?: string }
+    localInstance = body.instance ?? null
+    add(
+      response.ok && body.ok ? 'ok' : 'fail',
+      'local API',
+      `${local} (db ${body.ok ? 'ok' : 'down'})`,
+    )
   } catch {
-    add(false, false, 'local API', `${local} (not running — start the app first)`)
+    add(
+      publicUrl && !localOnly ? 'fail' : 'warn',
+      'local API',
+      `${local} not running — start it with \`pnpm serve\``,
+    )
   }
 
-  if (publicHost) {
-    try {
-      const response = await fetch(`https://${publicHost}/api/health`, {
-        signal: AbortSignal.timeout(6000),
-      })
-      add(response.ok, true, 'public URL', `https://${publicHost} (${response.status})`)
-    } catch (error) {
-      add(false, true, 'public URL', `https://${publicHost} (${(error as Error).message})`)
-    }
-
-    const cert = await certificateDaysLeft(publicHost)
-    add(
-      cert.days === null ? false : cert.days > 3,
-      true,
-      'TLS certificate',
-      cert.days === null ? cert.error : `${cert.days} days left`,
-    )
-
-    add(true, false, 'router ports', 'check 80, 443, 3478/udp+tcp, 5349/tcp, 49160-49200/udp')
-    add(
-      true,
-      false,
-      'TURN',
-      process.env.TURN_HOST
-        ? `coturn expected at ${process.env.TURN_HOST} — test screen share from a phone on mobile data`
-        : 'not configured (screen share will not traverse strict NATs)',
-    )
-  } else {
-    add(true, false, 'public URL', 'local only — set APP_URL for internet play')
+  /* ------------------------------ internet ------------------------------- */
+  if (publicUrl && !localOnly) {
+    await publicChecks(publicUrl, localInstance)
+  } else if (!publicUrl) {
+    add('info', 'public URL', 'local only — set APP_URL to your https:// name for internet play')
   }
 
-  let failed = false
-  console.log('\nVTT preflight\n')
+  if (env.TURN_HOST && !localOnly) {
+    await turnChecks(env.TURN_HOST, env.TURN_SECRET ?? '')
+  } else if (!env.TURN_HOST) {
+    add('warn', 'TURN', 'not configured: screen share works on your LAN only')
+  }
+
+  if (publicUrl) {
+    add(
+      'info',
+      'router',
+      'forward 80, 443/tcp, 3478/udp+tcp, 5349/tcp, 49160-49200/udp to this laptop',
+    )
+    add('info', 'last step', 'open the invite on a phone over mobile data, and try a screen share')
+  }
+
+  /* ------------------------------- report -------------------------------- */
+  console.log(`\nVTT preflight${localOnly ? ' (local)' : ''}\n`)
   for (const result of results) {
-    if (!result.ok && result.required) failed = true
-    console.log(`  ${icon(result)}  ${result.label.padEnd(15)} ${result.detail}`)
+    console.log(`  ${ICON[result.level]}  ${result.label.padEnd(16)} ${result.detail}`)
   }
-  console.log('')
-  if (failed) {
-    console.log('Some required checks failed.\n')
-    process.exit(1)
+  const failed = results.filter((result) => result.level === 'fail').length
+  const warned = results.filter((result) => result.level === 'warn').length
+  console.log(
+    `\n${failed ? `${failed} failed` : 'All required checks passed'}${warned ? `, ${warned} warning(s)` : ''}.\n`,
+  )
+  if (failed) process.exit(1)
+}
+
+async function publicChecks(url: URL, localInstance: string | null) {
+  const host = url.hostname
+  try {
+    const addresses = await resolve4(host)
+    add('ok', 'DNS', `${host} → ${addresses.join(', ')}`)
+  } catch (error) {
+    add('fail', 'DNS', `${host} does not resolve (${(error as Error).message}); check DuckDNS`)
+    return
+  }
+
+  try {
+    const response = await fetch(new URL('/api/health', url), { signal: AbortSignal.timeout(8000) })
+    const body = (await response.json()) as { instance?: string }
+    if (!response.ok) {
+      add('fail', 'public URL', `${url.origin} answered ${response.status}`)
+    } else if (localInstance && body.instance !== localInstance) {
+      add('fail', 'public URL', `${url.origin} reaches a different server than this laptop`)
+    } else {
+      add(
+        'ok',
+        'public URL',
+        `${url.origin} reaches this app${localInstance ? ' (instance matches)' : ''}`,
+      )
+    }
+    const hsts = response.headers.get('strict-transport-security')
+    const csp = response.headers.get('content-security-policy')
+    add(
+      hsts && csp ? 'ok' : 'warn',
+      'headers',
+      [
+        hsts ? 'HSTS' : 'no HSTS (Caddy header block)',
+        csp ? 'CSP' : 'no CSP (NODE_ENV=production?)',
+      ].join(', '),
+    )
+  } catch (error) {
+    add(
+      'fail',
+      'public URL',
+      `${url.origin} (${(error as Error).message}); check Caddy and port 443`,
+    )
+  }
+
+  const cert = await certificateDaysLeft(host)
+  add(
+    cert.days === null || cert.days <= 1 ? 'fail' : cert.days <= 7 ? 'warn' : 'ok',
+    'TLS certificate',
+    cert.days === null
+      ? cert.error
+      : `${cert.days} days left${cert.days <= 7 ? '; Caddy renews via port 80' : ''}`,
+  )
+
+  try {
+    const response = await fetch(`http://${host}/`, {
+      redirect: 'manual',
+      signal: AbortSignal.timeout(5000),
+    })
+    const location = response.headers.get('location') ?? ''
+    add(
+      response.status >= 300 && response.status < 400 && location.startsWith('https://')
+        ? 'ok'
+        : 'warn',
+      'port 80',
+      `HTTP ${response.status}${location ? ` → ${location}` : ''} (needed for certificate renewal)`,
+    )
+  } catch (error) {
+    add(
+      'warn',
+      'port 80',
+      `unreachable (${(error as Error).message}); certificate renewal needs it`,
+    )
+  }
+}
+
+async function turnChecks(host: string, secret: string) {
+  try {
+    const binding = await stunBinding(host, 3478, 3000)
+    add(
+      'ok',
+      'STUN 3478/udp',
+      `answered in ${binding.rttMs} ms; public address ${binding.mapped?.address ?? '?'}`,
+    )
+  } catch (error) {
+    add(
+      'fail',
+      'STUN 3478/udp',
+      `${(error as Error).message}; is coturn running and 3478/udp forwarded?`,
+    )
+    return
+  }
+
+  const tls = await tlsReachable(host, 5349)
+  add(
+    tls ? 'ok' : 'warn',
+    'TURN 5349/tls',
+    tls ? 'reachable' : 'unreachable (strict networks will fail)',
+  )
+
+  if (secret.length < 16) {
+    add('fail', 'TURN auth', 'TURN_SECRET is missing or shorter than 16 characters')
+    return
+  }
+  try {
+    // The exact credentials /api/turn would mint, so a pass here means browsers will pass too.
+    const { username, credential } = turnCredentials(secret, 'preflight', 600)
+    const allocation = await turnAllocate(host, 3478, username, credential, 4000)
+    add(
+      'ok',
+      'TURN auth',
+      `relay allocated${allocation.relayed ? ` at ${allocation.relayed.address}:${allocation.relayed.port}` : ''} (secret matches coturn)`,
+    )
+  } catch (error) {
+    add('fail', 'TURN auth', (error as Error).message)
   }
 }
 
 function certificateDaysLeft(host: string): Promise<{ days: number | null; error: string }> {
-  return new Promise((resolve) => {
+  return new Promise((done) => {
     const socket = connect({ host, port: 443, servername: host, timeout: 5000 }, () => {
       const cert = socket.getPeerCertificate()
       socket.end()
-      if (!cert || !cert.valid_to) {
-        resolve({ days: null, error: 'no certificate returned' })
+      if (!cert?.valid_to) {
+        done({ days: null, error: 'no certificate returned' })
         return
       }
-      const expires = new Date(cert.valid_to).getTime()
-      resolve({ days: Math.floor((expires - Date.now()) / 86_400_000), error: '' })
+      done({
+        days: Math.floor((new Date(cert.valid_to).getTime() - Date.now()) / 86_400_000),
+        error: '',
+      })
     })
-    socket.on('error', (error) => resolve({ days: null, error: error.message }))
+    socket.on('error', (error) => done({ days: null, error: error.message }))
     socket.on('timeout', () => {
       socket.destroy()
-      resolve({ days: null, error: 'timeout' })
+      done({ days: null, error: 'timeout on 443' })
+    })
+  })
+}
+
+function tlsReachable(host: string, port: number): Promise<boolean> {
+  return new Promise((done) => {
+    const socket = connect({ host, port, servername: host, timeout: 4000 }, () => {
+      socket.end()
+      done(true)
+    })
+    socket.on('error', () => done(false))
+    socket.on('timeout', () => {
+      socket.destroy()
+      done(false)
     })
   })
 }

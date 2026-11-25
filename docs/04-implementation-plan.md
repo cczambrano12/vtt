@@ -13,8 +13,8 @@ Phase 4  Walls, doors, table control . 6 d   ← complete
 Phase 5  Lighting & shadows ......... 9 d   ← complete
 Phase 6  Dice ....................... 4 d   ← complete
 Phase 7  Screen share ............... 4 d   ← complete
-Phase 8  Hosting & hardening ........ 3 d   ← next
-Phase 9  Polish ..................... ongoing
+Phase 8  Hosting & hardening ........ 3 d   ← complete
+Phase 9  Polish ..................... ongoing   ← next
                                    ≈ 49 d (≈ 10 weeks)
 ```
 
@@ -646,38 +646,111 @@ are in the pre-session checklist (doc 05).
 **Deferred:** sharing audio (voice stays on Discord); a GM-side preview of what is being sent;
 SFU relaying for larger tables (not needed at 1 + 8).
 
-## Phase 8 — Hosting & hardening (3 days)
+## Phase 8 — Hosting & hardening (3 days) ✅ complete
 
-- `Caddyfile`, `turnserver.conf`, launchd plists, DuckDNS notes (doc 05).
-- `scripts/preflight.ts` full version: DNS/443/cert/STUN/TURN checks.
-- Backups (`scripts/backup.ts`), restore drill, retention.
-- Rate-limit review (doc 05 §10 lists the current values), CSP, dependency audit, secret handling.
-- Run `pnpm e2e` in CI (it currently runs locally only; needs a Chromium in the runner).
-- Runbook dry run: fresh laptop → playable in 20 minutes.
+**Goal:** a laptop can host a public table safely, and the GM can prove it before every session.
 
-Notes carried in from Phases 6–7:
+Deliverables:
 
-- **The full E2E now takes ~10 minutes** (rate-limit waits, 100 animated rolls, six browsers for
-  the share). Split it by phase (`E2E_ONLY=3,4` style) so CI runs a fast slice on every push and
-  the full run nightly or before a release. Keep `E2E_MIN_FPS` for battery-powered runs.
-- **Preflight should prove TURN works, not just that the port is open.** Send a STUN binding
-  request to `TURN_HOST:3478` over UDP and check the mapped address; connect to `:5349` over TLS;
-  and mint credentials from `/api/turn` to confirm the shared secret matches coturn's. A full
-  TURN Allocate would need a STUN client library; the binding test plus a two-browser share
-  over mobile data (already in the checklist) covers the rest.
-- **CSP:** `connect-src 'self' wss:`; `img-src 'self' blob: data:` (map blobs, canvas textures);
-  `media-src 'self' blob:` is not needed for `srcObject` but harmless; no `unsafe-eval` (three.js
-  and Pixi run without it). Verify in the production build with the E2E run.
-- **Data growth:** `rolls` gains a row per roll (a 3-hour session is a few hundred). Add
-  retention to `scripts/backup.ts` or a boot task: keep the last N sessions' rolls.
-- **Security review items already closed:** signalling only flows sharer↔viewer with its own
-  budget; TURN credentials are refused to kicked seats; secret rolls are filtered on the server.
+| Path | Purpose |
+|---|---|
+| `scripts/preflight.ts` | full pre-session check (config, secrets, disk, DB integrity, migrations, backups, local API, DNS, public URL identity, headers, TLS, port 80, STUN, TURN/TLS, TURN auth) |
+| `scripts/lib/stun.ts` | minimal STUN/TURN client: Binding, authenticated Allocate with long-term credentials, MESSAGE-INTEGRITY, FINGERPRINT |
+| `scripts/backup.ts` | kinds (nightly / pre-session / manual), integrity-checked copy, hard-linked assets, manifest, nightly retention |
+| `scripts/restore.ts` | refuses while the app runs, verifies the backup, moves current data aside, migrates |
+| `scripts/drill.ts` | automated restore drill against a real server |
+| `scripts/setup-host.ts`, `deploy/templates/*` | `.env` with random secrets; Caddyfile, hardened `turnserver.conf`, launchd agents (app, nightly backup, DuckDNS) |
+| `apps/server/src/env.ts`, `app.ts`, `auth/session.ts` | production secret checks, explicit CSP (no third parties, no eval), Secure cookies tied to HTTPS, no app-side HSTS |
+| `apps/server/src/realtime/handshake-limit.ts` | socket handshakes limited per client IP (`X-Forwarded-For` trusted from loopback only) |
+| `apps/server/src/db/maintenance.ts` | roll and chat retention at boot (`ROLL_RETENTION_DAYS`, default 90) |
+| `apps/server/src/lib/turn-credentials.ts` | one TURN credential function for `/api/turn` and preflight |
+| `apps/web/src/table/stage.ts` | `pixi.js/unsafe-eval`, so Pixi runs without `eval` under the CSP |
+| `.github/workflows/{ci,nightly}.yml` | format, typecheck, tests, build budget, `pnpm audit`, restore drill, quick E2E; full E2E nightly |
+| tests | `phase8.test.ts` (8), `scripts/lib/stun.test.ts` (8) |
+
+**Acceptance** — verified here:
+
+- **E2E in production mode.** The suite now runs the server with `NODE_ENV=production` and the
+  real CSP. Full run green (all phases, perf benches, five-viewer share). The CI configuration
+  (quick mode, SwiftShader WebGL as on hosted runners) is green locally too.
+- **Restore drill:** `pnpm drill` passes in ~5 s: live backup, then more changes, stop, restore
+  and start; the campaign, map file, GM login, token, `rev`, roll and player seat all come back.
+- **STUN/TURN client** checked against the RFC 5769 test vectors (integrity and fingerprint, byte
+  for byte) and a fake TURN server over real UDP (401 challenge, stale-nonce retry, wrong-secret
+  detection).
+- **Production refusals** tested by spawning the server: weak `SESSION_SECRET`, short
+  `TURN_SECRET`.
+- **Runbook dry run** on a fresh copy of the repository (no `node_modules`, data or `.env`):
+  install, `setup-host --init`, build, start in production mode, pre-session backup,
+  `preflight --local` all green, drill green. The steps that need sudo, a router or a public
+  name (Caddy, coturn, port forwarding, DNS, certificates) were not executed here.
+- `pnpm audit --prod`: no known vulnerabilities. `pnpm typecheck` (now including `scripts/`),
+  `pnpm test` (182 tests) and `pnpm build` (316 KB first paint) are green.
+
+Not verified here: a GitHub Actions run of the new workflows (YAML validated by Prettier;
+the CI configuration was reproduced locally), and preflight's TURN checks against a real
+coturn (coturn is not installed on this machine). `brew install coturn` and one
+`pnpm preflight` would close that gap.
+
+### Phase 8 build notes
+
+- **The CSP had never run in a browser.** E2E used `NODE_ENV=test`, which disables it. Switching
+  E2E to production mode found that Pixi refuses to start without `'unsafe-eval'`. The fix is
+  Pixi's eval-free module, not a weaker CSP. A production deploy before this phase would have
+  shown a blank table.
+- **Helmet's defaults were wrong for this host.** `upgrade-insecure-requests` and HSTS broke any
+  plain-HTTP run (a LAN table, the E2E suite), and `Secure` cookies keyed off
+  `NODE_ENV=production` would have broken a production run over HTTP. Now: HSTS is Caddy's job,
+  `upgrade-insecure-requests` and `Secure` cookies follow `APP_URL` being `https://`, and the
+  directive list is explicit (`useDefaults: false`).
+- **The test harness needed CSP-safe waits.** Playwright builds string predicates with `eval`
+  when it has to poll, which the CSP blocks; `waitForState` now polls from Node with
+  `page.evaluate`.
+- **Preflight proves identity, not just reachability.** `/api/health` reports a random
+  per-process id; preflight compares the id seen through the public URL with the local one, so
+  "the internet reaches *this* laptop" is checked, not just "something answers on 443".
+- **TURN is checked with the app's own credentials.** Preflight mints credentials with the same
+  function as `/api/turn` and performs an authenticated Allocate (then frees it), so a pass means
+  browsers will pass. The RFC test vector I first transcribed had wrong integrity bytes; the
+  FINGERPRINT (a CRC over those bytes) proved the computed value right.
+- **coturn must not relay into the LAN.** The generated config denies private, loopback,
+  link-local, CGNAT and ULA peers except this laptop's own address. Stock configs allow them,
+  which would let anyone with credentials reach devices on the home network.
+- **Socket handshakes had no rate limit.** HTTP routes did; the WebSocket handshake (token
+  verification plus DB lookups) did not. Now 30 per minute per client IP. Behind Caddy every
+  connection comes from loopback, so the client IP is read from `X-Forwarded-For`, trusted only
+  when the direct peer is loopback.
+- **Backups hard-link assets.** Files are content-addressed and never rewritten, so links are
+  safe and make a backup of a large map library nearly free. The DB copy is integrity-checked,
+  and a failed check removes the partial backup.
+- **`sqlite3 -readonly` cannot open a WAL database** whose `-shm` file does not exist yet (seen
+  on the dev database); preflight opens it read-write for `quick_check`, which does not write.
+- **E2E has three modes.** Full (~10 min), `E2E_SKIP_PERF=1` (CI nightly: no GPU), and
+  `E2E_QUICK=1` (CI on every push). The server's stdout is not piped: production logs every
+  request and an unread pipe would eventually block it.
+- **The dry run's one long step was the laptop sleeping** (the system log shows 679 s of
+  maintenance sleep on battery). That is exactly what `caffeinate` in `pnpm serve` is for.
 
 ## Phase 9 — Polish (ongoing)
 
-Initiative tracker, handouts, fog "explored" memory, campaign export/import (zip), session recap
-log, token HP bars, door sounds, chat (the `chat_messages` table is already there), code-split
-the Pixi bundle further, TOTP for the GM login.
+Candidates, roughly in order of value for a Shadowdark table:
+
+- **Verify the real host once:** `brew install coturn caddy`, follow doc 05 §4, then
+  `pnpm preflight` and a phone-over-mobile-data screen share. The tooling is ready; it has not
+  met real coturn yet.
+- **A first green GitHub Actions run** of `ci.yml` and `nightly.yml` (reproduced locally only).
+- **Initiative tracker** (Shadowdark side initiative), **token HP bars**, **chat** (the
+  `chat_messages` table and retention already exist), **session recap log** built from rolls.
+- **Handouts** (images pushed to players, an alternative to screen share for static content).
+- **Campaign export/import** (zip of the database rows plus content-addressed files; the backup
+  code already does the file half).
+- **TOTP for the GM login.**
+- **Fog "explored" memory** (deferred from Phase 5), **players opening doors** (deferred from
+  Phase 4), door sounds.
+- **Bundle:** first paint is 316 of 350 KB; code-split the Campaign page and the Pixi
+  extensions before adding features to the table.
+- **Hidden-token filtering on the server** if the table ever includes players who would read
+  devtools (accepted risk for v1).
 
 ---
 
@@ -707,7 +780,8 @@ the Pixi bundle further, TOTP for the GM login.
 | Manual matrix | — | Chrome, Safari, iPad Safari, one Android tablet |
 
 Rules: geometry gets golden fixtures; every bug fixed gets a regression test; the two-browser
-Playwright test runs in CI (it catches the sync class of bug nothing else does).
+Playwright test runs in CI (quick mode on every push, the full run nightly) in production mode,
+so the real CSP is always under test. `pnpm drill` proves backups restore.
 
 ## Risks
 
