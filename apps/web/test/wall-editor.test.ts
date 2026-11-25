@@ -1,0 +1,236 @@
+import type { Wall, WallCreate } from '@vtt/shared'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { WallEditor } from '../src/table/walls/editor'
+
+type Batch = { put: WallCreate[]; del: string[] }
+
+const SCALE = 1
+const square = { type: 'square' as const, size: 100, offsetX: 0, offsetY: 0 }
+
+/** Simulates the server: applies a batch and echoes the result back. */
+function harness() {
+  const server = new Map<string, Wall>()
+  const batches: Batch[] = []
+  let changes = 0
+  const editor = new WallEditor({
+    sceneId: () => 'scn_test',
+    commit: (batch) => {
+      batches.push(batch)
+      for (const id of batch.del) server.delete(id)
+      for (const input of batch.put) {
+        const existing = server.get(input.id!)
+        server.set(input.id!, {
+          ...input,
+          id: input.id!,
+          sceneId: 'scn_test',
+          createdAt: existing?.createdAt ?? 1,
+        })
+      }
+    },
+    onChange: () => {
+      changes += 1
+    },
+  })
+  editor.setGrid(square)
+  const echo = () => editor.setWalls(server.values())
+  return { editor, server, batches, echo, changes: () => changes }
+}
+
+describe('WallEditor drafting', () => {
+  let h: ReturnType<typeof harness>
+  beforeEach(() => {
+    h = harness()
+  })
+
+  it('chains snapped points and commits one stroke on finish', () => {
+    h.editor.tap({ x: 103, y: 96 }, SCALE)
+    h.editor.tap({ x: 298, y: 104 }, SCALE)
+    h.editor.tap({ x: 304, y: 251 }, SCALE)
+    expect(h.editor.state().draftPoints).toBe(3)
+    expect(h.editor.finish()).toBe(true)
+
+    expect(h.batches).toHaveLength(1)
+    const wall = h.batches[0]!.put[0]!
+    expect(wall.points).toEqual([
+      [100, 100],
+      [300, 100],
+      [300, 250],
+    ])
+    expect(wall.id).toMatch(/^wal_[0-9a-f]{20}$/)
+    expect(wall.kind).toBe('wall')
+    expect(h.editor.draft).toBeNull()
+  })
+
+  it('closes a room when the first point is tapped again', () => {
+    for (const point of [
+      { x: 0, y: 0 },
+      { x: 200, y: 0 },
+      { x: 200, y: 200 },
+      { x: 3, y: 2 },
+    ]) {
+      h.editor.tap(point, SCALE)
+    }
+    const wall = h.batches[0]!.put[0]!
+    expect(wall.points).toHaveLength(4)
+    expect(wall.points[3]).toEqual([0, 0])
+  })
+
+  it('does not commit a single point, and Alt places points freely', () => {
+    h.editor.tap({ x: 13, y: 17 }, SCALE, true)
+    expect(h.editor.draft?.[0]).toEqual({ x: 13, y: 17 })
+    expect(h.editor.finish()).toBe(false)
+    expect(h.batches).toHaveLength(0)
+  })
+
+  it('snaps to an existing vertex before the grid', () => {
+    h.editor.tap({ x: 0, y: 0 }, SCALE, true)
+    h.editor.tap({ x: 133, y: 77 }, SCALE, true)
+    h.editor.finish()
+    h.echo()
+    // Within 12 screen px of (133, 77): joins the stroke exactly.
+    expect(h.editor.snap({ x: 140, y: 80 }, SCALE)).toEqual({ x: 133, y: 77 })
+    // Zoomed out, 12 screen px is 24 world px, so a farther point still joins.
+    expect(h.editor.snap({ x: 150, y: 80 }, 0.5)).toEqual({ x: 133, y: 77 })
+    // Far away: the half-cell grid.
+    expect(h.editor.snap({ x: 260, y: 40 }, SCALE)).toEqual({ x: 250, y: 50 })
+  })
+
+  it('uses the chosen kind and its default flags', () => {
+    h.editor.setStyle({ kind: 'window' })
+    h.editor.tap({ x: 0, y: 0 }, SCALE)
+    h.editor.tap({ x: 100, y: 0 }, SCALE)
+    h.editor.finish()
+    expect(h.batches[0]!.put[0]).toMatchObject({
+      kind: 'window',
+      blocksLight: false,
+      blocksMove: true,
+    })
+  })
+
+  it('removes the last point and cancels in stages', () => {
+    h.editor.tap({ x: 0, y: 0 }, SCALE)
+    h.editor.tap({ x: 100, y: 0 }, SCALE)
+    h.editor.removeLastPoint()
+    expect(h.editor.state().draftPoints).toBe(1)
+    expect(h.editor.cancel()).toBe(true)
+    expect(h.editor.draft).toBeNull()
+    expect(h.editor.cancel()).toBe(false)
+  })
+})
+
+describe('WallEditor editing', () => {
+  let h: ReturnType<typeof harness>
+  let id = ''
+
+  beforeEach(() => {
+    h = harness()
+    h.editor.tap({ x: 0, y: 0 }, SCALE)
+    h.editor.tap({ x: 200, y: 0 }, SCALE)
+    h.editor.tap({ x: 200, y: 200 }, SCALE)
+    h.editor.finish()
+    h.echo()
+    id = [...h.server.keys()][0]!
+  })
+
+  it('selects a stroke by tapping it, and clears with a tap on empty space', () => {
+    h.editor.tap({ x: 100, y: 4 }, SCALE)
+    expect(h.editor.selectedId).toBe(id)
+    h.editor.tap({ x: 900, y: 900 }, SCALE)
+    expect(h.editor.selectedId).toBeNull()
+    // The next empty tap starts drafting again.
+    h.editor.tap({ x: 900, y: 900 }, SCALE)
+    expect(h.editor.draft).not.toBeNull()
+  })
+
+  it('drags a vertex with snapping and records it as one undoable edit', () => {
+    h.editor.tap({ x: 100, y: 0 }, SCALE)
+    const hit = h.editor.hitTest({ x: 202, y: 198 }, SCALE)
+    expect(hit).toMatchObject({ type: 'vertex', index: 2 })
+
+    h.editor.beginVertexDrag(id, 2)
+    h.editor.dragVertexTo({ x: 240, y: 260 }, SCALE)
+    // A patch for another wall must not yank the vertex back mid-drag.
+    h.echo()
+    expect(h.editor.walls.get(id)!.points[2]).toEqual([250, 250])
+    h.editor.endVertexDrag()
+
+    expect(h.batches.at(-1)!.put[0]!.points[2]).toEqual([250, 250])
+    h.echo()
+    expect(h.editor.undo()).toBe(true)
+    expect(h.batches.at(-1)!.put[0]!.points[2]).toEqual([200, 200])
+    expect(h.editor.redo()).toBe(true)
+    expect(h.batches.at(-1)!.put[0]!.points[2]).toEqual([250, 250])
+  })
+
+  it('inserts a point from the midpoint handle', () => {
+    h.editor.tap({ x: 50, y: 2 }, SCALE)
+    const hit = h.editor.hitTest({ x: 100, y: 0 }, SCALE)
+    expect(hit).toMatchObject({ type: 'insert', index: 0 })
+    h.editor.tap({ x: 100, y: 0 }, SCALE)
+    expect(h.batches.at(-1)!.put[0]!.points).toEqual([
+      [0, 0],
+      [100, 0],
+      [200, 0],
+      [200, 200],
+    ])
+  })
+
+  it('splits a stroke and undoes the split as one step', () => {
+    expect(h.editor.splitAt(id, 1)).toBe(true)
+    const split = h.batches.at(-1)!
+    expect(split.del).toEqual([id])
+    expect(split.put).toHaveLength(2)
+    expect(split.put[0]!.points).toEqual([
+      [0, 0],
+      [200, 0],
+    ])
+    expect(split.put[1]!.points).toEqual([
+      [200, 0],
+      [200, 200],
+    ])
+    h.echo()
+
+    h.editor.undo()
+    const undo = h.batches.at(-1)!
+    expect(undo.put.map((wall) => wall.id)).toEqual([id])
+    expect(undo.del).toHaveLength(2)
+    h.echo()
+    expect([...h.server.keys()]).toEqual([id])
+  })
+
+  it('deletes and restores a stroke with the same id', () => {
+    h.editor.deleteWall(id)
+    h.echo()
+    expect(h.server.size).toBe(0)
+    h.editor.undo()
+    h.echo()
+    expect(h.server.get(id)?.points).toHaveLength(3)
+  })
+
+  it('keeps at least two points when removing vertices', () => {
+    expect(h.editor.removeVertex(id, 1)).toBe(true)
+    h.echo()
+    expect(h.editor.removeVertex(id, 0)).toBe(false)
+  })
+
+  it('restyles the selected stroke and clears open on non-doors', () => {
+    h.editor.selectedId = id
+    h.editor.setStyle({ kind: 'door' })
+    expect(h.batches.at(-1)!.put[0]).toMatchObject({ id, kind: 'door' })
+    h.echo()
+    h.editor.setStyle({ blocksLight: false })
+    expect(h.batches.at(-1)!.put[0]).toMatchObject({ id, kind: 'door', blocksLight: false })
+  })
+
+  it('clears redo after a new edit and resets on a new scene', () => {
+    h.editor.deleteWall(id)
+    h.editor.undo()
+    expect(h.editor.state().canRedo).toBe(true)
+    h.editor.tap({ x: 500, y: 500 }, SCALE)
+    h.editor.tap({ x: 600, y: 500 }, SCALE)
+    h.editor.finish()
+    expect(h.editor.state().canRedo).toBe(false)
+    h.editor.resetHistory()
+    expect(h.editor.state()).toMatchObject({ canUndo: false, canRedo: false, draftPoints: 0 })
+  })
+})

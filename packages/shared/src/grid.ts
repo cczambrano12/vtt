@@ -144,3 +144,31 @@ export function polygonArea(points: readonly Point[]): number {
   }
   return Math.abs(sum) / 2
 }
+
+/**
+ * Snap target for wall vertices. Square grids snap to half-cell steps (corners,
+ * edge midpoints and centres), which covers walls drawn on grid lines and
+ * doors in the middle of a cell edge. Hex grids snap to the nearest hex corner
+ * or centre.
+ */
+export function snapWallPoint(point: Point, grid: GridSpec): Point {
+  if (grid.type === 'none') return point
+  if (grid.type === 'square') {
+    const half = grid.size / 2
+    return {
+      x: grid.offsetX + Math.round((point.x - grid.offsetX) / half) * half,
+      y: grid.offsetY + Math.round((point.y - grid.offsetY) / half) * half,
+    }
+  }
+  const center = nearestHexCenter(point, grid)
+  let best = center
+  let bestDistance = distance(point, center)
+  for (const corner of hexCorners(center, grid.size)) {
+    const d = distance(point, corner)
+    if (d < bestDistance) {
+      best = corner
+      bestDistance = d
+    }
+  }
+  return best
+}

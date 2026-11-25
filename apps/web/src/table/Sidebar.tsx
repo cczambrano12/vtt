@@ -1,5 +1,9 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
+  feetToPixels,
+  LIGHT_PRESETS,
+  PLAYER_LIGHT_MAX_FEET,
+  pixelsToFeet,
   shadowdark,
   type Asset,
   type Member,
@@ -7,7 +11,7 @@ import {
   type Token,
   type TokenPatch,
 } from '@vtt/shared'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { getCampaign, assetThumbUrl, updateScene } from '../app/api'
 import { sendIntent } from '../app/socket'
 import { useTableStore } from '../store/table'
@@ -27,6 +31,12 @@ export type SidebarProps = {
   selfMemberId: string | null
   center: () => { x: number; y: number }
   onClose: () => void
+  /** Ids of members with a live socket. */
+  online: string[]
+  /** The active tool's controls (the wall panel), shown above everything else. */
+  toolPanel?: ReactNode
+  /** GM lighting controls. */
+  lightingPanel?: ReactNode
 }
 
 export function Sidebar({
@@ -38,6 +48,9 @@ export function Sidebar({
   selfMemberId,
   center,
   onClose,
+  online,
+  toolPanel,
+  lightingPanel,
 }: SidebarProps) {
   const selected =
     selectedIds.length === 1 ? tokens.find((token) => token.id === selectedIds[0]) : undefined
@@ -56,6 +69,8 @@ export function Sidebar({
         </button>
       </div>
 
+      {toolPanel}
+      {lightingPanel}
       {isGm && <AddTokenForm scene={scene} tokens={tokens} members={members} center={center} />}
       {isGm && <GridPanel scene={scene} />}
       {isGm && selectedIds.length > 1 && (
@@ -80,7 +95,171 @@ export function Sidebar({
           long-press for the token menu.
         </p>
       )}
+      {isGm && <RosterPanel members={members} online={online} />}
     </aside>
+  )
+}
+
+/* ------------------------------ token light ------------------------------ */
+
+function TokenLight({
+  scene,
+  token,
+  isGm,
+  disabled,
+  patch,
+}: {
+  scene: Scene
+  token: Token
+  isGm: boolean
+  disabled: boolean
+  patch: (value: TokenPatch) => void
+}) {
+  const grid = { type: scene.gridType, size: scene.gridSize }
+  const light = token.light
+  const presets = LIGHT_PRESETS.filter((preset) => isGm || preset.feet <= PLAYER_LIGHT_MAX_FEET)
+  const activeKey =
+    light?.enabled &&
+    presets.find(
+      (preset) =>
+        preset.color.toLowerCase() === light.color.toLowerCase() &&
+        Math.abs(feetToPixels(preset.feet, grid) - light.radius) < 1,
+    )?.key
+
+  return (
+    <div data-testid="token-light">
+      <p className="sidebar-label">
+        Light{light?.enabled ? ` · ${pixelsToFeet(light.radius, grid)} ft` : ' · none'}
+      </p>
+      <div className="row wrap">
+        <button
+          type="button"
+          className={`chip${!light?.enabled ? ' active' : ''}`}
+          disabled={disabled}
+          onClick={() => patch({ light: light ? { ...light, enabled: false } : null })}
+          data-testid="token-light-off"
+        >
+          Off
+        </button>
+        {presets.map((preset) => (
+          <button
+            key={preset.key}
+            type="button"
+            className={`chip${activeKey === preset.key ? ' active' : ''}`}
+            disabled={disabled}
+            title={`${preset.feet} ft`}
+            onClick={() =>
+              patch({
+                light: {
+                  enabled: true,
+                  radius: feetToPixels(preset.feet, grid),
+                  color: preset.color,
+                  intensity: preset.intensity,
+                },
+              })
+            }
+            data-testid={`token-light-${preset.key}`}
+          >
+            <span className="token-swatch" style={{ background: preset.color }} />
+            {preset.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/* ------------------------------- lighting -------------------------------- */
+
+const AMBIENT_LEVELS: { label: string; value: number; hint: string }[] = [
+  { label: 'Dark', value: 0, hint: 'Only lights reveal the map' },
+  { label: 'Dim', value: 0.2, hint: 'Shapes in the gloom' },
+  { label: 'Twilight', value: 0.5, hint: 'Half light everywhere' },
+  { label: 'Day', value: 1, hint: 'Lighting off' },
+]
+
+export function LightingPanel({
+  scene,
+  preview,
+  onPreview,
+}: {
+  scene: Scene
+  preview: boolean
+  onPreview: (on: boolean) => void
+}) {
+  const nearest = AMBIENT_LEVELS.reduce((best, level) =>
+    Math.abs(level.value - scene.ambientLight) < Math.abs(best.value - scene.ambientLight)
+      ? level
+      : best,
+  )
+  return (
+    <section className="sidebar-section" data-testid="lighting-panel">
+      <p className="sidebar-title">Lighting</p>
+      <div className="chip-row" role="radiogroup" aria-label="Ambient light">
+        {AMBIENT_LEVELS.map((level) => (
+          <button
+            key={level.label}
+            type="button"
+            role="radio"
+            aria-checked={nearest === level}
+            className={`chip${nearest === level ? ' active' : ''}`}
+            title={level.hint}
+            onClick={() => sendIntent('scene:update', { patch: { ambientLight: level.value } })}
+            data-testid={`ambient-${level.label.toLowerCase()}`}
+          >
+            {level.label}
+          </button>
+        ))}
+      </div>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={preview}
+          onChange={(event) => onPreview(event.target.checked)}
+          data-testid="player-preview"
+        />
+        See what players see (L)
+      </label>
+      <p className="muted small">
+        You see the map dimmed; players see black outside the light. Give a token a torch in its
+        panel, or place fixed lights with the light tool (I).
+      </p>
+    </section>
+  )
+}
+
+/* -------------------------------- roster --------------------------------- */
+
+function RosterPanel({ members, online }: { members: Member[]; online: string[] }) {
+  const players = members.filter((member) => member.role !== 'gm')
+  return (
+    <section className="sidebar-section" data-testid="roster">
+      <p className="sidebar-title">Players</p>
+      {players.length === 0 && <p className="muted small">Nobody has joined yet.</p>}
+      <ul className="roster">
+        {players.map((member) => (
+          <li key={member.id} className="roster-row">
+            <span
+              className={`presence-dot${online.includes(member.id) ? ' online' : ''}`}
+              style={{ background: member.color }}
+              aria-hidden="true"
+            />
+            <span className="roster-name">{member.displayName}</span>
+            <ConfirmButton
+              onConfirm={() => sendIntent('member:kick', { memberId: member.id })}
+              confirmLabel="Tap again"
+              data-testid={`kick-${member.id}`}
+            >
+              Kick
+            </ConfirmButton>
+          </li>
+        ))}
+      </ul>
+      <p className="muted small">
+        A kicked player cannot rejoin from the same device. Revoke the invite to keep them out
+        entirely.
+      </p>
+    </section>
   )
 }
 
@@ -615,6 +794,8 @@ function TokenPanel({
           })}
         </div>
       </div>
+
+      <TokenLight scene={scene} token={token} isGm={isGm} disabled={!canCosmetic} patch={patch} />
 
       {isGm && (
         <div>

@@ -1,6 +1,6 @@
 import type { Light, Member, PatchOp, Scene, Snapshot, Token, Wall } from '@vtt/shared'
 import { newId } from '@vtt/shared'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import { db } from '../db/client'
 import { toLight, toMember, toScene, toToken, toWall } from '../db/mappers'
 import {
@@ -65,7 +65,7 @@ export class SessionRoom {
     const memberRows = db
       .select()
       .from(membersTable)
-      .where(eq(membersTable.sessionId, sessionId))
+      .where(and(eq(membersTable.sessionId, sessionId), isNull(membersTable.bannedAt)))
       .all()
     const tokenRows = db
       .select()
@@ -109,6 +109,11 @@ export class SessionRoom {
 
   detach(socketId: string): void {
     this.seats.delete(socketId)
+  }
+
+  /** Socket ids currently seated as `memberId`. */
+  socketsOf(memberId: string): string[] {
+    return [...this.seats].filter(([, seat]) => seat.memberId === memberId).map(([id]) => id)
   }
 
   get size(): number {

@@ -99,6 +99,10 @@ export const joinRoutes: FastifyPluginAsync = async (app) => {
           .get()
       }
 
+      if (member?.bannedAt != null) {
+        throw new AppError(403, 'banned', 'The GM removed you from this table.')
+      }
+
       if (member) {
         const now = Date.now()
         const nextName = input.displayName ?? member.displayName

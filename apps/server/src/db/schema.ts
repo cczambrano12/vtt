@@ -93,6 +93,8 @@ export const members = sqliteTable(
     guestKey: text('guest_key').notNull(),
     userId: text('user_id'),
     lastSeen: integer('last_seen').notNull().$defaultFn(now),
+    /** Set when the GM kicks the member; the seat is refused from then on. */
+    bannedAt: integer('banned_at'),
   },
   (t) => [
     index('members_session_idx').on(t.sessionId),

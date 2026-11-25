@@ -10,6 +10,7 @@ import {
   snapPoint,
   snapToCellCenter,
   snapToVertex,
+  snapWallPoint,
   worldToCell,
   worldToHex,
   type GridSpec,
@@ -96,5 +97,26 @@ describe('hex grid', () => {
 
   it('keeps square snapping unchanged', () => {
     expect(snapPoint({ x: 321, y: 287 }, grid, 'cell')).toEqual({ x: 350, y: 250 })
+  })
+})
+
+describe('snapWallPoint', () => {
+  it('snaps square grids to half-cell steps', () => {
+    expect(snapWallPoint({ x: 141, y: 262 }, grid)).toEqual({ x: 150, y: 250 })
+    expect(snapWallPoint({ x: 26, y: 74 }, grid)).toEqual({ x: 50, y: 50 })
+  })
+
+  it('snaps hex grids to the nearest corner or centre', () => {
+    const hex: GridSpec = { type: 'hex', size: 60, offsetX: 0, offsetY: 0 }
+    const center = hexCenter(2, 2, hex)
+    expect(snapWallPoint({ x: center.x + 3, y: center.y - 2 }, hex)).toEqual(center)
+    const corner = hexCorners(center, 60)[0]!
+    const snapped = snapWallPoint({ x: corner.x + 2, y: corner.y + 3 }, hex)
+    expect(snapped.x).toBeCloseTo(corner.x)
+    expect(snapped.y).toBeCloseTo(corner.y)
+  })
+
+  it('leaves points alone without a grid', () => {
+    expect(snapWallPoint({ x: 13, y: 7 }, { ...grid, type: 'none' })).toEqual({ x: 13, y: 7 })
   })
 })

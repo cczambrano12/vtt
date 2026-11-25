@@ -21,6 +21,15 @@ export type VttDebug = {
   zoom: (factor: number) => void
   tokenScreen: (id: string) => { x: number; y: number } | null
   tokenClient: (id: string) => { x: number; y: number } | null
+  /** Page coordinates of a world point, for driving real mouse events. */
+  worldClient: (x: number, y: number) => { x: number; y: number }
+  wallState: () => ReturnType<TableStage['walls']['state']>
+  editorWalls: () => number
+  lighting: () => ReturnType<TableStage['lightingStats']>
+  lightPolygons: () => Record<string, [number, number][]>
+  canSee: (x: number, y: number) => boolean
+  preview: (on: boolean) => void
+  input: () => ReturnType<TableStage['inputState']>
   screenSize: () => { width: number; height: number }
   perf: () => ReturnType<TableStage['perf']>
   bench: (frames?: number) => ReturnType<TableStage['bench']>
@@ -60,6 +69,20 @@ export function installDebug(stage: TableStage): () => void {
       const rect = canvas.getBoundingClientRect()
       return { x: rect.left + local.x, y: rect.top + local.y }
     },
+    worldClient: (x, y) => {
+      const local = stage.worldToScreen({ x, y })
+      const canvas = stageCanvas()
+      if (!canvas) return local
+      const rect = canvas.getBoundingClientRect()
+      return { x: rect.left + local.x, y: rect.top + local.y }
+    },
+    wallState: () => stage.walls.state(),
+    editorWalls: () => stage.walls.walls.size,
+    lighting: () => stage.lightingStats(),
+    lightPolygons: () => stage.lightPolygons(),
+    canSee: (x, y) => stage.canSee({ x, y }),
+    preview: (on) => stage.setPlayerPreview(on),
+    input: () => stage.inputState(),
     screenSize: () => stage.screenSize(),
     perf: () => stage.perf(),
     bench: (frames) => stage.bench(frames),

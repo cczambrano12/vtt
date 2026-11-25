@@ -9,9 +9,9 @@ Phase 0  Foundation ................. 3 d   ← scaffolded, running
 Phase 1  Identity, campaigns, assets . 6 d   ← complete
 Phase 2  Realtime session ........... 6 d   ← complete
 Phase 3  Map, grid, tokens .......... 8 d   ← complete
-Phase 4  Walls, doors, table control . 6 d   ← next
-Phase 5  Lighting & shadows ......... 9 d   ← schedule risk
-Phase 6  Dice ....................... 4 d
+Phase 4  Walls, doors, table control . 6 d   ← complete
+Phase 5  Lighting & shadows ......... 9 d   ← complete
+Phase 6  Dice ....................... 4 d   ← next
 Phase 7  Screen share ............... 4 d
 Phase 8  Hosting & hardening ........ 3 d
 Phase 9  Polish ..................... ongoing
@@ -299,85 +299,199 @@ going in (typecheck, 76 tests, `pnpm e2e`); the fixes below are small and keep i
 
 | Gap | Source | Lands in |
 |---|---|---|
-| GM cannot kick or ban a single member (only end the session or revoke invites) | FR-3 acceptance | Phase 4 |
-| Double-tap to fit and two-finger tap for the menu are not implemented | doc 06 §2 | Phase 4 (input work) |
-| `W`, `T`, `L`, `R` shortcuts not implemented (`M`, `G`, `0`/`F`, `+`/`-`, `Esc`, `Del` are) | doc 06 §7 | Phases 4–6, with their tools |
-| Players can patch `tokens.light` with no radius or intensity cap | doc 03 tokens | Phase 5 |
+| GM cannot kick or ban a single member (only end the session or revoke invites) | FR-3 acceptance | ✅ Phase 4 |
+| Double-tap to fit and two-finger tap for the menu are not implemented | doc 06 §2 | ✅ Phase 4 |
+| `W`, `T`, `L`, `R` shortcuts not implemented (`M`, `G`, `0`/`F`, `+`/`-`, `Esc`, `Del` are) | doc 06 §7 | `W`/`T` ✅ Phase 4; `L` ✅ Phase 5; `R` Phase 6 |
+| Players can patch `tokens.light` with no radius or intensity cap | doc 03 tokens | ✅ Phase 5 (60 ft cap) |
 | `rolls` has no unique `(session_id, request_id)` index, so idempotency is not enforced yet | FR-7 | Phase 6 |
-| A multi-token drag sends N `token:move` intents, so it produces N revisions | doc 02 §3 | Phase 4 (batch intents) |
+| A multi-token drag sends N `token:move` intents, so it produces N revisions | doc 02 §3 | ✅ Phase 4 (`token:moveMany`) |
 | Players receive every token, wall and light, so a determined player can read hidden monsters out of devtools | trust model | accepted for v1, see Risks |
 
-## Phase 4 — Walls, doors, and table control (6 days)
+## Phase 4 — Walls, doors, and table control (6 days) ✅ complete
 
 **Goal:** the GM draws a dungeon's walls and doors over the map quickly and precisely, and the
 geometry is stored in a form the Phase 5 lighting can use as-is.
 
-Groundwork (day 1):
+Deliverables:
 
-- **Split `table/stage.ts`** (≈ 1,750 lines) before adding a fourth layer: camera and render
-  loop, input state machine, token layer, grid layer, HUD. A wall layer and a lighting layer then
-  each get their own module.
-- **Shared geometry module** `packages/shared/src/geometry/` with segment intersection,
-  point-to-segment distance, polyline→segments expansion, and golden-fixture tests. The server
-  needs it for `blocksMove` and the client needs it for snapping and, in Phase 5, visibility.
-- **Batch intents.** `walls:batch { put: WallCreate[], del: string[] }` and
-  `token:moveMany { moves[] }`, each committing one patch with one `rev`. Merge, split, undo and
-  group drags then show up on other screens as one change, not a run of intermediate states.
+| Path | Purpose |
+|---|---|
+| `packages/shared/src/geometry.ts` | segment intersection, closest point, polyline expansion, `firstBlockingWall`, `wallBlocksLight/Movement`, vertex insert/remove/split, `WALL_DEFAULTS` |
+| `packages/shared/src/grid.ts` | `snapWallPoint`: half-cell steps on squares, corner-or-centre on hexes |
+| `packages/shared/src/events.ts` | `walls:batch`, `token:moveMany`, `member:kick` |
+| `apps/server/src/realtime/intents.ts` | movement blocking for players, batch commits, kick + ban |
+| `apps/server/drizzle/0005_*.sql` | `members.banned_at` |
+| `apps/server/src/{realtime/identity,http/join}.ts` | a banned seat is refused at the handshake and on rejoin |
+| `apps/web/src/table/stage.ts` | camera, render loop, pointer state machine (routes to layers and the editor) |
+| `apps/web/src/table/layers/{map,grid,tokens,walls}.ts` | one module per world layer, split out of the Phase 3 stage |
+| `apps/web/src/table/hud.ts` | screen-space overlay: selection, measure, wall handles, door toggles, debug normals |
+| `apps/web/src/table/walls/editor.ts` | Pixi-free wall editor: draft, snapping, hit testing, vertex edits, undo/redo |
+| `apps/web/src/table/WallPanel.tsx` | kind, flags, finish/cancel, undo/redo, selected stroke, debug switch |
+| `apps/web/src/table/Sidebar.tsx` | GM roster with two-tap kick |
+| `apps/server/test/phase4.test.ts` | 6 tests: batches, door blocking, group moves, kick/ban |
+| `apps/web/test/wall-editor.test.ts` | 14 editor tests against a simulated server echo |
+| `packages/shared/src/geometry.test.ts` | 14 geometry golden cases, plus 3 wall-snap tests |
+| `scripts/e2e.ts` | Phase 4 section driven by real mouse and keyboard input |
 
-Editor:
+**Acceptance** — verified by `pnpm e2e` (Chromium, production build, throwaway data dir):
 
-- GM-only wall tool (`W`): click to chain polyline points, double-click or `Enter` to finish,
-  `Esc` to cancel. Snap to grid vertex, cell centre, and existing wall endpoints (screen-space
-  radius, larger on `pointer: coarse`).
-- Wall kinds `wall | door | window | oneWay` with a visual style each; per-wall `blocksLight` /
-  `blocksMove` in a small panel.
-- Select, move and delete vertices; split a segment by inserting a vertex; delete a whole
-  stroke (two-tap).
-- Undo/redo for the GM's own wall edits, local history built on client-chosen `wal_` ids and
-  `walls:batch`.
-- Door toggle: the GM taps a door; a short arc animation (skipped under reduced motion), then a
-  normal patch. Whether players can open doors near their own token is left as a config flag,
-  off by default.
-- Debug overlay (`?debug=1`): segment set, endpoints, normals.
-- **Movement blocking:** a player's `token:move` that crosses a `blocksMove` segment (closed
-  doors included) is rejected server-side, using the shared geometry. The GM is never blocked.
+- A closed room is drawn by clicking four hex-snapped corners and the first one again; the
+  stroke closes exactly on its first point.
+- A door placed with Alt (free placement) and finished with Enter; undo removes it on the
+  server, redo restores the same id, and the player receives it.
+- The player drags their token at the closed door: the server refuses (`That door is closed.`),
+  the toast stays visible, and the player's client snaps back. The GM taps the door handle, the
+  player sees it open, and the same drag goes through.
+- Double-click on empty map fits the view.
+- The occluder set is identical, compared as sorted JSON, across a GM reload.
+- The GM kicks a second player with two taps; their table closes with a reason, the other
+  clients drop them from the roster, and the same device is refused when it opens the link again.
+- **2000 segments** (400 five-segment strokes in one batch) render at **1.1 ms/frame** with the
+  wall tool open and 102 tokens on the stage.
+- Zero console errors; `pnpm typecheck`, `pnpm test` (116 tests) and `pnpm build` are green.
 
-Table control (carried over from FR-3):
+Not verified automatically: "a 200-segment dungeon in under 10 minutes" is a usability target
+for a person with a real map, and the door swing animation is checked by eye (the screenshot
+shows the open leaf), not asserted.
 
-- GM kicks a member from the roster (two-tap). The member row is marked `banned_at`, their
-  sockets get `kicked`, and their member token and `guestKey` stop working for that session.
-- Double-tap empty map to fit; two-finger tap opens the context menu.
+![GM drawing walls](assets/phase4-gm.png)
 
-**Acceptance:** a 200-segment dungeon drawn in under 10 minutes; doors visibly swing and the
-change appears on the player's screen as one patch; undo/redo round-trips through the server;
-a player cannot drag through a closed door; a kicked player cannot rejoin with the same link
-and device; the occluder set survives reload byte-for-byte.
+| Player view (doors only) |
+|---|
+| ![Player view](assets/phase4-player.png) |
 
-## Phase 5 — Lighting & shadows (9 days) ⚠ highest risk
+### Phase 4 build notes
 
-- `packages/shared/src/geometry/visibility.ts`: a pure, unit-tested visibility polygon (golden
-  fixtures), built on the Phase 4 geometry. Rendering lives in `apps/web/src/table/lighting/`.
-- Spatial index for segments; per-light polygon cache with dirty tracking (a door toggle or wall
-  edit dirties only the lights whose radius touches it).
-- Per-light render texture + falloff shader; darkness compositing; blur pass.
-- Ambient darkness, `ambient_light` from the scene, GM alpha mode (`L` toggles the player
-  preview for the GM).
-- Token-attached lights (radius/colour/intensity in the token panel). Server caps the radius
-  (e.g. 12 cells) and the intensity for player patches.
-- **Fits render-on-demand.** Lighting recomputes on state change, not per frame. During a drag
-  only the dragged token's light is recomputed, at preview rate, and the full set settles on the
-  committed patch.
-- Door-driven recompute; lighting debug view; perf instrumentation added to the existing
-  `?debug=1` bench so the E2E run can assert the 12-light budget the way it asserts 100 tokens.
-- Shader/rendering tests are manual; geometry tests are automated.
+- **The editor has no Pixi in it.** `WallEditor` takes world points and the zoom, and emits
+  batches. That kept it testable (14 tests run in Node against a fake server echo) and leaves the
+  stage as a router: pointer → editor → batch → socket.
+- **Optimistic, revision-counted walls.** The editor applies its own batches immediately and the
+  server echo replaces them. It counts every mutation in `revision`, and the wall layer caches by
+  `(revision, zoom bucket)`, so panning never rescans two thousand strokes.
+- **Doors render separately.** Static walls are one cached `Graphics`. Doors and windows get
+  their own, so a swing redraws a handful of lines. A door leaf rotates 80° about its first point
+  over 220 ms; reduced motion skips the animation. While a swing runs, the render loop asks for
+  frames, then goes idle again.
+- **Players see doors, not walls.** Drawing every wall for players would reveal unexplored
+  layout. Until Phase 5 lighting decides what is visible, players see doors and windows only;
+  the GM sees everything plus a toggle handle on each door.
+- **Movement blocking is a straight-line test.** A player's move from the committed position to
+  the target is rejected if it crosses a wall that blocks movement (closed doors included). The
+  start point is excluded, so a token on a wall line can step off it. Wall endpoints are
+  included, so two strokes meeting at a vertex leave no gap. The GM is never blocked.
+- **Group drags are one patch.** `token:moveMany` commits every valid move together and reports
+  the first blocked token, so a party squeezing past a doorway moves everyone who fits.
+- **Undo/redo is per GM tab, built on client ids.** Each edit records its redo and undo as wall
+  batches. Deleting an id that is already gone is a no-op on the server, so an undo that races
+  another edit cannot wedge the history. History resets when the scene changes.
+- **Kick is a ban for that session.** `members.banned_at` is set, the socket gets `kicked`, and
+  the handshake and the join route both refuse the seat. A different device with the invite can
+  still join; revoking the invite is the stronger tool.
+- **Two bugs found by the E2E run, both fixed:**
+  - *Rejected-move toasts never showed.* This predates Phase 4: the resync after an error
+    overwrote the message with "Resyncing…" and the snapshot then cleared it. Error resyncs are
+    now quiet and keep the message.
+  - *Nested React updates under a burst of patches.* Every patch copied every collection, so a
+    token move handed the stage "new" walls. That made the editor notify React from inside an
+    effect, and a 100-patch burst tripped React's update-depth limit. Patches now copy only the
+    collections they touch, and the stage forwards editor state only when the panel would change.
+- **Headless frame rate on battery.** On battery (18 %), headless Chromium on this Mac capped the
+  page at 30 rAF/s even with the stage idle. The committed Phase 3 code measured the same. The
+  renderer bench is unaffected. `E2E_MIN_FPS=25 pnpm e2e` lets the run pass unplugged; the
+  default bar stays 40.
 
-**Acceptance:** player view identical across 3 devices; door toggle updates visibility within
-one frame budget; 12 lights at 60 fps desktop and ≥ 40 fps iPad; GM sees a dimmed map, players
-see black; a lost WebGL context rebuilds the light textures.
+**Deferred from the Phase 4 plan:**
+- Players opening doors near their token (planned as a flag, off by default). Not built; doors
+  are GM-only.
+- Merging two strokes into one. Split exists (context menu, "Split stroke here"). Merge is
+  rarely needed because new strokes snap onto existing endpoints.
+- Splitting `stage.ts` further. It dropped from 1,757 to about 1,400 lines; what remains is
+  mostly the pointer state machine, which is one coherent unit.
 
-**Fallback if the schedule slips:** ship wall-clipped circular lights (per-segment
-intersection without a full polygon) and treat the polygon upgrade as a follow-up. Visually
-close, much simpler.
+## Phase 5 — Lighting & shadows (9 days) ✅ complete
+
+**Goal:** the map starts dark; torches and fixed lights reveal it, walls and closed doors cast
+shadows, players see black outside the light, and the GM sees a dimmed map.
+
+Deliverables:
+
+| Path | Purpose |
+|---|---|
+| `packages/shared/src/visibility.ts` | segment index, visibility polygon (angular sweep), one-way rule, `pointInPolygon`, light sizing (`feetToPixels`), `LIGHT_PRESETS`, `PLAYER_LIGHT_MAX_FEET` |
+| `apps/web/src/table/layers/lighting.ts` | per-light fan meshes, additive lightmap at half resolution, blur, multiply composite; polygon cache with dirty tracking; `isLit` |
+| `apps/web/src/table/stage.ts` | light collection (static, token, own-token glow), lightmap pass per frame, hidden tokens skipped for players, light tool, `L` preview |
+| `apps/web/src/table/hud.ts` | light handles and radius ring (light tool) |
+| `apps/web/src/table/LightPanel.tsx` | presets for new lights; radius, colour, brightness, on/off, delete for the selected one |
+| `apps/web/src/table/Sidebar.tsx` | token light chips (Off + presets); GM lighting panel (ambient levels, player preview) |
+| `apps/server/src/realtime/intents.ts` | player token lights capped at 60 ft |
+| `packages/shared/src/visibility.test.ts` | 11 tests: golden empty-room and single-wall fixtures, doors/windows, one-way, index, 2000-segment timing |
+| `apps/server/test/phase5.test.ts` | 3 tests: ambient, static light CRUD and permissions, the player light cap |
+| `scripts/e2e.ts` | Phase 5 section judged on real screenshot pixels |
+
+**Acceptance** — verified by `pnpm e2e` (Chromium, production build). Brightness is read from
+real screenshots (decoded in the test), so it measures what a person would see:
+
+- The player's map is black by default (luminance 0 on a 0–255 scale).
+- The GM gives the player's token a torch from its panel. The floor around it reads ~42, a closed
+  door 300 px away leaves the room behind it at **0.0**, and the map beyond the torch stays 0.0.
+- Opening that door lights the room behind it on the next frame; closing it restores the shadow.
+- The GM sees the same dark corner dimmed (~15, against 0 in player preview, `L`).
+- GM and player compute an **identical** polygon for the torch, compared point by point.
+- A monster moved into the dark is black on the player's screen, does not show a ring or name
+  plate, and a tap on it selects nothing.
+- The GM places a fixed light with the light tool and drags it to a new spot.
+- After `WEBGL_lose_context` the player's lightmap is rebuilt and the torch is lit again.
+- **12 lights + 2000 segments + 102 tokens: 2.6 ms/frame.** A door toggle recomputed 4 of the 13
+  lights in **14.6 ms** (budget 16.7 ms).
+- `pnpm typecheck`, `pnpm test` (130 tests) and `pnpm build` are green; zero console errors.
+
+Not automated: the "3 devices" check is GM + player plus the GM's player preview, all in one
+Chromium; ≥ 40 fps on an iPad needs the manual matrix in doc 06.
+
+![GM view, dimmed](assets/phase5-gm.png)
+
+| Player view (torch, door shadow) |
+|---|
+| ![Player view](assets/phase5-player.png) |
+
+### Phase 5 build notes
+
+- **Lightmap, not masks.** Each light is a fan `Mesh` built from its visibility polygon, with
+  UVs into one shared radial-falloff texture. The meshes are drawn additively, tinted and faded
+  by colour and intensity, into a screen-sized render texture cleared to the ambient grey. A
+  4 px blur softens the shadow edges. The result is a sprite with `multiply` blending above the
+  tokens and below the HUD, so black in the lightmap is black on screen: the map, the tokens and
+  the doors all disappear in the dark with no per-object visibility code.
+- **Half-resolution lightmap.** Light is smooth, so the lightmap renders at half the device
+  resolution. That keeps the per-frame cost (one render-to-texture plus the blur) at about
+  0.6–1 ms with a dozen lights.
+- **Polygons are cached; frames are not.** A polygon is recomputed only when its light moves or
+  resizes, or a wall touching its *lit region* changes. Checking the lit region, not the radius,
+  is what keeps a door toggle cheap: in the 2000-segment test, lights already walled off from the
+  door keep their polygon. Walls are diffed by object identity, since the store and the editor
+  keep references for unchanged walls.
+- **The sweep was made cheaper twice.** Shared vertices are deduplicated, rays use a flat
+  `Float64Array` of segments, and each endpoint gets two rays (θ±ε) instead of three; the exact-θ
+  hit is a fraction of a pixel from its neighbours. The first full run measured 68 ms for a door
+  toggle; these changes and the lit-region check brought it to ~15 ms.
+- **Players cannot interact with what they cannot see.** `isLit` (point in a light's polygon,
+  inside 90 % of its radius) gates hover, hit testing, selection rings and name plates. A
+  player's own tokens get a faint glow the size of the token, so they never lose themselves in
+  the dark; it does not reveal anything beyond the token.
+- **One-way walls:** light from the front (the side the debug normals point to, left of a→b) passes;
+  light from behind is blocked. Windows let light through by default; closed doors do not.
+- **Lights on a wall line shine both ways.** Ray hits at distance 0 are ignored. Otherwise a token
+  standing exactly on a wall would go dark.
+- **Light settings are chips, not sliders.** Every tap is one intent. A slider would stream
+  updates into the room's 120-per-10 s budget and is fiddly on a tablet.
+- **Player lights are capped at 60 ft** (Shadowdark's far band) on the server; the GM is not.
+- **New light keys:** `I` toggles the light tool and `L` toggles "see what players see".
+- **E2E flake fixed:** a player's rejected drag streams previews that keep the token drawn at the
+  rejected spot on the GM's screen for up to 1.4 s. The Phase 4 door-handle tap could land on
+  that ghost; the test now waits the previews out.
+
+**Deferred:** explored-area memory (out of scope for v1). Per-token vision (darkvision, blinded) is
+also deferred: everyone sees by light only, as in Shadowdark's darkness rules.
 
 ## Phase 6 — Dice (4 days)
 
@@ -393,6 +507,23 @@ close, much simpler.
   gains the last N rolls so a refreshed client sees recent history.
 - Advantage/disadvantage from the Shadowdark module; `R` opens the roll dialog.
 - Touch: tap-to-roll, no hover; audio behind first gesture.
+
+Notes carried in from Phases 4–5:
+
+- **Rolls are an event stream, not state.** `roll:result` is its own event, not a `rev` patch,
+  so a burst of rolls never forces a resync. The snapshot carries `recentRolls` for late joiners.
+  Give `roll:request` its own rate budget (e.g. 20 per 10 s) so rolling never eats the mutation
+  budget that wall and token edits share.
+- **Dice draw on their own canvas.** A DOM canvas above the Pixi stage (`pointer-events: none`),
+  mounted only while dice are on screen and disposed after they settle. It must not join the
+  Pixi render loop: the table renders on demand, and a second WebGL context on an iPad is only
+  affordable for the few seconds of a roll.
+- **Bundle headroom.** The initial bundle is ~248 KB gzip after lighting. The dice module must be
+  a dynamic `import()` (its own chunk), and the build should fail if the entry chunk passes
+  350 KB gzip, so the budget is checked by the build rather than by eye.
+- **Reduced motion** shows the result card without a tumble, like the door swing.
+- **E2E:** two browsers already run; add three socket-only clients (no extra pages, which slow
+  headless rAF) that record `roll:result` payloads, and compare all five for 100 rolls.
 
 **Acceptance:** five clients show identical numbers for 100 consecutive rolls; spectator sees the
 roller's theme; a roll during a reconnect resolves exactly once (idempotency key); a secret roll
@@ -446,7 +577,7 @@ the Pixi bundle further, TOTP for the GM login.
 
 | Layer | Tool | What |
 |---|---|---|
-| Pure logic | Vitest | grid math, invite HMAC, patch reducer, visibility polygon |
+| Pure logic | Vitest | grid and segment geometry, wall editor, patch reducer, visibility polygon |
 | API | Vitest + `app.inject()` | auth, authz, uploads, invite expiry |
 | Realtime | Vitest (fake sockets) | permission matrix, rev gaps, idempotent rolls |
 | End-to-end | Playwright | two browsers, reconnect, kill/restart, touch emulation |

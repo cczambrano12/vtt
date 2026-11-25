@@ -1,5 +1,7 @@
 export * from './ids'
 export * from './grid'
+export * from './geometry'
+export * from './visibility'
 export * from './entities'
 export * from './events'
 export * from './dto'

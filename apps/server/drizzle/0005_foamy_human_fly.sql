@@ -1,0 +1,1 @@
+ALTER TABLE `members` ADD `banned_at` integer;

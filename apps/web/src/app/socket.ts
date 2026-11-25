@@ -11,6 +11,7 @@ let active: TableSocket | null = null
 function explainConnectError(message: string): string {
   if (message === 'session_ended') return 'The GM ended this session.'
   if (message === 'not_found') return 'This table no longer exists.'
+  if (message === 'banned') return 'The GM removed you from this table.'
   if (message === 'unauthorized') {
     return 'Your seat is no longer valid. Ask the GM for a fresh invite.'
   }
@@ -42,10 +43,13 @@ export function connectTable(sessionId: string, memberToken?: string): TableSock
     if (resyncTimer) clearTimeout(resyncTimer)
     resyncTimer = null
   }
-  const resync = () => {
+  // `quiet` keeps the live status and whatever message is showing: a resync
+  // after a rejected intent must not replace "That door is closed." with
+  // "Resyncing…".
+  const resync = (quiet = false) => {
     if (!socket.connected || resyncTimer) return
     resyncTimer = setTimeout(clearResync, 3000)
-    useTableStore.getState().setStatus('reconnecting', 'Resyncing…')
+    if (!quiet) useTableStore.getState().setStatus('reconnecting', 'Resyncing…')
     socket.emit('session:join', { code: sessionId })
   }
 
@@ -66,7 +70,12 @@ export function connectTable(sessionId: string, memberToken?: string): TableSock
 
   socket.on('connect_error', (error) => {
     const message = error.message
-    if (message === 'session_ended' || message === 'not_found' || message === 'unauthorized') {
+    if (
+      message === 'session_ended' ||
+      message === 'not_found' ||
+      message === 'unauthorized' ||
+      message === 'banned'
+    ) {
       useTableStore.getState().end(explainConnectError(message))
       socket.disconnect()
       return
@@ -108,7 +117,7 @@ export function connectTable(sessionId: string, memberToken?: string): TableSock
     // A rejected intent may have raced an optimistic move; snap back to truth.
     // The resync guard keeps this to one request in flight, so a rate-limited
     // client cannot ping-pong errors and snapshot requests with the server.
-    resync()
+    resync(true)
   })
 
   socket.on('kicked', ({ reason }) => {

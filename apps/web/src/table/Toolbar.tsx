@@ -2,6 +2,7 @@ import type { StageReadout, Tool } from './stage'
 
 export type ToolbarProps = {
   tool: Tool
+  isGm: boolean
   onTool: (tool: Tool) => void
   onFit: () => void
   onZoomIn: () => void
@@ -13,6 +14,7 @@ export type ToolbarProps = {
 
 export function Toolbar({
   tool,
+  isGm,
   onTool,
   onFit,
   onZoomIn,
@@ -43,6 +45,30 @@ export function Toolbar({
       >
         ⟷
       </button>
+      {isGm && (
+        <button
+          type="button"
+          className={`tool-btn${tool === 'wall' ? ' active' : ''}`}
+          aria-pressed={tool === 'wall'}
+          title="Draw walls and doors (W)"
+          data-testid="tool-wall"
+          onClick={() => onTool(tool === 'wall' ? 'select' : 'wall')}
+        >
+          ▤
+        </button>
+      )}
+      {isGm && (
+        <button
+          type="button"
+          className={`tool-btn${tool === 'light' ? ' active' : ''}`}
+          aria-pressed={tool === 'light'}
+          title="Place lights (I)"
+          data-testid="tool-light"
+          onClick={() => onTool(tool === 'light' ? 'select' : 'light')}
+        >
+          ☀
+        </button>
+      )}
       <span className="tool-sep" />
       <button type="button" className="tool-btn" title="Zoom out (-)" onClick={onZoomOut}>
         −

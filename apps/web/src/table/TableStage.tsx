@@ -1,4 +1,4 @@
-import type { Scene, Token } from '@vtt/shared'
+import type { Light, Scene, Token, Wall, WallCreate } from '@vtt/shared'
 import { useEffect, useRef, useState } from 'react'
 import { onDragPreview } from './preview'
 import {
@@ -9,12 +9,17 @@ import {
   type StageReadout,
   type Tool,
 } from './stage'
+import type { WallEditorState } from './walls/editor'
 
 type StageStatus = 'booting' | 'ready' | 'error'
 
 export type TableStageProps = {
   scene: Scene
   tokens: Token[]
+  walls: Wall[]
+  lights: Light[]
+  playerPreview?: boolean
+  wallDebug?: boolean
   selectedIds: string[]
   isGm: boolean
   selfMemberId: string | null
@@ -29,6 +34,14 @@ export type TableStageProps = {
   onToolChange?: (tool: Tool) => void
   onDeleteSelection?: () => void
   onStage?: (stage: StageEngine | null) => void
+  onDoorToggle?: (id: string, open: boolean) => void
+  onWallBatch?: (batch: { put: WallCreate[]; del: string[] }) => void
+  onWallEditor?: (state: WallEditorState) => void
+  onLightPlace?: (world: { x: number; y: number }) => void
+  onLightMove?: (id: string, x: number, y: number) => void
+  onLightSelect?: (id: string | null) => void
+  onLightRemove?: (id: string) => void
+  onPreviewChange?: (on: boolean) => void
 }
 
 /**
@@ -63,6 +76,14 @@ export function TableStage(props: TableStageProps) {
       onReadout: (readout) => latest.current.onReadout?.(readout),
       onToolChange: (tool) => latest.current.onToolChange?.(tool),
       onDeleteSelection: () => latest.current.onDeleteSelection?.(),
+      onDoorToggle: (id, open) => latest.current.onDoorToggle?.(id, open),
+      onWallBatch: (batch) => latest.current.onWallBatch?.(batch),
+      onWallEditor: (state) => latest.current.onWallEditor?.(state),
+      onLightPlace: (world) => latest.current.onLightPlace?.(world),
+      onLightMove: (id, x, y) => latest.current.onLightMove?.(id, x, y),
+      onLightSelect: (id) => latest.current.onLightSelect?.(id),
+      onLightRemove: (id) => latest.current.onLightRemove?.(id),
+      onPreviewChange: (on) => latest.current.onPreviewChange?.(on),
       onContextLost: (lost) => {
         if (!disposed) setContextLost(lost)
       },
@@ -79,6 +100,8 @@ export function TableStage(props: TableStageProps) {
         // first means the first frame already shows the right map and tokens.
         stage.setScene(latest.current.scene)
         stage.setTokens(latest.current.tokens)
+        stage.setWalls(latest.current.walls)
+        stage.setLights(latest.current.lights)
         stage.setSelection(latest.current.selectedIds)
         stage.setPermissions(latest.current.isGm, latest.current.selfMemberId)
         stage.setTool(latest.current.tool)
@@ -86,8 +109,12 @@ export function TableStage(props: TableStageProps) {
         if (disposed) return
         stage.setScene(latest.current.scene)
         stage.setTokens(latest.current.tokens)
+        stage.setWalls(latest.current.walls)
+        stage.setLights(latest.current.lights)
+        stage.setPlayerPreview(latest.current.playerPreview ?? false)
         stage.setSelection(latest.current.selectedIds)
         stage.setTool(latest.current.tool)
+        stage.setWallDebug(latest.current.wallDebug ?? false)
         setStatus('ready')
         latest.current.onStage?.(stage)
       } catch (error) {
@@ -114,6 +141,22 @@ export function TableStage(props: TableStageProps) {
   useEffect(() => {
     stageRef.current?.setTokens(props.tokens)
   }, [props.tokens])
+
+  useEffect(() => {
+    stageRef.current?.setWalls(props.walls)
+  }, [props.walls])
+
+  useEffect(() => {
+    stageRef.current?.setWallDebug(props.wallDebug ?? false)
+  }, [props.wallDebug])
+
+  useEffect(() => {
+    stageRef.current?.setLights(props.lights)
+  }, [props.lights])
+
+  useEffect(() => {
+    stageRef.current?.setPlayerPreview(props.playerPreview ?? false)
+  }, [props.playerPreview])
 
   useEffect(() => {
     stageRef.current?.setSelection(props.selectedIds)

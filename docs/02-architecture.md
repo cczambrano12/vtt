@@ -129,25 +129,44 @@ Every visual system splits into a **synced input** and a **local computation**:
 This is why shadows can be "synced" without streaming images: all clients run the same
 deterministic geometry against the same inputs.
 
-### The table stage (Phase 3)
+### The table stage (Phases 3–4)
 
-`apps/web/src/table/stage.ts` is the only place that talks to Pixi; React owns the chrome around
-it. The stage keeps a camera in screen space and a `world` container scaled by it, with map,
-grid and token layers inside and an unscaled HUD layer on top.
+`apps/web/src/table/` is the only place that talks to Pixi; React owns the chrome around it.
+
+| Module | Owns |
+|---|---|
+| `stage.ts` | camera, render loop, the single pointer state machine, routing to the pieces below |
+| `layers/map.ts` | map texture (or the 2048 px preview), placeholder |
+| `layers/grid.ts` | cached square/hex grid geometry |
+| `layers/walls.ts` | wall strokes (cached) and doors (separate, animated) |
+| `layers/tokens.ts` | token views, art texture LRU, remote drag previews, hit testing |
+| `layers/lighting.ts` | lightmap: per-light meshes, polygon cache, multiply composite, `isLit` |
+| `hud.ts` | screen-space overlay: selection, name plate, measure, wall handles, door toggles, light handles |
+| `walls/editor.ts` | the GM's wall editor, no Pixi: draft, snapping, vertex edits, undo/redo |
+
+The `world` container holds map → grid → walls → tokens, scaled by the camera; the HUD sits on top
+unscaled; the lighting overlay (§5) sits between them.
 
 - **Render on demand.** The ticker is stopped. State changes schedule one `requestAnimationFrame`;
   a frame renders the HUD, then the stage. No change means no frame, which is what makes a static
-  map cheap on a tablet.
-- **The grid is cached world geometry.** It is rebuilt only when the calibration, scene size,
-  visibility or zoom bucket changes, not on every pan. Hex cells are pointy-top with a
-  half-cell row offset; the same math in `@vtt/shared` drives snapping and distance.
+  map cheap on a tablet. A door swing is the only animation; it asks for frames until it settles.
+- **Cached world geometry.** The grid rebuilds only when the calibration, scene size,
+  visibility or zoom bucket changes. Walls rebuild only when the editor's `revision` (bumped on
+  every wall change) or the zoom bucket changes. Panning redraws neither.
 - **Input is one state machine.** A pointer press records a candidate; movement past 4 px turns
-  it into a pan (empty space, Space held, middle button, second finger) or a token drag
-  (GM, or owner of an unlocked token). A 480 ms still press opens the context menu on touch.
-  Hit testing sorts by `z` and uses a minimum hit radius of 24 screen pixels.
+  it into a pan (empty space, Space held, middle button, second finger), a token drag (GM, or
+  owner of an unlocked token), or a wall-vertex drag (wall tool, selected stroke). A press that
+  never moves is a tap: select, add a wall point, or toggle a door. A 480 ms still press, a
+  two-finger tap, or a right-click opens the context menu. Double-tap on empty map fits the
+  view (in the wall tool it finishes the stroke). Hit testing sorts by `z` and uses a minimum hit
+  radius of 24 screen pixels.
 - **Previews are ephemeral.** Local and remote drag previews set a view's position directly and
   expire after 1.4 s; the committed patch, not the preview, is the source of truth. Preview
   events never enter the zustand store.
+- **Walls are optimistic.** The editor applies its own batches at once; the server echo replaces
+  them. Edits travel as `walls:batch`, so a split or an undo lands as one patch.
+- **What players see.** Players get doors and windows but not plain walls, so the layout of
+  unexplored rooms is not drawn for them; doors in the dark are hidden by the lighting layer.
 - **Limits.** DPR is capped at 2, maps over 4096 px load their 2048 px preview, and token art is
   cached in a 96-entry LRU. A lost WebGL context tears down textures and rebuilds the scene on
   restore.
@@ -155,27 +174,39 @@ grid and token layers inside and an unscaled HUD layer on top.
 ## 5. Lighting and shadows (FR-9)
 
 1. **Occluders** are polylines of segments: `wall | door | window | oneWay`, with
-   `blocksLight` / `blocksMove`. Open doors are excluded from the occluder set.
-2. **Spatial index**: uniform grid bucket per scene cell; queries return segments near a light.
-3. **Visibility polygon** per light:
-   - collect unique endpoints of nearby segments;
-   - cast 3 rays per endpoint (`θ−ε`, `θ`, `θ+ε`);
-   - keep the nearest intersection per ray;
+   `blocksLight` / `blocksMove`. Open doors are excluded from the occluder set
+   (`wallBlocksLight()` in `@vtt/shared/geometry`). The server uses the same module for
+   movement (`firstBlockingWall()`), so the client and the server agree on what blocks.
+2. **Spatial index**: uniform 256 px buckets (`buildSegmentIndex` in `@vtt/shared/visibility`);
+   a query returns the segments near a light's square.
+3. **Visibility polygon** per light (`computeVisibility`):
+   - bound the light by its square (half-side = radius) and keep segments reaching into it;
+   - collect unique endpoints inside the square, plus where segments cross its edge;
+   - cast two rays per target (`θ−ε`, `θ+ε`), keep the nearest hit, ignoring hits at distance 0
+     (a light on a wall line shines both ways);
    - sort hits by angle → triangle fan from the light centre.
-4. **Per-light render**: draw the fan into a render texture with a radial falloff shader
-   (colour × intensity, soft edge).
-5. **Composite**: a darkness layer (ambient colour) has lights added into it. Players get
-   `rgba(0,0,0,1)` ambient; the GM gets `rgba(0,0,0,0.55)`, so the map stays legible.
-   A small blur pass produces penumbra.
-6. **Recompute policy**: only lights whose radius intersects changed geometry are rebuilt.
-   Static lights cache their polygon until a door in range toggles.
-7. **Doors**: `door:toggle` is a normal patch op; every client recomputes affected lights.
+   One-way segments block only light arriving from behind (the right-hand side of a→b).
+4. **Per-light mesh**: the fan becomes a `Mesh` with UVs into one shared radial-falloff
+   texture, tinted by colour and faded by intensity.
+5. **Composite**: the meshes are drawn additively into a screen-sized render texture (half
+   device resolution) cleared to the ambient grey, blurred 4 px for penumbra, and drawn as a
+   sprite with `multiply` blending above the tokens and below the HUD. Players' floor is the
+   scene's `ambientLight` (0 = black); the GM's floor is at least 0.45, a dimmed but legible map.
+   `ambientLight = 1` switches the layer off.
+6. **Recompute policy**: a polygon is rebuilt when its light moves or resizes, or when a wall
+   overlapping its *lit region* changes (walls are diffed by object identity). Lights walled off
+   from a change keep their polygon. A frame only re-renders the lightmap.
+7. **Doors**: `door:toggle` is a normal patch op; every client recomputes the affected lights.
+8. **Hidden things stay hidden.** Darkness covers the map, tokens and doors with no per-object
+   code. The HUD (rings, name plates) and hit testing ask `isLit` first, so a player cannot hover
+   or select a token in the dark. A player's own tokens get a faint token-sized glow.
 
-Cost estimate: 10 lights × 600 endpoints × 500 segments ≈ 3 M ray-segment tests per full
-rebuild. That is a few milliseconds in JS and happens on change, not per frame.
+Measured (M1 Pro, Chromium): 12 lights + 2000 segments + 102 tokens render at ~2.6 ms/frame; a
+door toggle that touches 4 lights costs ~15 ms of geometry, once.
 
-**Not in v1:** directional vision cones, one-way visibility (data model allows it; rendering
-does not), explored-area memory.
+**Not in v1:** directional vision cones, darkvision or other per-token vision, explored-area
+memory, and server-side filtering of hidden tokens (players receive every token; see the risk
+register).
 
 ## 6. Dice (FR-7)
 

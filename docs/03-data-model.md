@@ -105,7 +105,9 @@ drag any token. `z` must be an integer because it is used directly as the render
 | blocks_move | integer bool | default true |
 | created_at | integer | |
 
-One polyline row per drawn stroke; the lighting engine expands it into segments at load.
+One polyline row per drawn stroke; `wallSegments()` in `@vtt/shared` expands it into segments.
+Defaults per kind (`WALL_DEFAULTS`): walls and doors block light and movement, windows block
+movement only, one-way walls block light only. An open door or window blocks neither.
 The GM client may pre-assign the id (for undo/redo); it must match the server format
 (`wal_` + 20 hex) and be either new or already in this scene. The same rule applies to lights
 (`lit_…`).
@@ -122,7 +124,10 @@ The GM client may pre-assign the id (for undo/redo); it must match the server fo
 | enabled | integer bool | |
 | created_at | integer | |
 
-Token-attached lights live in `tokens.light` (no extra rows, no join on hot path).
+Token-attached lights live in `tokens.light` (no extra rows, no join on hot path). Radii are
+world pixels; the UI works in feet (`feetToPixels`: 5 ft per cell, measured by the square edge or
+the hex width). A player's patch to their own token's light is clamped to 60 ft on the server;
+the GM is not capped.
 
 ### sessions
 | Column | Type | Notes |
@@ -149,10 +154,12 @@ instead of rewinding clients that already applied later patches.
 | guest_key | text | random, stored in localStorage |
 | user_id | text FK → users, nullable | GM only |
 | last_seen | integer | |
+| banned_at | integer, nullable | set by a GM kick; the seat is refused afterwards |
 
 Unique on `(session_id, guest_key)`, which is what makes a refresh reuse the same seat instead
-of creating a duplicate member. Phase 4 adds a nullable `banned_at`: a kicked member's token and
-`guestKey` are refused for that session. The member token handed to the browser is a signed
+of creating a duplicate member. A kicked member has `banned_at` set: their member token is refused
+at the socket handshake (`banned`) and their `guestKey` is refused by the join route (`403
+banned`). Banned members are left out of room snapshots. The member token handed to the browser is a signed
 `memberId.guestKey` pair, not a DB column.
 
 The GM also gets a member row, created on socket connect with `role = 'gm'`, `user_id` set and
@@ -211,11 +218,14 @@ forgetfulness. Expired rows are pruned opportunistically on login.
 Enforced server-side, in one place (`realtime/intents.ts`):
 
 1. A player may only `token:move` a token where `owner_member_id === self.id` and
-   `locked === false`.
+   `locked === false`, and only along a straight line that crosses no wall blocking movement
+   (an open door does not block). The GM is never blocked.
 2. Only `role === 'gm'` may add/remove tokens, draw walls, create lights, or change scenes.
 3. Token position is clamped to `[0, scene.width] × [0, scene.height]`; `w/h` are clamped to
    sane ranges; `z` is an integer.
-4. A door may only toggle `open`; its geometry never changes at runtime.
+4. `door:toggle` only changes `open`. Geometry changes go through `wall:save` / `walls:batch`
+   (GM editing). In a batch, deleting an id that is already gone is a no-op, so undo/redo is
+   idempotent; a duplicate id within one batch is rejected.
 5. `rev` is monotonic per session and increments exactly once per accepted mutation batch; it is
    persisted on `sessions.rev` so restarts never regress it.
 6. Every persisted mutation also bumps `scenes.updated_at`, in the same transaction as the rows
@@ -233,15 +243,18 @@ Everything crossing the boundary is validated on **both** sides from
 |---|---|---|
 | `session:join` | `{ code, guestKey? }` | any |
 | `token:move` | `{ id, x, y }` | owner / GM |
+| `token:moveMany` | `{ moves: { id, x, y }[] }` (≤ 100) | owner / GM, one patch |
 | `token:add` | `{ token }` | GM |
 | `token:update` | `{ id, patch }` | owner (cosmetic) / GM |
 | `token:remove` | `{ id }` | GM |
 | `wall:save` | `{ wall }` | GM |
 | `wall:remove` | `{ id }` | GM |
+| `walls:batch` | `{ put: WallCreate[], del: id[] }` (≤ 500 total) | GM, one patch |
 | `door:toggle` | `{ id, open }` | GM |
 | `light:save` | `{ light }` | GM |
 | `light:remove` | `{ id }` | GM |
 | `scene:update` | `{ patch }` | GM |
+| `member:kick` | `{ memberId }` | GM |
 | `roll:request` | `{ formula, secret? }` | any |
 | `drag:preview` | `{ id, x, y }` | owner / GM | *ephemeral* |
 | `cursor` | `{ x, y }` | any | *ephemeral* |

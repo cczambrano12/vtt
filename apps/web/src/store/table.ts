@@ -98,7 +98,9 @@ export const useTableStore = create<TableState>()((set, get) => ({
       isGm: parsed.isGm,
       selfMemberId: parsed.selfMemberId,
       online: [parsed.selfMemberId],
-      problem: null,
+      // A quiet resync while live keeps the error that triggered it on screen;
+      // recovering from a reconnect clears the stale connection message.
+      problem: get().status === 'live' ? get().problem : null,
       selectedTokenIds: get().selectedTokenIds.filter((id) => tokens[id] !== undefined),
     })
   },
@@ -108,10 +110,13 @@ export const useTableStore = create<TableState>()((set, get) => ({
     if (patch.rev <= current.rev) return 'stale'
     if (patch.rev !== current.rev + 1) return 'gap'
 
-    const tokens = { ...current.tokens }
-    const walls = { ...current.walls }
-    const lights = { ...current.lights }
-    const members = { ...current.members }
+    // Only the collections a patch touches get a new reference, so a token
+    // move does not re-render (or re-feed the stage with) unchanged walls.
+    const touched = new Set(patch.ops.map((op) => op.coll))
+    const tokens = touched.has('tokens') ? { ...current.tokens } : current.tokens
+    const walls = touched.has('walls') ? { ...current.walls } : current.walls
+    const lights = touched.has('lights') ? { ...current.lights } : current.lights
+    const members = touched.has('members') ? { ...current.members } : current.members
     let scene = current.scene
 
     try {
@@ -144,7 +149,9 @@ export const useTableStore = create<TableState>()((set, get) => ({
       lights,
       members,
       scene,
-      selectedTokenIds: current.selectedTokenIds.filter((id) => tokens[id] !== undefined),
+      selectedTokenIds: touched.has('tokens')
+        ? current.selectedTokenIds.filter((id) => tokens[id] !== undefined)
+        : current.selectedTokenIds,
     })
     return 'ok'
   },

@@ -1,5 +1,8 @@
 import {
+  feetToPixels,
+  firstBlockingWall,
   IntentPayloads,
+  PLAYER_LIGHT_MAX_FEET,
   newId,
   type PatchOp,
   type Scene,
@@ -12,11 +15,18 @@ import { eq } from 'drizzle-orm'
 import type { FastifyBaseLogger } from 'fastify'
 import type { z } from 'zod'
 import { db } from '../db/client'
-import { assets, lights as lightsTable, walls as wallsTable } from '../db/schema'
+import {
+  assets,
+  lights as lightsTable,
+  members as membersTable,
+  walls as wallsTable,
+} from '../db/schema'
 import { IntentError } from './errors'
 import type { SessionRoom } from './room'
 import type { SocketIdentity } from './identity'
 import type { VttIoServer, VttSocket } from './types'
+
+type WallInput = z.infer<(typeof IntentPayloads)['wall:save']>['wall']
 
 export type IntentContext = {
   io: VttIoServer
@@ -137,8 +147,13 @@ export function registerIntents(ctx: IntentContext): void {
 
   /* ------------------------------- tokens ------------------------------- */
 
-  on('token:move', (payload) => {
-    const token = room.tokens.get(payload.id)
+  /**
+   * Validates one move and returns the updated token, or null when it is a
+   * no-op. Players may only move their own unlocked tokens and cannot cross a
+   * wall that blocks movement; the GM is never blocked.
+   */
+  function planMove(id: string, x: number, y: number): Token | null {
+    const token = room.tokens.get(id)
     if (!token) throw new IntentError('not_found', 'That token no longer exists.')
 
     if (!isGm) {
@@ -148,12 +163,51 @@ export function registerIntents(ctx: IntentContext): void {
       }
     }
 
-    const x = clamp(payload.x, 0, room.scene.width)
-    const y = clamp(payload.y, 0, room.scene.height)
-    if (Math.abs(x - token.x) < 0.01 && Math.abs(y - token.y) < 0.01) return
+    const nextX = clamp(x, 0, room.scene.width)
+    const nextY = clamp(y, 0, room.scene.height)
+    if (Math.abs(nextX - token.x) < 0.01 && Math.abs(nextY - token.y) < 0.01) return null
 
-    const next: Token = { ...token, x, y, updatedAt: Date.now() }
-    emitPatch([{ op: 'put', coll: 'tokens', id: token.id, data: next }])
+    if (!isGm) {
+      const wall = firstBlockingWall(
+        { x: token.x, y: token.y },
+        { x: nextX, y: nextY },
+        room.walls.values(),
+      )
+      if (wall) {
+        throw new IntentError(
+          'forbidden',
+          wall.kind === 'door' ? 'That door is closed.' : 'A wall is in the way.',
+        )
+      }
+    }
+
+    return { ...token, x: nextX, y: nextY, updatedAt: Date.now() }
+  }
+
+  on('token:move', (payload) => {
+    const next = planMove(payload.id, payload.x, payload.y)
+    if (next) emitPatch([{ op: 'put', coll: 'tokens', id: next.id, data: next }])
+  })
+
+  on('token:moveMany', (payload) => {
+    // Valid moves still commit when one is blocked, so a group drag past a
+    // doorway moves everyone who fits; the blocked token is reported.
+    const ops: PatchOp[] = []
+    const seen = new Set<string>()
+    let rejected: IntentError | null = null
+    for (const move of payload.moves) {
+      if (seen.has(move.id)) continue
+      seen.add(move.id)
+      try {
+        const next = planMove(move.id, move.x, move.y)
+        if (next) ops.push({ op: 'put', coll: 'tokens', id: next.id, data: next })
+      } catch (error) {
+        if (!(error instanceof IntentError)) throw error
+        rejected ??= error
+      }
+    }
+    if (ops.length > 0) emitPatch(ops)
+    if (rejected) throw rejected
   })
 
   on('token:add', (payload) => {
@@ -188,6 +242,15 @@ export function registerIntents(ctx: IntentContext): void {
           throw new IntentError('forbidden', 'You can only change your token’s appearance.')
         }
       }
+      // A player's own light is capped at 60 ft so nobody floodlights the dungeon.
+      const light = payload.patch.light
+      if (light) {
+        const grid = { type: room.scene.gridType, size: room.scene.gridSize }
+        payload.patch.light = {
+          ...light,
+          radius: Math.min(light.radius, feetToPixels(PLAYER_LIGHT_MAX_FEET, grid)),
+        }
+      }
     }
 
     if (isGm) {
@@ -219,13 +282,13 @@ export function registerIntents(ctx: IntentContext): void {
 
   /* -------------------------- walls and lights -------------------------- */
 
-  on('wall:save', (payload) => {
-    requireGm()
-    const input = payload.wall
+  function buildWall(input: WallInput, claimed: Set<string>): Wall {
     const id = input.id ?? newId('wal')
+    if (claimed.has(id)) throw new IntentError('invalid', 'The same wall appears twice.')
+    claimed.add(id)
     const existing = room.walls.get(id)
     if (input.id) assertFreshId(id, existing !== undefined, wallsTable)
-    const wall: Wall = {
+    return {
       id,
       sceneId: room.scene.id,
       points: input.points,
@@ -235,7 +298,27 @@ export function registerIntents(ctx: IntentContext): void {
       blocksMove: input.blocksMove,
       createdAt: existing?.createdAt ?? Date.now(),
     }
-    emitPatch([{ op: 'put', coll: 'walls', id, data: wall }])
+  }
+
+  on('wall:save', (payload) => {
+    requireGm()
+    const wall = buildWall(payload.wall, new Set())
+    emitPatch([{ op: 'put', coll: 'walls', id: wall.id, data: wall }])
+  })
+
+  on('walls:batch', (payload) => {
+    requireGm()
+    const ops: PatchOp[] = []
+    const claimed = new Set<string>()
+    for (const id of new Set(payload.del)) {
+      // Already gone is fine: undo/redo must be idempotent.
+      if (room.walls.has(id)) ops.push({ op: 'del', coll: 'walls', id })
+    }
+    for (const input of payload.put) {
+      const wall = buildWall(input, claimed)
+      ops.push({ op: 'put', coll: 'walls', id: wall.id, data: wall })
+    }
+    if (ops.length > 0) emitPatch(ops)
   })
 
   on('wall:remove', (payload) => {
@@ -300,6 +383,33 @@ export function registerIntents(ctx: IntentContext): void {
       updatedAt: Date.now(),
     }
     emitPatch([{ op: 'put', coll: 'scene', id: next.id, data: next }])
+  })
+
+  /* ------------------------------- members -------------------------------- */
+
+  on('member:kick', (payload) => {
+    requireGm()
+    const target = room.members.get(payload.memberId)
+    if (!target) throw new IntentError('not_found', 'That player is not at this table.')
+    if (target.role === 'gm') throw new IntentError('invalid', 'The GM cannot be removed.')
+
+    db.update(membersTable)
+      .set({ bannedAt: Date.now() })
+      .where(eq(membersTable.id, target.id))
+      .run()
+    room.members.delete(target.id)
+
+    for (const socketId of room.socketsOf(target.id)) {
+      const victim = io.sockets.sockets.get(socketId)
+      if (!victim) continue
+      victim.emit('kicked', { reason: 'The GM removed you from this table.' })
+      victim.disconnect(true)
+    }
+
+    // Other clients drop the member from their mirror in rev order. Tokens the
+    // player owned stay put; the GM can reassign them.
+    emitPatch([{ op: 'del', coll: 'members', id: target.id }])
+    io.to(room.name).emit('presence', { members: room.presence() })
   })
 
   /* ------------------------------- session -------------------------------- */

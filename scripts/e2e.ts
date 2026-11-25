@@ -18,6 +18,7 @@ import { createServer } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { inflateSync } from 'node:zlib'
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core'
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
@@ -58,6 +59,15 @@ type DebugScene = {
 
 type DebugMember = { id: string; role: string; displayName: string }
 
+type DebugWall = {
+  id: string
+  points: [number, number][]
+  kind: 'wall' | 'door' | 'window' | 'oneWay'
+  open: boolean
+  blocksLight: boolean
+  blocksMove: boolean
+}
+
 type DebugState = {
   rev: number
   status: string
@@ -66,11 +76,21 @@ type DebugState = {
   scene: DebugScene | null
   tokens: Record<string, DebugToken>
   members: Record<string, DebugMember>
+  walls: Record<string, DebugWall>
+  lights: Record<string, { id: string; x: number; y: number }>
   selectedTokenIds: string[]
+  problem: string | null
 }
 
 type Camera = { x: number; y: number; scale: number }
-type Perf = { fps: number; frames: number; tokens: number; textures: number; dpr: number }
+type Perf = {
+  fps: number
+  frames: number
+  tokens: number
+  walls: number
+  textures: number
+  dpr: number
+}
 
 declare global {
   interface Window {
@@ -83,10 +103,17 @@ declare global {
       zoom(factor: number): void
       tokenScreen(id: string): Vec | null
       tokenClient(id: string): Vec | null
+      worldClient(x: number, y: number): Vec
+      wallState(): { draftPoints: number; canUndo: boolean; canRedo: boolean }
+      editorWalls(): number
+      lighting(): { enabled: boolean; lights: number; lastComputeMs: number; recomputes: number }
+      lightPolygons(): Record<string, [number, number][]>
+      canSee(x: number, y: number): boolean
+      preview(on: boolean): void
       screenSize(): { width: number; height: number }
       perf(): Perf
       bench(frames?: number): { ms: number; fps: number; frames: number }
-      tool(tool: 'select' | 'measure'): void
+      tool(tool: 'select' | 'measure' | 'wall' | 'light'): void
       select(ids: string[]): void
       addToken(name: string, overrides?: Record<string, unknown>): void
       clearMeasure(): void
@@ -191,11 +218,17 @@ async function waitFor<T>(
   return fail(`Timed out waiting for ${label}`)
 }
 
-function watchConsole(page: Page, label: string, errors: string[]): void {
+function watchConsole(page: Page, label: string, errors: string[], expected: RegExp[] = []): void {
+  const record = (entry: string) => {
+    if (expected.some((pattern) => pattern.test(entry))) return
+    errors.push(entry)
+    // Printed as it happens, so the failing step is visible in the log.
+    console.log(`  ! ${entry}`)
+  }
   page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(`${label} console: ${message.text()}`)
+    if (message.type() === 'error') record(`${label} console: ${message.text()}`)
   })
-  page.on('pageerror', (error) => errors.push(`${label} pageerror: ${error.message}`))
+  page.on('pageerror', (error) => record(`${label} pageerror: ${error.message}`))
 }
 
 /**
@@ -234,7 +267,10 @@ async function readState(page: Page): Promise<DebugState | null> {
       scene: state.scene,
       tokens: state.tokens,
       members: state.members,
+      walls: state.walls,
+      lights: state.lights,
       selectedTokenIds: state.selectedTokenIds,
+      problem: state.problem,
     }
   })
 }
@@ -329,6 +365,101 @@ async function tokenCenter(page: Page, id: string): Promise<Vec> {
     `token ${id} on screen`,
   )
 }
+
+async function worldClient(page: Page, point: Vec): Promise<Vec> {
+  const result = await page.evaluate(({ x, y }) => window.__vtt?.worldClient(x, y) ?? null, point)
+  if (!result) fail('debug bridge is missing')
+  return result
+}
+
+/** Clicks world points one by one, pausing so no pair reads as a double-tap. */
+async function clickWorld(page: Page, points: Vec[]): Promise<void> {
+  for (const point of points) {
+    const at = await worldClient(page, point)
+    await page.mouse.click(at.x, at.y)
+    await page.waitForTimeout(380)
+  }
+}
+
+/**
+ * Average luminance (0–255) of a small square of the page, read from a real
+ * screenshot, i.e. what the user sees after compositing, not what the app
+ * thinks it drew. Decodes the PNG with zlib; no image library needed.
+ */
+async function luminanceAt(page: Page, client: Vec, size = 7): Promise<number> {
+  const png = await page.screenshot({
+    clip: {
+      x: Math.round(client.x - size / 2),
+      y: Math.round(client.y - size / 2),
+      width: size,
+      height: size,
+    },
+    type: 'png',
+  })
+  const { width, height, channels, pixels } = decodePng(png)
+  let sum = 0
+  for (let index = 0; index < width * height; index++) {
+    const r = pixels[index * channels]!
+    const g = pixels[index * channels + 1]!
+    const b = pixels[index * channels + 2]!
+    sum += 0.2126 * r + 0.7152 * g + 0.0722 * b
+  }
+  return sum / (width * height)
+}
+
+function decodePng(buffer: Buffer): {
+  width: number
+  height: number
+  channels: number
+  pixels: Uint8Array
+} {
+  let offset = 8
+  let width = 0
+  let height = 0
+  let colorType = 0
+  const data: Buffer[] = []
+  while (offset < buffer.length) {
+    const length = buffer.readUInt32BE(offset)
+    const type = buffer.toString('ascii', offset + 4, offset + 8)
+    const body = buffer.subarray(offset + 8, offset + 8 + length)
+    if (type === 'IHDR') {
+      width = body.readUInt32BE(0)
+      height = body.readUInt32BE(4)
+      if (body[8] !== 8 || body[12] !== 0) fail('unsupported PNG (need 8-bit, non-interlaced)')
+      colorType = body[9]!
+    } else if (type === 'IDAT') data.push(body)
+    else if (type === 'IEND') break
+    offset += length + 12
+  }
+  const channels = colorType === 6 ? 4 : colorType === 2 ? 3 : fail(`PNG colour type ${colorType}`)
+  const raw = inflateSync(Buffer.concat(data))
+  const stride = width * channels
+  const pixels = new Uint8Array(height * stride)
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (stride + 1)]!
+    for (let x = 0; x < stride; x++) {
+      const value = raw[y * (stride + 1) + 1 + x]!
+      const left = x >= channels ? pixels[y * stride + x - channels]! : 0
+      const up = y > 0 ? pixels[(y - 1) * stride + x]! : 0
+      const upLeft = y > 0 && x >= channels ? pixels[(y - 1) * stride + x - channels]! : 0
+      let predicted = 0
+      if (filter === 1) predicted = left
+      else if (filter === 2) predicted = up
+      else if (filter === 3) predicted = (left + up) >> 1
+      else if (filter === 4) {
+        const p = left + up - upLeft
+        const pa = Math.abs(p - left)
+        const pb = Math.abs(p - up)
+        const pc = Math.abs(p - upLeft)
+        predicted = pa <= pb && pa <= pc ? left : pb <= pc ? up : upLeft
+      }
+      pixels[y * stride + x] = (value + predicted) & 0xff
+    }
+  }
+  return { width, height, channels, pixels }
+}
+
+const wallCount = (state: DebugState | null) => (state ? Object.keys(state.walls).length : 0)
 
 async function drag(page: Page, from: Vec, to: Vec, steps = 14): Promise<void> {
   await page.mouse.move(from.x, from.y)
@@ -859,10 +990,382 @@ async function main(): Promise<void> {
     )
     console.log('• locked token ignored the player drag, then unlocked')
 
+    /* ----------------------- Phase 4: walls and doors --------------------- */
+
+    // Draw a room with the mouse in the wall tool. Points snap to the hex grid;
+    // clicking the first point again closes the room.
+    const roomCenter = { x: 1200, y: 2900 }
+    await gmPage.keyboard.press('w')
+    await gmPage.getByTestId('wall-panel').waitFor()
+    await gmPage.evaluate(({ x, y }) => {
+      const vtt = window.__vtt
+      if (!vtt) return
+      const size = vtt.screenSize()
+      vtt.setCamera(size.width / 2 - x * 0.4, size.height / 2 - y * 0.4, 0.4)
+    }, roomCenter)
+    const roomCorners = [
+      { x: roomCenter.x - 400, y: roomCenter.y - 300 },
+      { x: roomCenter.x + 400, y: roomCenter.y - 300 },
+      { x: roomCenter.x + 400, y: roomCenter.y + 300 },
+      { x: roomCenter.x - 400, y: roomCenter.y + 300 },
+    ]
+    await clickWorld(gmPage, [...roomCorners, roomCorners[0]!])
+    await waitForState(
+      gmPage,
+      `Object.values(s.walls).some((w) => w.kind === 'wall' && w.points.length === 5)`,
+      'the closed room',
+    )
+    const room = Object.values((await readState(gmPage))!.walls)[0]!
+    assert(
+      room.points[0]![0] === room.points[4]![0] && room.points[0]![1] === room.points[4]![1],
+      'the room did not close on its first point',
+    )
+    console.log(`• drew a closed room (${room.points.length - 1} segments, grid-snapped)`)
+
+    // A door across the Ogre's path, placed freely (Alt) and finished with Enter.
+    const ogreNow = tokenNamed((await readState(gmPage))!, 'Ogre')!
+    const doorX = ogreNow.x + 200
+    await gmPage.evaluate(
+      ({ x, y }) => {
+        const vtt = window.__vtt
+        if (!vtt) return
+        const size = vtt.screenSize()
+        vtt.setCamera(size.width / 2 - x * 0.3, size.height / 2 - y * 0.3, 0.3)
+      },
+      { x: doorX, y: ogreNow.y },
+    )
+    await gmPage.getByTestId('wall-kind-door').click()
+    await gmPage.keyboard.down('Alt')
+    await clickWorld(gmPage, [
+      { x: doorX, y: ogreNow.y - 300 },
+      { x: doorX, y: ogreNow.y + 300 },
+    ])
+    await gmPage.keyboard.up('Alt')
+    await gmPage.keyboard.press('Enter')
+    await waitForState(
+      gmPage,
+      `Object.values(s.walls).some((w) => w.kind === 'door' && !w.open)`,
+      'the door',
+    )
+    const door = Object.values((await readState(gmPage))!.walls).find((w) => w.kind === 'door')!
+    // Free placement lands within a screen pixel of the click; a hex snap would
+    // move it by up to half a cell (60 world px).
+    assert(
+      Math.abs(door.points[0]![0] - doorX) < 5 && Math.abs(door.points[1]![0] - doorX) < 5,
+      `Alt placement still snapped the door (x=${door.points[0]![0]}, wanted ${doorX})`,
+    )
+
+    // Undo removes the door on the server; redo brings back the same id.
+    await gmPage.getByTestId('wall-undo').click()
+    await waitForState(gmPage, `Object.keys(s.walls).length === 1`, 'the undo')
+    await gmPage.getByTestId('wall-redo').click()
+    await waitForState(gmPage, `s.walls[${JSON.stringify(door.id)}] !== undefined`, 'the redo')
+    await waitForState(
+      playerPage,
+      `s.walls[${JSON.stringify(door.id)}] !== undefined`,
+      'the door on the player',
+    )
+    console.log('• drew a door with Alt placement; undo and redo round-trip through the server')
+
+    // The player cannot drag the Ogre through the closed door.
+    await playerPage.getByTestId('tool-fit').click()
+    const blockedFrom = await tokenCenter(playerPage, ogre.id)
+    const throughDoor = await worldClient(playerPage, { x: ogreNow.x + 400, y: ogreNow.y })
+    await drag(playerPage, blockedFrom, throughDoor, 12)
+    await waitForState(
+      playerPage,
+      `s.problem !== null && /door/i.test(s.problem)`,
+      'the closed-door error',
+    )
+    await playerPage.waitForTimeout(300)
+    const afterBlocked = await readState(gmPage)
+    assert(
+      tokenNamed(afterBlocked!, 'Ogre')?.x === ogreNow.x,
+      'the Ogre walked through a closed door',
+    )
+    await waitForState(
+      playerPage,
+      `s.tokens[${JSON.stringify(ogre.id)}].x === ${ogreNow.x}`,
+      'the player snapping back after the rejected move',
+    )
+    console.log('• a closed door stopped the player drag and their client snapped back')
+
+    // The GM leaves the wall tool and taps the door handle; the player sees it open.
+    await gmPage.keyboard.press('Escape')
+    await gmPage.keyboard.press('Escape')
+    await waitForState(
+      gmPage,
+      `!document.querySelector('[data-testid="wall-panel"]')`,
+      'leaving the wall tool',
+    )
+    const handle = await worldClient(gmPage, { x: doorX, y: ogreNow.y })
+    // The player's rejected drag streamed previews to the GM, which keep the
+    // Ogre drawn on the door for up to 1.4 s; let them expire before tapping.
+    await gmPage.waitForTimeout(1500)
+    await gmPage.mouse.click(handle.x, handle.y)
+    await waitForState(
+      playerPage,
+      `s.walls[${JSON.stringify(door.id)}].open === true`,
+      'the door opening for the player',
+    )
+
+    const openFrom = await tokenCenter(playerPage, ogre.id)
+    await drag(
+      playerPage,
+      openFrom,
+      await worldClient(playerPage, { x: ogreNow.x + 400, y: ogreNow.y }),
+      12,
+    )
+    const walkedThrough = await waitFor(
+      async () => {
+        const token = tokenNamed((await readState(gmPage))!, 'Ogre')
+        return token && token.x > doorX ? token : null
+      },
+      'the Ogre to pass the open door',
+      5000,
+    )
+    console.log(
+      `• GM opened the door with its handle; the player walked through to x=${walkedThrough.x.toFixed(0)}`,
+    )
+
+    // Double-click on empty map fits the camera (double-tap on touch).
+    await gmPage.evaluate(() => window.__vtt?.zoom(2.5))
+    const zoomedScale = (await gmPage.evaluate(() => window.__vtt?.camera()))!.scale
+    const gmRect = await canvasRect(gmPage)
+    const emptySpot = { x: gmRect.left + 40, y: gmRect.top + gmRect.height - 40 }
+    await gmPage.mouse.click(emptySpot.x, emptySpot.y)
+    await gmPage.waitForTimeout(60)
+    await gmPage.mouse.click(emptySpot.x, emptySpot.y)
+    await gmPage.waitForFunction(
+      (before) => (window.__vtt?.camera().scale ?? before) < before,
+      zoomedScale,
+      { timeout: 3000 },
+    )
+    console.log('• double-tap on empty map fits the view')
+
+    /* ----------------------- Phase 5: lighting and shadows ---------------- */
+
+    // The scene is dark by default. Frame both views on the Ogre the same way.
+    const litOgre = tokenNamed((await readState(gmPage))!, 'Ogre')!
+    const frameOn = async (page: Page) => {
+      await page.evaluate(
+        ({ x, y }) => {
+          const vtt = window.__vtt
+          if (!vtt) return
+          const size = vtt.screenSize()
+          vtt.setCamera(330 - x * 0.2, size.height / 2 - y * 0.2, 0.2)
+        },
+        { x: litOgre.x, y: litOgre.y },
+      )
+      await page.waitForTimeout(150)
+    }
+    const playerPanelToggle = playerPage.getByTestId('toggle-sidebar')
+    if ((await playerPanelToggle.getAttribute('aria-pressed')) === 'true') {
+      await playerPanelToggle.click()
+    }
+    await frameOn(playerPage)
+    const darkProbe = { x: litOgre.x - 1600, y: litOgre.y }
+    const darkBefore = await luminanceAt(playerPage, await worldClient(playerPage, darkProbe))
+    assert(darkBefore < 12, `the player's map is not dark by default (luminance ${darkBefore})`)
+
+    // The GM gives the Ogre a torch from its panel; the player sees light around it.
+    const gmOgreAt = await tokenCenter(gmPage, ogre.id)
+    await gmPage.mouse.click(gmOgreAt.x, gmOgreAt.y)
+    await sidebar.getByTestId('token-light-torch').click()
+    await waitForState(
+      playerPage,
+      `s.tokens[${JSON.stringify(ogre.id)}].light?.enabled === true`,
+      'the torch on the player',
+    )
+    // A closed door 300 px east of the Ogre, inside the torch's 30 ft.
+    const shadowDoorId = 'wal_00000000000000005e55'
+    await gmPage.evaluate(
+      ({ id, x, y }) =>
+        window.__vtt?.send('walls:batch', {
+          put: [
+            {
+              id,
+              points: [
+                [x + 300, y - 450],
+                [x + 300, y + 450],
+              ],
+              kind: 'door',
+              open: false,
+              blocksLight: true,
+              blocksMove: true,
+            },
+          ],
+          del: [],
+        }),
+      { id: shadowDoorId, x: litOgre.x, y: litOgre.y },
+    )
+    await waitForState(
+      playerPage,
+      `s.walls[${JSON.stringify(shadowDoorId)}] !== undefined`,
+      'the shadow door',
+    )
+    await playerPage.waitForTimeout(200)
+
+    const litProbe = { x: litOgre.x - 350, y: litOgre.y }
+    const shadowProbe = { x: litOgre.x + 650, y: litOgre.y }
+    const lit = await luminanceAt(playerPage, await worldClient(playerPage, litProbe))
+    const shadowed = await luminanceAt(playerPage, await worldClient(playerPage, shadowProbe))
+    const far = await luminanceAt(playerPage, await worldClient(playerPage, darkProbe))
+    console.log(
+      `  player luminance: lit ${lit.toFixed(1)}, behind the door ${shadowed.toFixed(1)}, beyond the torch ${far.toFixed(1)}`,
+    )
+    assert(lit > 30, `the torch does not light the floor (luminance ${lit})`)
+    assert(shadowed < 12, `light leaks through a closed door (luminance ${shadowed})`)
+    assert(far < 12, `the map is lit beyond the torch (luminance ${far})`)
+
+    // Opening the door lets the light through on the next frame.
+    await gmPage.evaluate(
+      (id) => window.__vtt?.send('door:toggle', { id, open: true }),
+      shadowDoorId,
+    )
+    await waitForState(
+      playerPage,
+      `s.walls[${JSON.stringify(shadowDoorId)}].open === true`,
+      'the door opening',
+    )
+    await playerPage.waitForTimeout(120)
+    const doorOpenLum = await luminanceAt(playerPage, await worldClient(playerPage, shadowProbe))
+    assert(doorOpenLum > 18, `opening the door did not light the room (luminance ${doorOpenLum})`)
+    await gmPage.evaluate(
+      (id) => window.__vtt?.send('door:toggle', { id, open: false }),
+      shadowDoorId,
+    )
+    await waitForState(
+      playerPage,
+      `s.walls[${JSON.stringify(shadowDoorId)}].open === false`,
+      'the door closing',
+    )
+    console.log(
+      `• torch lights the floor, a closed door casts a shadow, opening it lights the room (${doorOpenLum.toFixed(1)})`,
+    )
+
+    // The GM sees the same dark corner dimmed, not black; in player preview it is black.
+    await frameOn(gmPage)
+    const gmDim = await luminanceAt(gmPage, await worldClient(gmPage, darkProbe))
+    await gmPage.keyboard.press('l')
+    await gmPage.waitForTimeout(150)
+    const gmPreview = await luminanceAt(gmPage, await worldClient(gmPage, darkProbe))
+    // The map art here is dark, so judge the GM view against the player preview
+    // of the same pixels rather than against an absolute level.
+    assert(
+      gmDim > 8 && gmDim > gmPreview + 6,
+      `the GM view is not a legible dimmed map (luminance ${gmDim}, preview ${gmPreview})`,
+    )
+    assert(gmPreview < 12, `player preview still shows the dark map (luminance ${gmPreview})`)
+
+    // Same geometry on both clients: the Ogre's torch polygon is identical.
+    const torchKey = `tok:${ogre.id}`
+    const gmPolygon = await gmPage.evaluate((key) => window.__vtt?.lightPolygons()[key], torchKey)
+    const playerPolygon = await playerPage.evaluate(
+      (key) => window.__vtt?.lightPolygons()[key],
+      torchKey,
+    )
+    assert(gmPolygon && gmPolygon.length > 4, 'the GM has no torch polygon')
+    assert(
+      JSON.stringify(gmPolygon) === JSON.stringify(playerPolygon),
+      'the GM and the player computed different shadows',
+    )
+    await gmPage.keyboard.press('l')
+    console.log(
+      `• GM sees the dark map dimmed (${gmDim.toFixed(1)}), black in player preview; both clients share one ${gmPolygon.length}-point polygon`,
+    )
+
+    // A monster in the dark is invisible to the player: no ring, no tap.
+    const goblinId = tokenNamed((await readState(gmPage))!, 'Goblin')!.id
+    await gmPage.evaluate(({ id, x, y }) => window.__vtt?.send('token:move', { id, x, y }), {
+      id: goblinId,
+      x: darkProbe.x,
+      y: darkProbe.y,
+    })
+    await waitForState(
+      playerPage,
+      `Math.abs(s.tokens[${JSON.stringify(goblinId)}].x - ${darkProbe.x}) < 150`,
+      'the Goblin moving into the dark',
+    )
+    const goblinNow = tokenNamed((await readState(playerPage))!, 'Goblin')!
+    await playerPage.waitForTimeout(150)
+    assert(
+      await playerPage.evaluate(({ x, y }) => window.__vtt?.canSee(x, y) === false, goblinNow),
+      'the player can see a monster standing in the dark',
+    )
+    const goblinAt = await worldClient(playerPage, goblinNow)
+    await playerPage.mouse.click(goblinAt.x, goblinAt.y)
+    await playerPage.waitForTimeout(150)
+    assert(
+      !(await readState(playerPage))!.selectedTokenIds.includes(goblinId),
+      'the player selected a monster hidden in the dark',
+    )
+    assert(
+      (await luminanceAt(playerPage, goblinAt)) < 12,
+      'the monster in the dark is drawn on the player screen',
+    )
+    console.log('• a monster in the dark is black on the player screen and cannot be selected')
+
+    // The GM places a fixed light with the light tool, drags it, and it moves.
+    await gmPage.keyboard.press('i')
+    await gmPage.getByTestId('light-panel').waitFor()
+    await frameOn(gmPage)
+    const placeAt = { x: litOgre.x - 900, y: litOgre.y + 400 }
+    const placeClient = await worldClient(gmPage, placeAt)
+    await gmPage.mouse.click(placeClient.x, placeClient.y)
+    await waitForState(gmPage, `Object.keys(s.lights).length === 1`, 'the placed light')
+    await gmPage.waitForTimeout(150)
+    const placed = await gmPage.evaluate(
+      () => Object.values(window.__vtt!.state().lights)[0] as { id: string; x: number; y: number },
+    )
+    const placedClient = await worldClient(gmPage, placed)
+    await drag(gmPage, placedClient, { x: placedClient.x + 60, y: placedClient.y }, 10)
+    await waitForState(
+      gmPage,
+      `Object.values(s.lights)[0].x > ${placed.x + 150}`,
+      'the dragged light',
+    )
+    await gmPage.getByTestId('light-selected').waitFor()
+    await gmPage.keyboard.press('Escape')
+    await gmPage.keyboard.press('Escape')
+    console.log('• GM placed a fixed light with the light tool and dragged it')
+
+    // A lost WebGL context on the player rebuilds the lightmap.
+    const lost = await playerPage.evaluate(async () => {
+      const canvas = document.querySelector('.vtt-stage canvas')
+      if (!(canvas instanceof HTMLCanvasElement)) return false
+      const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl')
+      const extension = gl?.getExtension('WEBGL_lose_context')
+      if (!extension) return false
+      extension.loseContext()
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      extension.restoreContext()
+      return true
+    })
+    if (lost) {
+      await playerPage.waitForFunction(
+        () => document.querySelector('.vtt-stage')?.getAttribute('data-context-lost') === 'false',
+        undefined,
+        { timeout: 5000 },
+      )
+      await frameOn(playerPage)
+      await playerPage.waitForTimeout(400)
+      const relit = await luminanceAt(playerPage, await worldClient(playerPage, litProbe))
+      assert(relit > 30, `the lightmap did not come back after a lost context (luminance ${relit})`)
+      console.log(
+        `• the player's lightmap rebuilt after a lost WebGL context (${relit.toFixed(1)})`,
+      )
+    } else {
+      console.log('• (WEBGL_lose_context unavailable; skipped the context-loss check)')
+    }
+
     /* ------------------------------ persistence -------------------------- */
 
     const gmBeforeReload = await readState(gmPage)
     assert(gmBeforeReload, 'no GM state before reload')
+    const wallsBeforeReload = JSON.stringify(
+      Object.values(gmBeforeReload.walls).sort((a, b) => a.id.localeCompare(b.id)),
+    )
     await gmPage.reload()
     await gmPage.locator('.table-status .conn-live').waitFor()
     await waitReady(gmPage, 'GM after reload')
@@ -884,6 +1387,11 @@ async function main(): Promise<void> {
       tokenNamed(gmReloaded, 'Ogre')?.conditions.includes('poisoned'),
       'token condition did not persist',
     )
+    assert(
+      JSON.stringify(Object.values(gmReloaded.walls).sort((a, b) => a.id.localeCompare(b.id))) ===
+        wallsBeforeReload,
+      'the occluder set changed across a reload',
+    )
 
     await playerPage.reload()
     await playerPage.locator('.table-status .conn-live').waitFor()
@@ -898,10 +1406,54 @@ async function main(): Promise<void> {
       'the player seat did not survive reload',
     )
     assert(
-      tokenNamed(playerReloaded, 'Ogre')?.x === playerMoved.x,
+      tokenNamed(playerReloaded, 'Ogre')?.x === walkedThrough.x,
       'player token position did not persist',
     )
-    console.log('• reload kept the map, hex grid, conditions, seat and both token positions')
+    console.log(
+      '• reload kept the map, hex grid, conditions, seat, token positions and walls byte-for-byte',
+    )
+
+    /* -------------------------------- kick -------------------------------- */
+
+    const bramContext = await browser.newContext({ viewport: { width: 1024, height: 768 } })
+    contexts.push(bramContext)
+    await installTranspileShim(bramContext)
+    const bramPage = await bramContext.newPage()
+    // The refused rejoin is the point of the test; its 403 is expected.
+    watchConsole(bramPage, 'bram', errors, [/status of 403/])
+    await bramPage.goto(`${base}/j/${inviteCode}`)
+    await bramPage.getByLabel('Your name at the table').fill('Bram')
+    await bramPage.getByRole('button', { name: 'Join the table' }).click()
+    await bramPage.locator('.table-status .conn-live').waitFor()
+
+    await waitForState(
+      gmPage,
+      `Object.values(s.members).some((m) => m.displayName === 'Bram')`,
+      'Bram in the GM roster',
+    )
+    const bram = Object.values((await readState(gmPage))!.members).find(
+      (member) => member.displayName === 'Bram',
+    )!
+    const kick = gmPage.getByTestId(`kick-${bram.id}`)
+    await kick.scrollIntoViewIfNeeded()
+    await kick.click()
+    await kick.click()
+    await bramPage.locator('.table-ended', { hasText: 'removed' }).waitFor({ timeout: 5000 })
+    await waitForState(
+      playerPage,
+      `s.members[${JSON.stringify(bram.id)}] === undefined`,
+      'Bram leaving the player roster',
+    )
+
+    // Same device, same invite: refused.
+    await bramPage.goto(`${base}/j/${inviteCode}`)
+    await bramPage.getByLabel('Your name at the table').fill('Bram')
+    await bramPage.getByRole('button', { name: 'Join the table' }).click()
+    await bramPage.getByText('The GM removed you from this table.').waitFor({ timeout: 5000 })
+    console.log('• GM kicked Bram (two taps); the same device cannot rejoin with the link')
+    // A third live page halves headless Chromium's rAF cadence; close it so
+    // the perf sample below measures the stage, not the compositor.
+    await bramContext.close()
 
     /* ------------------------------- screenshots ------------------------- */
 
@@ -910,7 +1462,12 @@ async function main(): Promise<void> {
       await gmPage.evaluate((id) => window.__vtt?.select([id]), ogre.id)
       await gmPage.getByTestId('tool-fit').click()
       await gmPage.waitForTimeout(250)
-      await gmPage.screenshot({ path: path.join(assets, 'phase3-gm.png') })
+      await gmPage.screenshot({ path: path.join(assets, 'phase5-gm.png') })
+      await gmPage.keyboard.press('w')
+      await gmPage.getByTestId('wall-panel').waitFor()
+      await gmPage.waitForTimeout(250)
+      await gmPage.screenshot({ path: path.join(assets, 'phase4-gm.png') })
+      await gmPage.keyboard.press('Escape')
 
       // A reload resets the panel to open; only toggle when it is closed.
       const playerPanel = playerPage.getByTestId('toggle-sidebar')
@@ -918,8 +1475,8 @@ async function main(): Promise<void> {
       await playerPage.getByTestId('tool-fit').click()
       await playerPage.evaluate((id) => window.__vtt?.select([id]), ogre.id)
       await playerPage.waitForTimeout(250)
-      await playerPage.screenshot({ path: path.join(assets, 'phase3-player.png') })
-      console.log('• screenshots written to docs/assets/phase3-*.png')
+      await playerPage.screenshot({ path: path.join(assets, 'phase5-player.png') })
+      console.log('• screenshots written to docs/assets/phase4-gm.png and phase5-*.png')
     }
 
     /* ---------------------------- 100-token perf ------------------------- */
@@ -1013,9 +1570,14 @@ async function main(): Promise<void> {
       benchAfter.ms <= 16.7,
       `the renderer took ${benchAfter.ms} ms per frame at 100 tokens; that is under 60 fps`,
     )
+    // On battery, Chromium/macOS may cap a headless run at 30 fps regardless of
+    // the page (the bench above is the renderer's own cost). Lower the bar with
+    // E2E_MIN_FPS=25 when running unplugged.
+    const minFps = Number(process.env.E2E_MIN_FPS ?? 40)
     assert(
-      perf.fps >= 40,
-      `the stage only reached ${perf.fps} fps with 100 tokens while the camera moved`,
+      perf.fps >= minFps,
+      `the stage only reached ${perf.fps} fps with 100 tokens while the camera moved ` +
+        `(minimum ${minFps}; on battery, try E2E_MIN_FPS=25)`,
     )
     assert(sampledFrames > 30, `the stage rendered only ${sampledFrames} frames during the sample`)
     console.log(
@@ -1023,12 +1585,139 @@ async function main(): Promise<void> {
         `${perf.tokens} tokens, ${perf.textures} textures, DPR ${perf.dpr}`,
     )
 
+    /* ----------------------------- 2000-segment perf ---------------------- */
+
+    // NFR-3: up to 2000 wall segments. 400 five-segment strokes in one batch.
+    await gmPage.waitForTimeout(10_500)
+    const wallsBefore = wallCount(await readState(gmPage))
+    await gmPage.evaluate(() => {
+      const vtt = window.__vtt
+      if (!vtt) return
+      const put = []
+      for (let index = 0; index < 400; index++) {
+        const x = 150 + (index % 20) * 285
+        const y = 150 + Math.floor(index / 20) * 160
+        put.push({
+          points: [
+            [x, y],
+            [x + 60, y],
+            [x + 60, y + 50],
+            [x + 120, y + 50],
+            [x + 120, y + 100],
+            [x + 180, y + 100],
+          ],
+          kind: index % 7 === 0 ? 'door' : 'wall',
+          open: false,
+          blocksLight: true,
+          blocksMove: true,
+        })
+      }
+      vtt.send('walls:batch', { put, del: [] })
+    })
+    await waitForState(
+      gmPage,
+      `Object.keys(s.walls).length >= ${wallsBefore + 400}`,
+      'the 2000-segment wall set',
+      15_000,
+    )
+    await gmPage.waitForFunction(
+      (expected) => (window.__vtt?.perf().walls ?? 0) >= expected,
+      wallsBefore + 400,
+      { timeout: 10_000, polling: 50 },
+    )
+    await gmPage.keyboard.press('w')
+    const wallBench = await gmPage.evaluate(() => {
+      const vtt = window.__vtt
+      if (!vtt) return null
+      vtt.fit()
+      return vtt.bench(60)
+    })
+    await gmPage.keyboard.press('Escape')
+    assert(wallBench, 'no renderer bench with walls')
+    console.log(
+      `• 2000-segment acceptance: ${wallBench.ms} ms/frame with ${wallsBefore + 400} strokes ` +
+        `and ${perf.tokens} tokens in the wall tool`,
+    )
+    assert(
+      wallBench.ms <= 16.7,
+      `the renderer took ${wallBench.ms} ms per frame with 2000 wall segments`,
+    )
+
+    /* ------------------------------ 12-light perf ------------------------ */
+
+    // NFR-3: 12 lights over the 2000-segment dungeon, as the player sees it.
+    await gmPage.waitForTimeout(10_500)
+    const lightsBefore = Object.keys((await readState(gmPage))!.lights).length
+    await gmPage.evaluate((count) => {
+      const vtt = window.__vtt
+      if (!vtt) return
+      for (let index = 0; index < count; index++) {
+        vtt.send('light:save', {
+          light: {
+            x: 500 + (index % 4) * 1400,
+            y: 500 + Math.floor(index / 4) * 1100,
+            radius: 900,
+            color: index % 2 ? '#ffb35c' : '#d6e6ff',
+            intensity: 1,
+            enabled: true,
+          },
+        })
+      }
+    }, 12 - lightsBefore)
+    await waitForState(gmPage, `Object.keys(s.lights).length >= 12`, 'the 12 lights')
+    await gmPage.evaluate(() => {
+      window.__vtt?.preview(true)
+      window.__vtt?.fit()
+    })
+    await gmPage.waitForFunction(() => (window.__vtt?.lighting().lights ?? 0) >= 12, undefined, {
+      timeout: 10_000,
+    })
+    const lightBench = await gmPage.evaluate(() => window.__vtt?.bench(60))
+    const lighting = await gmPage.evaluate(() => window.__vtt?.lighting())
+    assert(lightBench && lighting, 'no lighting bench')
+
+    // Toggling a door recomputes only the lights near it, inside one frame budget.
+    const anyDoor = await gmPage.evaluate(
+      () =>
+        Object.values(window.__vtt!.state().walls).find(
+          (w) => (w as { kind: string }).kind === 'door',
+        ) as { id: string; open: boolean },
+    )
+    const recomputesBefore = lighting.recomputes
+    await gmPage.evaluate(
+      (door) => window.__vtt?.send('door:toggle', { id: door.id, open: !door.open }),
+      anyDoor,
+    )
+    await gmPage.waitForFunction(
+      (before) => (window.__vtt?.lighting().recomputes ?? before) > before,
+      recomputesBefore,
+      { timeout: 5000 },
+    )
+    const afterDoor = await gmPage.evaluate(() => window.__vtt?.lighting())
+    await gmPage.evaluate(() => window.__vtt?.preview(false))
+    assert(afterDoor, 'no lighting stats after the door')
+    const relit = afterDoor.recomputes - recomputesBefore
+    console.log(
+      `• 12-light acceptance: ${lightBench.ms} ms/frame with ${lighting.lights} lights, ` +
+        `2000 segments and ${perf.tokens} tokens; a door toggle recomputed ${relit} ` +
+        `light(s) in ${afterDoor.lastComputeMs} ms`,
+    )
+    assert(lightBench.ms <= 16.7, `the renderer took ${lightBench.ms} ms per frame with 12 lights`)
+    assert(
+      afterDoor.lastComputeMs <= 16.7,
+      `a door toggle took ${afterDoor.lastComputeMs} ms of shadow geometry`,
+    )
+    assert(
+      relit < lighting.lights,
+      'a door toggle recomputed every light instead of the nearby ones',
+    )
+
     /* ------------------------------ console check ------------------------ */
 
     await gmPage.waitForTimeout(300)
     if (errors.length > 0) fail(`browser errors:\n  ${errors.join('\n  ')}`)
 
-    console.log('\n✓ Phase 3 acceptance passed')
+    console.log('\n✓ Phase 3, 4 and 5 acceptance passed')
   } finally {
     for (const context of contexts) await context.close().catch(() => {})
     await browser?.close().catch(() => {})

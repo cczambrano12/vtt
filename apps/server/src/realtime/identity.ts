@@ -22,7 +22,7 @@ export type SocketIdentity = {
 
 export class SocketAuthError extends Error {
   constructor(
-    readonly code: 'unauthorized' | 'not_found' | 'session_ended' | 'invalid',
+    readonly code: 'unauthorized' | 'not_found' | 'session_ended' | 'invalid' | 'banned',
     message: string,
   ) {
     super(message)
@@ -76,6 +76,9 @@ export function resolveSocketIdentity(request: IncomingMessage, auth: unknown): 
     const member = db.select().from(members).where(eq(members.id, claims.memberId)).get()
     if (!member || member.sessionId !== claims.sessionId) {
       throw new SocketAuthError('unauthorized', 'Your seat is no longer at this table.')
+    }
+    if (member.bannedAt !== null) {
+      throw new SocketAuthError('banned', 'The GM removed you from this table.')
     }
 
     return {

@@ -237,6 +237,35 @@ describe('table store', () => {
     expect(useTableStore.getState().selectedTokenIds).toEqual(['tok_1'])
   })
 
+  it('keeps untouched collections by reference so unrelated views do not re-render', () => {
+    useTableStore.getState().applySnapshot(snapshot({ tokens: [token()] }))
+    const before = useTableStore.getState()
+    const result = useTableStore.getState().applyPatch({
+      rev: before.rev + 1,
+      ops: [{ op: 'put', coll: 'tokens', id: 'tok_1', data: { ...token(), x: 900 } }],
+    })
+    expect(result).toBe('ok')
+    const after = useTableStore.getState()
+    expect(after.tokens).not.toBe(before.tokens)
+    expect(after.walls).toBe(before.walls)
+    expect(after.lights).toBe(before.lights)
+    expect(after.members).toBe(before.members)
+  })
+
+  it('keeps a rejection message through a quiet resync, clears it after a reconnect', () => {
+    useTableStore.getState().applySnapshot(snapshot())
+    useTableStore.getState().noteProblem('That door is closed.')
+
+    // Quiet resync: still live, so the message the player needs stays up.
+    useTableStore.getState().applySnapshot(snapshot())
+    expect(useTableStore.getState().problem).toBe('That door is closed.')
+
+    // A reconnect replaces the message and the snapshot clears it.
+    useTableStore.getState().setStatus('reconnecting', 'Resyncing…')
+    useTableStore.getState().applySnapshot(snapshot())
+    expect(useTableStore.getState().problem).toBeNull()
+  })
+
   it('ends the table with a reason', () => {
     useTableStore.getState().applySnapshot(snapshot())
 

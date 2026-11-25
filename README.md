@@ -4,17 +4,18 @@ Browser-based virtual tabletop for playing **Shadowdark** (and other systems) re
 The GM runs it on their own laptop; players join with a link. Shared maps, tokens, 3D dice,
 dynamic shadows, and no cloud dependency.
 
-> **Status: Phase 3 — map, grid and tokens.** A GM can set up an account, create campaigns and
-> scenes, upload maps, start a live session and mint invite links. Players join by link and
-> share a live table with a calibrated square or hex grid, draggable tokens with art and
-> conditions, multi-select, a Shadowdark range measure, and touch gestures. Dice, walls and
-> dynamic lighting arrive in Phases 4–6.
+> **Status: Phase 5 — dynamic lighting.** A GM can set up an account, create campaigns and
+> scenes, upload maps, start a live session and mint invite links. Players join by link and share
+> a live table with a calibrated grid, draggable tokens, a Shadowdark range measure and touch
+> gestures. The GM draws walls and doors; the map starts dark, torches and fixed lights reveal
+> it, walls and closed doors cast shadows, and players see black outside the light while the GM
+> sees a dimmed map. Dice arrive in Phase 6.
 
-![GM canvas](docs/assets/phase3-gm.png)
-
-| Player view | Invite screen |
+| Player view (torch, door shadow) | GM view (dimmed) |
 |---|---|
-| ![Player canvas](docs/assets/phase3-player.png) | ![Invite screen](docs/assets/phase1-join.png) |
+| ![Player canvas](docs/assets/phase5-player.png) | ![GM canvas](docs/assets/phase5-gm.png) |
+
+![GM drawing walls](docs/assets/phase4-gm.png)
 
 ## What works now
 
@@ -40,14 +41,32 @@ dynamic shadows, and no cloud dependency.
 - **Selection and menus** — click, shift-click and marquee multi-select, a token panel for the
   current selection, right-click or long-press context menu, keyboard Escape.
 - **Measure** — drag a ruler to read feet plus the Shadowdark close/near/far band.
+- **Walls and doors** — GM wall tool (`W`): tap to chain points, snapped to the grid and to
+  existing walls (Alt for free placement); finish with double-tap, Enter or the panel; tap the
+  first point to close a room. Select a stroke to drag its vertices, insert points, split it,
+  change its kind or delete it. Undo/redo, and a debug overlay with segments and normals.
+- **Doors block movement** — the GM taps a door's handle to open or close it, with a short
+  swing. A player cannot drag a token through a closed door or wall (checked on the server).
+  Players see doors and windows, not plain walls.
+- **Dynamic lighting** — the map starts dark. Give a token a torch, lantern, candle or Light
+  spell from its panel (players can light their own token, up to 60 ft), or place fixed lights
+  with the light tool (`I`). Walls and closed doors cast shadows; opening a door lets the light
+  through. Players see black outside the light and cannot see or select tokens in the dark; the
+  GM sees a dimmed map and can press `L` to see exactly what players see. Ambient levels: dark,
+  dim, twilight, day.
+- **Table control** — GM roster with a two-tap kick; a kicked device cannot rejoin the session.
+  Double-tap fits the map; a two-finger tap opens the menu on touch screens.
 - **Survives a refresh** — `rev`, calibration and all token state live in SQLite; reconnect
   reloads a snapshot and the same seat. Ending a session (or starting a new one) kicks every
   socket.
 - **TURN credentials** — `/api/turn` returns short-lived HMAC credentials when configured.
 
-The table is a PixiJS canvas (`apps/web/src/table/stage.ts`) with React chrome around it. One
-change renders one frame, the grid is cached world geometry rather than a per-pan redraw, and
-100 tokens measure about 1 ms per frame on an M1 Pro. The initial bundle is ~230 KB gzip.
+The table is a PixiJS canvas (`apps/web/src/table/`) with React chrome around it: a stage that
+routes input, one module per layer (map, grid, walls, tokens), a HUD, and a wall editor with
+no Pixi in it, and a lightmap layer. One change renders one frame, grid and walls are cached
+world geometry rather than a per-pan redraw, and shadow polygons are recomputed only when a light
+or a nearby wall changes. 12 lights, 2000 wall segments and 100 tokens measure about 2.6 ms per
+frame on an M1 Pro. The initial bundle is ~248 KB gzip.
 
 ## Quickstart
 
@@ -75,7 +94,7 @@ pnpm preflight
 | `pnpm start` | Start the server (serves `apps/web/dist` if present) |
 | `pnpm serve` | Build if needed, then run the server under `caffeinate` (macOS) |
 | `pnpm test` | Vitest across packages |
-| `pnpm e2e` | Two-browser Playwright acceptance run (build first) |
+| `pnpm e2e` | Two-browser Playwright acceptance run (build first; `E2E_MIN_FPS=25` on battery) |
 | `pnpm typecheck` | `tsc --noEmit` across packages |
 | `pnpm db:generate` | Generate SQL migrations from the Drizzle schema |
 | `pnpm db:migrate` | Apply pending migrations |

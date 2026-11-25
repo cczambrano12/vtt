@@ -1,5 +1,15 @@
 import { useQuery } from '@tanstack/react-query'
-import type { Member, Scene, SessionDetail, Token, TokenPatch } from '@vtt/shared'
+import {
+  LIGHT_PRESETS,
+  feetToPixels,
+  type LightPreset,
+  type Member,
+  type Scene,
+  type SessionDetail,
+  type Token,
+  type TokenPatch,
+  type Wall,
+} from '@vtt/shared'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { getSession, loadMember } from '../app/api'
 import { Link } from '../app/router'
@@ -9,9 +19,12 @@ import { useTableStore, type ConnectionStatus } from '../store/table'
 import { ContextMenu, type ContextAction } from '../table/ContextMenu'
 import { installDebug } from '../table/debug'
 import { MeasureHud } from '../table/MeasureHud'
-import { Sidebar } from '../table/Sidebar'
+import { LightingPanel, Sidebar } from '../table/Sidebar'
 import { TableStage } from '../table/TableStage'
 import { Toolbar } from '../table/Toolbar'
+import { LightPanel } from '../table/LightPanel'
+import { WallPanel } from '../table/WallPanel'
+import type { WallEditor, WallEditorState } from '../table/walls/editor'
 import type {
   MeasureReadout,
   MoveIntent,
@@ -102,6 +115,8 @@ function TableScreen({
   const scene = useTableStore((state) => state.scene) ?? fallback.scene
   const campaign = fallback.campaign
   const tokens = useTableStore((state) => state.tokens)
+  const walls = useTableStore((state) => state.walls)
+  const lights = useTableStore((state) => state.lights)
   const members = useTableStore((state) => state.members)
   const online = useTableStore((state) => state.online)
   const status = useTableStore((state) => state.status)
@@ -119,6 +134,8 @@ function TableScreen({
   // do not hand the stage a "new" token list and force a full canvas frame.
   const tokenList = useMemo(() => Object.values(tokens), [tokens])
   const memberList = useMemo(() => Object.values(members), [members])
+  const wallList = useMemo(() => Object.values(walls), [walls])
+  const lightList = useMemo(() => Object.values(lights), [lights])
   const self = selfMemberId ? members[selfMemberId] : undefined
 
   const stageRef = useRef<StageEngine | null>(null)
@@ -129,6 +146,25 @@ function TableScreen({
   const [readout, setReadout] = useState<StageReadout>({ scale: 1, cursor: null })
   const [fps, setFps] = useState(0)
   const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [wallDebug, setWallDebug] = useState(false)
+  const [playerPreview, setPlayerPreview] = useState(false)
+  const [lightPreset, setLightPreset] = useState<LightPreset>(
+    LIGHT_PRESETS.find((preset) => preset.key === 'torch') ?? LIGHT_PRESETS[0]!,
+  )
+  const [selectedLightId, setSelectedLightId] = useState<string | null>(null)
+  const [wallState, setWallState] = useState<WallEditorState>({
+    style: { kind: 'wall', blocksLight: true, blocksMove: true },
+    draftPoints: 0,
+    selected: null,
+    canUndo: false,
+    canRedo: false,
+  })
+
+  // The wall tool's controls live in the panel; on a tablet that is the only
+  // way to finish a stroke, so opening the tool opens the panel.
+  useEffect(() => {
+    if (tool === 'wall' || tool === 'light') setSidebarOpen(true)
+  }, [tool])
   const [context, setContext] = useState<{
     target: StageContextTarget
     bounds: { width: number; height: number }
@@ -161,11 +197,13 @@ function TableScreen({
 
   const handleMove = (moves: MoveIntent[]) => {
     const store = useTableStore.getState()
-    for (const move of moves) {
-      store.optimisticMove(move.id, move.x, move.y)
-      sendIntent('token:move', move)
-    }
+    for (const move of moves) store.optimisticMove(move.id, move.x, move.y)
+    // A group drag is one intent, so it lands as one patch on every screen.
+    if (moves.length === 1 && moves[0]) sendIntent('token:move', moves[0])
+    else sendIntent('token:moveMany', { moves })
   }
+
+  const toggleDoor = (wall: Wall) => sendIntent('door:toggle', { id: wall.id, open: !wall.open })
 
   const handleDeleteSelection = () => {
     for (const id of selectedIds) sendIntent('token:remove', { id })
@@ -188,19 +226,26 @@ function TableScreen({
   }
 
   const contextToken = context?.target.tokenId ? tokens[context.target.tokenId] : undefined
-  const contextActions = context
-    ? buildContextActions(contextToken, {
-        isGm,
-        selfMemberId,
-        scene,
-        tokens: tokenList,
-        selectTokens,
-        clearSelection,
-        openSidebar: () => setSidebarOpen(true),
-        setTool,
-        fit: () => stageRef.current?.fit(),
-      })
-    : []
+  const contextWall = context?.target.wall ? walls[context.target.wall.wallId] : undefined
+  const wallEditor = stageRef.current?.walls ?? null
+  const contextActions = !context
+    ? []
+    : tool === 'wall' && isGm && wallEditor
+      ? buildWallActions(context.target, contextWall, wallEditor, {
+          toggleDoor,
+          leaveTool: () => setTool('select'),
+        })
+      : buildContextActions(contextToken, {
+          isGm,
+          selfMemberId,
+          scene,
+          tokens: tokenList,
+          selectTokens,
+          clearSelection,
+          openSidebar: () => setSidebarOpen(true),
+          setTool,
+          fit: () => stageRef.current?.fit(),
+        })
 
   return (
     <div className="table-screen">
@@ -252,6 +297,10 @@ function TableScreen({
         <TableStage
           scene={scene}
           tokens={tokenList}
+          walls={wallList}
+          lights={lightList}
+          playerPreview={playerPreview}
+          wallDebug={wallDebug}
           selectedIds={selectedIds}
           isGm={isGm}
           selfMemberId={selfMemberId}
@@ -266,10 +315,38 @@ function TableScreen({
           onToolChange={setTool}
           onDeleteSelection={handleDeleteSelection}
           onStage={handleStage}
+          onDoorToggle={(id, open) => sendIntent('door:toggle', { id, open })}
+          onWallBatch={(batch) => sendIntent('walls:batch', batch)}
+          onWallEditor={setWallState}
+          onLightPlace={(world) =>
+            sendIntent('light:save', {
+              light: {
+                x: world.x,
+                y: world.y,
+                radius: feetToPixels(lightPreset.feet, {
+                  type: scene.gridType,
+                  size: scene.gridSize,
+                }),
+                color: lightPreset.color,
+                intensity: lightPreset.intensity,
+                enabled: true,
+              },
+            })
+          }
+          onLightMove={(id, x, y) => {
+            const light = lights[id]
+            if (!light) return
+            const { sceneId: _scene, createdAt: _created, ...rest } = light
+            sendIntent('light:save', { light: { ...rest, x, y } })
+          }}
+          onLightSelect={setSelectedLightId}
+          onLightRemove={(id) => sendIntent('light:remove', { id })}
+          onPreviewChange={setPlayerPreview}
         />
 
         <Toolbar
           tool={tool}
+          isGm={isGm}
           onTool={setTool}
           onFit={() => stageRef.current?.fit()}
           onZoomIn={() => stageRef.current?.zoomBy(1.2)}
@@ -291,6 +368,30 @@ function TableScreen({
             selfMemberId={selfMemberId}
             center={centerFor}
             onClose={() => setSidebarOpen(false)}
+            online={online}
+            lightingPanel={
+              isGm ? (
+                <LightingPanel scene={scene} preview={playerPreview} onPreview={setPlayerPreview} />
+              ) : undefined
+            }
+            toolPanel={
+              tool === 'light' && isGm ? (
+                <LightPanel
+                  scene={scene}
+                  preset={lightPreset}
+                  onPreset={setLightPreset}
+                  selected={selectedLightId ? (lights[selectedLightId] ?? null) : null}
+                />
+              ) : tool === 'wall' && isGm ? (
+                <WallPanel
+                  editor={wallEditor}
+                  state={wallState}
+                  debug={wallDebug}
+                  onDebug={setWallDebug}
+                  onToggleDoor={toggleDoor}
+                />
+              ) : undefined
+            }
           />
         )}
 
@@ -311,7 +412,13 @@ function TableScreen({
             x={context.target.screen.x}
             y={context.target.screen.y}
             bounds={context.bounds}
-            title={contextToken?.name ?? 'Map'}
+            title={
+              contextWall
+                ? contextWall.kind === 'oneWay'
+                  ? 'One-way wall'
+                  : contextWall.kind[0]!.toUpperCase() + contextWall.kind.slice(1)
+                : (contextToken?.name ?? 'Map')
+            }
             actions={contextActions}
             onClose={() => setContext(null)}
           />
@@ -465,6 +572,78 @@ function buildContextActions(
     )
   }
 
+  return actions
+}
+
+function buildWallActions(
+  target: StageContextTarget,
+  wall: Wall | undefined,
+  editor: WallEditor,
+  options: { toggleDoor: (wall: Wall) => void; leaveTool: () => void },
+): ContextAction[] {
+  if (!wall || !target.wall) {
+    return [
+      ...(editor.draft && editor.draft.length >= 2
+        ? [{ label: 'Finish stroke', hint: 'Enter', onSelect: () => editor.finish() }]
+        : []),
+      ...(editor.draft
+        ? [{ label: 'Cancel stroke', hint: 'Esc', onSelect: () => editor.cancel() }]
+        : []),
+      {
+        label: 'Undo',
+        hint: '⌘Z',
+        disabled: !editor.state().canUndo,
+        onSelect: () => editor.undo(),
+      },
+      {
+        label: 'Redo',
+        hint: '⇧⌘Z',
+        disabled: !editor.state().canRedo,
+        onSelect: () => editor.redo(),
+      },
+      { label: 'Leave wall tool', hint: 'W', onSelect: options.leaveTool },
+    ]
+  }
+
+  const hit = target.wall
+  const actions: ContextAction[] = []
+  if (wall.kind === 'door' || wall.kind === 'window') {
+    actions.push({
+      label: wall.open ? `Close ${wall.kind}` : `Open ${wall.kind}`,
+      onSelect: () => options.toggleDoor(wall),
+    })
+  }
+  if (hit.type === 'segment') {
+    actions.push({
+      label: 'Add point here',
+      onSelect: () => editor.insertVertex(wall.id, hit.index, hit.point),
+    })
+  }
+  if (hit.type === 'vertex') {
+    const interior = hit.index > 0 && hit.index < wall.points.length - 1
+    actions.push({
+      label: 'Remove point',
+      disabled: wall.points.length <= 2,
+      onSelect: () => editor.removeVertex(wall.id, hit.index),
+    })
+    actions.push({
+      label: 'Split stroke here',
+      disabled: !interior,
+      onSelect: () => editor.splitAt(wall.id, hit.index),
+    })
+  }
+  const kinds: Wall['kind'][] = ['wall', 'door', 'window', 'oneWay']
+  for (const kind of kinds) {
+    if (kind === wall.kind) continue
+    actions.push({
+      label: `Make ${kind === 'oneWay' ? 'one-way' : kind}`,
+      onSelect: () => {
+        editor.selectedId = wall.id
+        editor.setStyle({ kind })
+      },
+    })
+  }
+  actions.push({ label: 'Delete stroke', danger: true, onSelect: () => editor.deleteWall(wall.id) })
   return actions
 }
 

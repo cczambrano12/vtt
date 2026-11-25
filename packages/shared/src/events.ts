@@ -61,15 +61,36 @@ export const IntentPayloads = {
     guestKey: z.string().min(8).max(128).optional(),
   }),
   'token:move': z.object({ id: z.string(), x: z.number(), y: z.number() }),
+  /** A group drag: one patch, one `rev`, so other screens never see it half-done. */
+  'token:moveMany': z.object({
+    moves: z
+      .array(z.object({ id: z.string(), x: z.number(), y: z.number() }))
+      .min(1)
+      .max(100),
+  }),
   'token:add': z.object({ token: TokenCreate }),
   'token:update': z.object({ id: z.string(), patch: TokenPatch }),
   'token:remove': z.object({ id: z.string() }),
   'wall:save': z.object({ wall: WallCreate }),
   'wall:remove': z.object({ id: z.string() }),
+  /**
+   * Several wall changes as one patch: undo/redo, split, and multi-stroke
+   * edits. Deleting an id that is already gone is a no-op, so an undo that
+   * races another edit cannot wedge the history.
+   */
+  'walls:batch': z
+    .object({
+      put: z.array(WallCreate).max(500).default([]),
+      del: z.array(z.string()).max(500).default([]),
+    })
+    .refine((batch) => batch.put.length + batch.del.length > 0, 'Empty wall batch.')
+    .refine((batch) => batch.put.length + batch.del.length <= 500, 'Too many wall changes.'),
   'door:toggle': z.object({ id: z.string(), open: z.boolean() }),
   'light:save': z.object({ light: LightCreate }),
   'light:remove': z.object({ id: z.string() }),
   'scene:update': z.object({ patch: ScenePatch }),
+  /** GM removes a player; their seat is refused for the rest of the session. */
+  'member:kick': z.object({ memberId: z.string() }),
   'roll:request': z.object({
     requestId: z.string().min(8).max(64),
     formula: z.string().min(1).max(120),
