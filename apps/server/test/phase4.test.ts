@@ -26,6 +26,7 @@ const wallInput = (
   open: false,
   blocksLight: true,
   blocksMove: true,
+  secret: false,
   ...overrides,
 })
 
@@ -269,6 +270,57 @@ describe('Phase 4 walls, movement blocking and table control', () => {
     const gmMove = once<Patch>(gm.socket, 'patch')
     gm.socket.emit('token:move', { id: token.id, x: 250, y: 150 })
     expect(((await gmMove).ops[0] as { data: Token }).data.x).toBe(250)
+  })
+
+  it('shows a secret door to the GM and a plain wall to players until it opens', async () => {
+    const gm = await gmSocket()
+    const player = await playerSocket()
+    const id = hexId(40)
+    const points: [number, number][] = [
+      [600, 0],
+      [600, 400],
+    ]
+
+    const gmSaved = once<Patch>(gm.socket, 'patch')
+    const playerSaved = once<Patch>(player.socket, 'patch')
+    gm.socket.emit('wall:save', { wall: wallInput(points, { id, kind: 'door', secret: true }) })
+    expect((await gmSaved).ops[0]).toMatchObject({ data: { kind: 'door', secret: true } })
+    expect((await playerSaved).ops[0]).toMatchObject({ data: { kind: 'wall', secret: false } })
+
+    // A fresh snapshot is redacted the same way.
+    const reload = await playerSocket()
+    expect(reload.snapshot.walls.find((wall) => wall.id === id)).toMatchObject({
+      kind: 'wall',
+      secret: false,
+    })
+    const gmReload = await gmSocket()
+    expect(gmReload.snapshot.walls.find((wall) => wall.id === id)).toMatchObject({
+      kind: 'door',
+      secret: true,
+    })
+
+    // Bumping into it does not give it away.
+    const token = await addToken(gm.socket, { ownerMemberId: playerMemberId, x: 550, y: 150 })
+    const blocked = once<{ code: string; message: string }>(player.socket, 'error')
+    player.socket.emit('token:move', { id: token.id, x: 650, y: 150 })
+    expect((await blocked).message).not.toMatch(/door/i)
+
+    // Opened, it is an ordinary open door; closed again, a wall.
+    const opened = once<Patch>(player.socket, 'patch')
+    gm.socket.emit('door:toggle', { id, open: true })
+    expect((await opened).ops[0]).toMatchObject({
+      data: { kind: 'door', open: true, secret: false },
+    })
+    const closed = once<Patch>(player.socket, 'patch')
+    gm.socket.emit('door:toggle', { id, open: false })
+    expect((await closed).ops[0]).toMatchObject({ data: { kind: 'wall', secret: false } })
+
+    // Only doors can be secret.
+    const windowSaved = once<Patch>(gm.socket, 'patch')
+    gm.socket.emit('wall:save', {
+      wall: wallInput(points, { id: hexId(41), kind: 'window', secret: true }),
+    })
+    expect((await windowSaved).ops[0]).toMatchObject({ data: { secret: false } })
   })
 
   it('moves a group in one patch and reports the token a wall stopped', async () => {

@@ -2,7 +2,7 @@ import { wallSegments, type Light, type Point, type RangeBand, type Wall } from 
 import { Container, Graphics, Text } from 'pixi.js'
 import { worldToScreen, type Camera, type Vec2 } from '../canvas/coords'
 import type { TokenView } from './layers/tokens'
-import { WALL_STYLE } from './layers/walls'
+import { SECRET_DOOR_COLOR, WALL_STYLE } from './layers/walls'
 import { tokenRadius } from './token-visuals'
 import { HANDLE_PX } from './walls/editor'
 import { t } from '../i18n'
@@ -228,7 +228,10 @@ export class Hud {
       const hovered = door.id === state.hoveredDoorId
       const size = hovered ? 9 : 7
       g.roundRect(at.x - size, at.y - size, size * 2, size * 2, 3)
-        .fill({ color: door.open ? 0x2a1d08 : WALL_STYLE.door.color, alpha: 0.92 })
+        .fill({
+          color: door.open ? 0x2a1d08 : door.secret ? SECRET_DOOR_COLOR : WALL_STYLE.door.color,
+          alpha: 0.92,
+        })
         .stroke({ width: 1.5, color: hovered ? 0xffffff : 0x1a1405, alpha: 0.9 })
     }
 

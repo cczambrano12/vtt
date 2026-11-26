@@ -89,6 +89,17 @@ export function WallPanel({ editor, state, debug, onDebug, onToggleDoor }: WallP
         />
         {t('walls.blocksMove')}
       </label>
+      {style.kind === 'door' && (
+        <label className="check" title={t('walls.secretHint')}>
+          <input
+            type="checkbox"
+            checked={style.secret}
+            onChange={(event) => editor?.setStyle({ secret: event.target.checked })}
+            data-testid="wall-secret"
+          />
+          {t('walls.secret')}
+        </label>
+      )}
 
       {state.draftPoints > 0 && (
         <div className="row">
@@ -118,6 +129,7 @@ export function WallPanel({ editor, state, debug, onDebug, onToggleDoor }: WallP
             {selected.kind === 'door'
               ? ` · ${selected.open ? t('walls.open') : t('walls.closed')}`
               : ''}
+            {selected.secret ? ` · ${t('walls.secretTag')}` : ''}
           </p>
           <div className="row">
             {(selected.kind === 'door' || selected.kind === 'window') && (

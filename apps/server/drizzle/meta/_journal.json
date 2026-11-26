@@ -57,6 +57,13 @@
       "when": 1795621414834,
       "tag": "0007_nosy_black_crow",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1795657441884,
+      "tag": "0008_supreme_ben_grimm",
+      "breakpoints": true
     }
   ]
 }

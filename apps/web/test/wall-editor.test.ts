@@ -222,6 +222,18 @@ describe('WallEditor editing', () => {
     expect(h.batches.at(-1)!.put[0]).toMatchObject({ id, kind: 'door', blocksLight: false })
   })
 
+  it('marks a door secret and drops the flag when it stops being a door', () => {
+    h.editor.selectedId = id
+    h.editor.setStyle({ kind: 'door' })
+    h.echo()
+    h.editor.setStyle({ secret: true })
+    expect(h.batches.at(-1)!.put[0]).toMatchObject({ id, kind: 'door', secret: true })
+    h.echo()
+    h.editor.setStyle({ kind: 'wall' })
+    expect(h.batches.at(-1)!.put[0]).toMatchObject({ id, kind: 'wall', secret: false })
+    expect(h.editor.state().style.secret).toBe(false)
+  })
+
   it('clears redo after a new edit and resets on a new scene', () => {
     h.editor.deleteWall(id)
     h.editor.undo()

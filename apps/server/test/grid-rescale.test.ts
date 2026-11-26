@@ -158,6 +158,7 @@ describe('grid recalibration rescales tokens and lights', () => {
           open: false,
           blocksLight: true,
           blocksMove: true,
+          secret: false,
         },
       ],
       del: [],

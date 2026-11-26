@@ -304,6 +304,7 @@ describe('Phase 2 realtime session', () => {
         open: false,
         blocksLight: true,
         blocksMove: true,
+        secret: false,
       },
     })
     const saved = await savePromise
@@ -333,6 +334,7 @@ describe('Phase 2 realtime session', () => {
         open: false,
         blocksLight: true,
         blocksMove: true,
+        secret: false,
       },
     })
     const plainOp = (await plainPromise).ops[0]
@@ -356,6 +358,7 @@ describe('Phase 2 realtime session', () => {
       open: false,
       blocksLight: true,
       blocksMove: true,
+      secret: false,
     }
 
     const badPromise = once<{ code: string }>(gm.socket, 'error')

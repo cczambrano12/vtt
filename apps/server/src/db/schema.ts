@@ -151,6 +151,7 @@ export const walls = sqliteTable(
     open: integer('open', { mode: 'boolean' }).notNull().default(false),
     blocksLight: integer('blocks_light', { mode: 'boolean' }).notNull().default(true),
     blocksMove: integer('blocks_move', { mode: 'boolean' }).notNull().default(true),
+    secret: integer('secret', { mode: 'boolean' }).notNull().default(false),
     createdAt: integer('created_at').notNull().$defaultFn(now),
   },
   (t) => [index('walls_scene_idx').on(t.sceneId)],

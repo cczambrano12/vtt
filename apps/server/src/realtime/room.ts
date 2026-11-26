@@ -331,6 +331,7 @@ export class SessionRoom {
       open: wall.open,
       blocksLight: wall.blocksLight,
       blocksMove: wall.blocksMove,
+      secret: wall.secret,
     }
     tx.insert(wallsTable)
       .values({ id: wall.id, sceneId: wall.sceneId, createdAt: wall.createdAt, ...shared })

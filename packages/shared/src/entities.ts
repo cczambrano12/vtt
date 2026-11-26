@@ -133,6 +133,11 @@ export const Wall = z.object({
   open: z.boolean(),
   blocksLight: z.boolean(),
   blocksMove: z.boolean(),
+  /**
+   * A secret door: the GM sees a door, everyone else a plain wall until it
+   * is opened. Only meaningful on doors; the server redacts it for players.
+   */
+  secret: z.boolean().default(false),
   createdAt: z.number().int(),
 })
 export type Wall = z.infer<typeof Wall>

@@ -1,0 +1,1 @@
+ALTER TABLE `walls` ADD `secret` integer DEFAULT false NOT NULL;

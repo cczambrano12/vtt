@@ -165,7 +165,7 @@ function TableScreen({
   )
   const [selectedLightId, setSelectedLightId] = useState<string | null>(null)
   const [wallState, setWallState] = useState<WallEditorState>({
-    style: { kind: 'wall', blocksLight: true, blocksMove: true },
+    style: { kind: 'wall', blocksLight: true, blocksMove: true, secret: false },
     draftPoints: 0,
     selected: null,
     canUndo: false,

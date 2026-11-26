@@ -120,6 +120,12 @@ export const table = {
   'walls.hint.oneWay': m('Blocks light from one side', 'Bloquea la luz por un lado'),
   'walls.blocksLight': m('Blocks light', 'Bloquea la luz'),
   'walls.blocksMove': m('Blocks movement', 'Bloquea el movimiento'),
+  'walls.secret': m('Secret door', 'Puerta secreta'),
+  'walls.secretHint': m(
+    'Players see a plain wall until you open it',
+    'Los jugadores ven un muro normal hasta que la abras',
+  ),
+  'walls.secretTag': m('secret', 'secreta'),
   'walls.points': m(
     (p: { n: number }) => `${p.n} pts`,
     (p) => `${p.n} ptos`,

@@ -10,6 +10,9 @@ export const WALL_STYLE: Record<Wall['kind'], { color: number; width: number }> 
   oneWay: { color: 0xb894f2, width: 4 },
 }
 
+/** Secret doors, which only the GM ever receives as doors. */
+export const SECRET_DOOR_COLOR = 0xd46ad8
+
 const OPEN_ANGLE = (80 * Math.PI) / 180
 const SWING_MS = 220
 
@@ -143,7 +146,9 @@ export class WallLayer {
     g.clear()
     for (const wall of this.walls) {
       if (wall.kind !== 'door' && wall.kind !== 'window') continue
-      const style = WALL_STYLE[wall.kind]
+      const style = wall.secret
+        ? { ...WALL_STYLE.door, color: SECRET_DOOR_COLOR }
+        : WALL_STYLE[wall.kind]
       const width = style.width / this.bucket
 
       if (wall.kind === 'window') {

@@ -24,7 +24,7 @@ export type WallKind = Wall['kind']
 
 export type WallBatch = { put: Wall[]; del: string[] }
 
-export type WallStyle = Pick<Wall, 'kind' | 'blocksLight' | 'blocksMove'>
+export type WallStyle = Pick<Wall, 'kind' | 'blocksLight' | 'blocksMove' | 'secret'>
 
 export type WallHit =
   | { type: 'vertex'; wallId: string; index: number; point: Point }
@@ -60,6 +60,7 @@ const toCreate = (wall: Wall): WallCreate => ({
   open: wall.open,
   blocksLight: wall.blocksLight,
   blocksMove: wall.blocksMove,
+  secret: wall.secret,
 })
 
 const asPoint = (pair: [number, number]): Point => ({ x: pair[0], y: pair[1] })
@@ -67,7 +68,7 @@ const asPoint = (pair: [number, number]): Point => ({ x: pair[0], y: pair[1] })
 export class WallEditor {
   /** Server walls overlaid with this editor's optimistic changes. */
   walls = new Map<string, Wall>()
-  style: WallStyle = { kind: 'wall', ...pick(WALL_DEFAULTS.wall) }
+  style: WallStyle = { kind: 'wall', ...pick(WALL_DEFAULTS.wall), secret: false }
   draft: Point[] | null = null
   /** Snapped cursor, for the rubber band and the snap marker. */
   hover: Point | null = null
@@ -112,12 +113,14 @@ export class WallEditor {
       ...(kindChanged && style.kind ? pick(WALL_DEFAULTS[style.kind]) : {}),
       ...style,
     }
+    if (this.style.kind !== 'door') this.style.secret = false
     // Restyling while a stroke is selected restyles that stroke.
     const selected = this.selected()
     if (selected) {
       const flags = kindChanged && style.kind ? pick(WALL_DEFAULTS[style.kind]) : {}
       const next: Wall = { ...selected, ...flags, ...style }
       if (next.kind !== 'door' && next.kind !== 'window') next.open = false
+      if (next.kind !== 'door') next.secret = false
       this.record({ put: [next], del: [] }, { put: [selected], del: [] })
     }
     this.options.onChange()
@@ -292,6 +295,7 @@ export class WallEditor {
       open: false,
       blocksLight: this.style.blocksLight,
       blocksMove: this.style.blocksMove,
+      secret: this.style.secret,
       createdAt: Date.now(),
     }
     this.record({ put: [wall], del: [] }, { put: [], del: [wall.id] })

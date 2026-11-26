@@ -197,7 +197,7 @@ export function registerIntents(ctx: IntentContext): void {
       if (wall) {
         throw new IntentError(
           'forbidden',
-          wall.kind === 'door' ? 'That door is closed.' : 'A wall is in the way.',
+          wall.kind === 'door' && !wall.secret ? 'That door is closed.' : 'A wall is in the way.',
         )
       }
     }
@@ -317,6 +317,8 @@ export function registerIntents(ctx: IntentContext): void {
       open: input.open,
       blocksLight: input.blocksLight,
       blocksMove: input.blocksMove,
+      // Only a door can be secret.
+      secret: input.kind === 'door' && input.secret,
       createdAt: existing?.createdAt ?? Date.now(),
     }
   }

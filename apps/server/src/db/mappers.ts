@@ -168,6 +168,7 @@ export function toWall(row: WallRow): Wall {
     open: row.open,
     blocksLight: row.blocksLight,
     blocksMove: row.blocksMove,
+    secret: row.secret,
     createdAt: row.createdAt,
   }
 }

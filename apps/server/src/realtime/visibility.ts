@@ -9,6 +9,7 @@ import {
   type SegmentIndex,
   type SessionState,
   type Snapshot,
+  type Wall,
 } from '@vtt/shared'
 import type { SessionRoom } from './room'
 import type { VttIoServer } from './types'
@@ -115,6 +116,7 @@ export class VisibilityTracker {
     return {
       ...snapshot,
       tokens: snapshot.tokens.filter((token) => visible.has(token.id)),
+      walls: snapshot.walls.map(wallForPlayer),
       state: redactState(snapshot.state, room, visible),
     }
   }
@@ -129,6 +131,10 @@ export class VisibilityTracker {
     for (const op of ops) {
       if (op.coll === 'session' && op.op === 'put') {
         out.push({ ...op, data: redactState(op.data as SessionState, room, after) })
+        continue
+      }
+      if (op.coll === 'walls' && op.op === 'put') {
+        out.push({ ...op, data: wallForPlayer(op.data as Wall) })
         continue
       }
       if (op.coll !== 'tokens') {
@@ -182,6 +188,15 @@ export class VisibilityTracker {
   forget(memberId: string): void {
     this.sent.delete(memberId)
   }
+}
+
+/**
+ * A secret door as a player may know it: a plain wall while closed, an
+ * ordinary open door once the GM opens it. The flag itself never leaves.
+ */
+export function wallForPlayer(wall: Wall): Wall {
+  if (!wall.secret) return wall
+  return wall.open ? { ...wall, secret: false } : { ...wall, kind: 'wall', secret: false }
 }
 
 /** Foes a player cannot see are listed, but not named. */

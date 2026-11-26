@@ -159,6 +159,7 @@ describe('campaign export and import', () => {
           open: false,
           blocksLight: true,
           blocksMove: true,
+          secret: false,
         },
         {
           points: [
@@ -169,6 +170,7 @@ describe('campaign export and import', () => {
           open: true,
           blocksLight: true,
           blocksMove: true,
+          secret: false,
         },
       ],
       del: [],
