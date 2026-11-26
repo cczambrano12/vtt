@@ -10,6 +10,7 @@ import {
   type Combat,
   type CombatEntry,
   orderCombat,
+  recalibrated,
   type RollResult,
   type SessionState,
   PLAYER_LIGHT_MAX_FEET,
@@ -405,6 +406,26 @@ export function registerIntents(ctx: IntentContext): void {
       createdAt: room.scene.createdAt,
       updatedAt: Date.now(),
     }
+    if (recalibrated(room.scene, next)) next.revealedHexes = []
+    emitPatch([{ op: 'put', coll: 'scene', id: next.id, data: next }])
+  })
+
+  on('fog:hex', (payload) => {
+    requireGm()
+    if (room.scene.gridType !== 'hex') {
+      throw new IntentError('invalid', 'Only hex grids can reveal cells.')
+    }
+    const { col, row, revealed } = payload
+    const current = room.scene.revealedHexes
+    const has = current.some(([c, r]) => c === col && r === row)
+    if (has === revealed) return
+    const revealedHexes: [number, number][] = revealed
+      ? [...current, [col, row]]
+      : current.filter(([c, r]) => c !== col || r !== row)
+    if (revealedHexes.length > 20000) {
+      throw new IntentError('invalid', 'Too many revealed cells.')
+    }
+    const next: Scene = { ...room.scene, revealedHexes, updatedAt: Date.now() }
     emitPatch([{ op: 'put', coll: 'scene', id: next.id, data: next }])
   })
 

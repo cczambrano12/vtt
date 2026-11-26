@@ -5,6 +5,9 @@ import {
   feetBetween,
   hexCenter,
   hexCorners,
+  hexKey,
+  inRevealedHex,
+  recalibrated,
   nearestHexCenter,
   rangeBand,
   snapPoint,
@@ -118,5 +121,31 @@ describe('snapWallPoint', () => {
 
   it('leaves points alone without a grid', () => {
     expect(snapWallPoint({ x: 13, y: 7 }, { ...grid, type: 'none' })).toEqual({ x: 13, y: 7 })
+  })
+})
+
+describe('revealed hexes', () => {
+  const hex: GridSpec = { type: 'hex', size: 60, offsetX: 10, offsetY: 20 }
+
+  it('finds points inside a revealed cell, and only there', () => {
+    const revealed = new Set([hexKey(3, 2)])
+    const center = hexCenter(3, 2, hex)
+    expect(inRevealedHex(center, revealed, hex)).toBe(true)
+    expect(inRevealedHex({ x: center.x + 20, y: center.y + 20 }, revealed, hex)).toBe(true)
+    expect(inRevealedHex(hexCenter(4, 2, hex), revealed, hex)).toBe(false)
+  })
+
+  it('ignores revealed cells on other grid types', () => {
+    const revealed = new Set([hexKey(0, 0)])
+    expect(inRevealedHex({ x: 10, y: 20 }, revealed, { ...hex, type: 'square' })).toBe(false)
+  })
+
+  it('treats any move of the grid over the map as a recalibration', () => {
+    const scene = { gridType: 'hex', gridSize: 60, offsetX: 0, offsetY: 0, width: 900, height: 600 }
+    expect(recalibrated(scene, { ...scene })).toBe(false)
+    expect(recalibrated(scene, { ...scene, offsetX: 4 })).toBe(true)
+    expect(recalibrated(scene, { ...scene, gridSize: 61 })).toBe(true)
+    expect(recalibrated(scene, { ...scene, width: 1000 })).toBe(true)
+    expect(recalibrated(scene, { ...scene, gridType: 'square' })).toBe(true)
   })
 })

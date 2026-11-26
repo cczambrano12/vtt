@@ -2,11 +2,13 @@ import type {
   ChatMessage,
   Patch,
   RollResult,
+  Scene,
   SessionState,
   Snapshot,
   Token,
   TokenCreate,
 } from '@vtt/shared'
+import { hexCenter } from '@vtt/shared'
 import type { FastifyInstance } from 'fastify'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import {
@@ -44,6 +46,12 @@ const tokenInput = (overrides: Partial<TokenCreate>): TokenCreate => ({
 })
 
 /** Waits for the next patch that satisfies `match`. */
+function sceneOf(patch: Patch): Scene {
+  const op = patch.ops.find((entry) => entry.coll === 'scene')
+  if (op?.op !== 'put') throw new Error('No scene in patch')
+  return op.data as Scene
+}
+
 function patchWhere(socket: ClientSocket, match: (patch: Patch) => boolean, timeoutMs = 3000) {
   return new Promise<Patch>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('no matching patch')), timeoutMs)
@@ -198,6 +206,48 @@ describe('Phase 9: server-side fog, combat, chat, handouts, recap', () => {
       const quiet = noEvent(ara.socket, 'drag:preview', 250)
       gm.socket.emit('drag:preview', { id: hidden.id, x: 2700, y: 1800 })
       await quiet
+    })
+
+    it('shows a player what stands in a hex the GM revealed, and hides it again', async () => {
+      const gm = await open({ cookie })
+      const ara = await open({ token: tokens[0] })
+      const toHex = patchWhere(gm.socket, (p) => p.ops.some((op) => op.coll === 'scene'))
+      gm.socket.emit('scene:update', { patch: { gridType: 'hex' } })
+      const scene = sceneOf(await toHex)
+      const grid = {
+        type: scene.gridType,
+        size: scene.gridSize,
+        offsetX: scene.offsetX,
+        offsetY: scene.offsetY,
+      }
+      const center = hexCenter(12, 8, grid)
+      const ghoul = await add(gm.socket, { name: 'Ghoul', x: center.x, y: center.y })
+
+      const revealed = patchWhere(ara.socket, (p) =>
+        p.ops.some((op) => op.coll === 'tokens' && op.id === ghoul.id && op.op === 'put'),
+      )
+      gm.socket.emit('fog:hex', { col: 12, row: 8, revealed: true })
+      const patch = await revealed
+      expect(sceneOf(patch).revealedHexes).toEqual([[12, 8]])
+
+      const hidden = patchWhere(ara.socket, (p) =>
+        p.ops.some((op) => op.coll === 'tokens' && op.id === ghoul.id && op.op === 'del'),
+      )
+      gm.socket.emit('fog:hex', { col: 12, row: 8, revealed: false })
+      await hidden
+
+      // Players cannot reveal cells.
+      const refused = once<{ code: string }>(ara.socket, 'error')
+      ara.socket.emit('fog:hex', { col: 1, row: 1, revealed: true })
+      expect((await refused).code).toBe('forbidden')
+
+      // Recalibrating the grid forgets revealed cells.
+      const again = patchWhere(gm.socket, (p) => p.ops.some((op) => op.coll === 'scene'))
+      gm.socket.emit('fog:hex', { col: 2, row: 2, revealed: true })
+      await again
+      const square = patchWhere(gm.socket, (p) => p.ops.some((op) => op.coll === 'scene'))
+      gm.socket.emit('scene:update', { patch: { gridType: 'square' } })
+      expect(sceneOf(await square).revealedHexes).toEqual([])
     })
 
     it('sends everything once the scene is lit', async () => {

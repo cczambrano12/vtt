@@ -1,4 +1,4 @@
-import { SceneInput, SceneUpdateInput, newId, type GridSpec } from '@vtt/shared'
+import { SceneInput, SceneUpdateInput, newId, recalibrated, type GridSpec } from '@vtt/shared'
 import { eq, sql } from 'drizzle-orm'
 import type { FastifyPluginAsync } from 'fastify'
 import { requireGm } from '../auth/session'
@@ -66,8 +66,10 @@ export const sceneRoutes: FastifyPluginAsync = async (app) => {
     }
 
     if (Object.keys(input).length > 0) {
+      // Revealed cells are grid coordinates; a moved grid starts them over.
+      const reset = recalibrated(scene, { ...scene, ...input })
       db.update(scenes)
-        .set({ ...input, updatedAt: Date.now() })
+        .set({ ...input, ...(reset ? { revealedHexes: [] } : {}), updatedAt: Date.now() })
         .where(eq(scenes.id, id))
         .run()
     }

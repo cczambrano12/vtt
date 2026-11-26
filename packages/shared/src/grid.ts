@@ -114,6 +114,40 @@ export function nearestHexCenter(point: Point, grid: GridSpec): Point {
   return hexCenter(col, row, grid)
 }
 
+type Calibration = {
+  gridType: string
+  gridSize: number
+  offsetX: number
+  offsetY: number
+  width: number
+  height: number
+}
+
+/**
+ * Whether a scene edit moves the grid over the map image. Revealed cells are
+ * stored as grid coordinates, so they no longer cover the same ground.
+ */
+export const recalibrated = (before: Calibration, after: Calibration): boolean =>
+  before.gridType !== after.gridType ||
+  before.gridSize !== after.gridSize ||
+  before.offsetX !== after.offsetX ||
+  before.offsetY !== after.offsetY ||
+  before.width !== after.width ||
+  before.height !== after.height
+
+export const hexKey = (col: number, row: number): string => `${col},${row}`
+
+/** Whether `point` lies in one of the revealed hexes (keys from `hexKey`). */
+export function inRevealedHex(
+  point: Point,
+  revealed: ReadonlySet<string>,
+  grid: GridSpec,
+): boolean {
+  if (grid.type !== 'hex' || revealed.size === 0) return false
+  const { col, row } = worldToHex(point, grid)
+  return revealed.has(hexKey(col, row))
+}
+
 /** Corner points of a pointy-top hex, useful for drawing. */
 export function hexCorners(center: Point, size: number): Point[] {
   const points: Point[] = []

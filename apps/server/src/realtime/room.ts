@@ -367,6 +367,7 @@ export class SessionRoom {
         width: scene.width,
         height: scene.height,
         ambientLight: scene.ambientLight,
+        revealedHexes: scene.revealedHexes,
         updatedAt: scene.updatedAt,
       })
       .where(eq(scenesTable.id, scene.id))

@@ -674,6 +674,7 @@ export class TableStage {
     const asPlayer = !this.isGm || this.playerPreview
     this.lighting.setAmbient(asPlayer ? ambient : Math.max(ambient, GM_AMBIENT_FLOOR))
     if (!this.lighting.enabled) return
+    this.lighting.setRevealed(this.scene?.revealedHexes ?? [], this.gridSpec())
     this.lighting.setWalls(this.walls.walls.values(), this.walls.revision)
     this.lighting.update(this.collectLights())
     this.lighting.render(this.app.renderer, this.camera, this.width, this.height)

@@ -51,6 +51,8 @@ export const table = {
   'ctx.measure': m('Measure from here', 'Medir desde aquí'),
   'ctx.clear': m('Clear selection', 'Quitar selección'),
   'ctx.grid': m('Grid calibration', 'Calibrar cuadrícula'),
+  'ctx.revealHex': m('Reveal hex', 'Revelar hexágono'),
+  'ctx.hideHex': m('Hide hex', 'Ocultar hexágono'),
   'ctx.details': m('Open details', 'Ver detalles'),
   'ctx.unlock': m('Unlock token', 'Desbloquear ficha'),
   'ctx.lock': m('Lock token', 'Bloquear ficha'),

@@ -19,6 +19,10 @@ export const SessionStatus = z.enum(['live', 'ended'])
 export const Point = z.object({ x: z.number(), y: z.number() })
 export type Point = z.infer<typeof Point>
 
+/** A hex cell as `[col, row]` (see `hexCenter`). */
+export const HexCell = z.tuple([z.number().int(), z.number().int()])
+export type HexCell = z.infer<typeof HexCell>
+
 const HexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Expected #rrggbb')
 
 export const Campaign = z.object({
@@ -46,14 +50,21 @@ export const Scene = z.object({
   height: z.number().positive(),
   /** 0 = fully dark, 1 = fully lit. Default is dark (FR-9). */
   ambientLight: z.number().min(0).max(1),
+  /**
+   * Hex cells the GM revealed: always fully lit, whatever the lights say.
+   * Only meaningful on hex grids; cleared when the grid is recalibrated.
+   */
+  revealedHexes: z.array(HexCell).max(20000).default([]),
   createdAt: z.number().int(),
   updatedAt: z.number().int(),
 })
 export type Scene = z.infer<typeof Scene>
 
+/** Revealed hexes change one cell at a time through `fog:hex`, never wholesale. */
 export const ScenePatch = Scene.omit({
   id: true,
   campaignId: true,
+  revealedHexes: true,
   createdAt: true,
 }).partial()
 export type ScenePatch = z.infer<typeof ScenePatch>

@@ -92,6 +92,7 @@ export function toScene(row: SceneRow): Scene {
     width: row.width,
     height: row.height,
     ambientLight: row.ambientLight,
+    revealedHexes: row.revealedHexes ?? [],
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   }

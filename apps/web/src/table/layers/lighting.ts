@@ -1,8 +1,14 @@
 import {
   buildSegmentIndex,
   computeVisibility,
+  hexCenter,
+  hexCorners,
+  hexKey,
+  inRevealedHex,
   pointInPolygon,
   queryOccluders,
+  type GridSpec,
+  type HexCell,
   type Point,
   type SegmentIndex,
   type Wall,
@@ -32,7 +38,8 @@ import { safeDestroy } from '../images'
  * gets at least 0.45, the "dimmed but legible" view.
  *
  * Polygons are cached per light and only recomputed when the light moves or a
- * wall near it changes. A frame only re-renders the lightmap, which is a dozen
+ * wall near it changes. Hex cells the GM revealed are drawn fully lit on top.
+ * A frame only re-renders the lightmap, which is a dozen
  * meshes and a blur, so panning a lit map stays cheap.
  */
 
@@ -106,6 +113,12 @@ export class LightingLayer {
   private readonly root = new Container()
   private readonly background = new Graphics()
   private readonly lightWorld = new Container()
+  /** Revealed hex cells, white in the lightmap. */
+  private readonly revealedGraphics = new Graphics()
+  private revealed = new Set<string>()
+  private revealedCells: readonly HexCell[] | null = null
+  private revealedGrid = ''
+  private grid: GridSpec | null = null
   private readonly blur = new BlurFilter({ strength: 4, quality: 2 })
   private target: RenderTexture | null = null
   private radial: Texture | null = null
@@ -125,6 +138,8 @@ export class LightingLayer {
   constructor() {
     this.overlay.blendMode = 'multiply'
     this.overlay.visible = false
+    this.revealedGraphics.blendMode = 'add'
+    this.lightWorld.addChild(this.revealedGraphics)
     this.root.addChild(this.background, this.lightWorld)
     this.root.filters = [this.blur]
   }
@@ -174,6 +189,28 @@ export class LightingLayer {
     // walled off from the change keep their polygon.
     for (const entry of this.cache.values()) {
       if (changed.some((bounds) => boundsOverlap(bounds, entry.bounds))) entry.key = ''
+    }
+  }
+
+  /**
+   * Hex cells that are always fully lit. Cheap to call every frame: scene
+   * patches replace the array, so an unchanged reference means no change.
+   */
+  setRevealed(cells: readonly HexCell[], grid: GridSpec): void {
+    const gridKey = `${grid.type}|${grid.size}|${grid.offsetX}|${grid.offsetY}`
+    if (cells === this.revealedCells && gridKey === this.revealedGrid) return
+    this.revealedCells = cells
+    this.revealedGrid = gridKey
+    this.grid = grid
+    const hex = grid.type === 'hex'
+    this.revealed = new Set(hex ? cells.map(([col, row]) => hexKey(col, row)) : [])
+    const graphics = this.revealedGraphics
+    graphics.clear()
+    if (!hex || cells.length === 0) return
+    for (const [col, row] of cells) {
+      // A hair larger than the cell so neighbouring cells leave no seam.
+      const corners = hexCorners(hexCenter(col, row, grid), grid.size + 0.5)
+      graphics.poly(corners.flatMap((point) => [point.x, point.y])).fill({ color: 0xffffff })
     }
   }
 
@@ -271,6 +308,7 @@ export class LightingLayer {
    */
   isLit(point: Point): boolean {
     if (!this.active || this.floor >= VISIBLE_AMBIENT) return true
+    if (this.grid && inRevealedHex(point, this.revealed, this.grid)) return true
     for (const entry of this.cache.values()) {
       const { x, y, radius, intensity } = entry.light
       if (intensity <= 0.05) continue

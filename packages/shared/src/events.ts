@@ -118,6 +118,12 @@ export const IntentPayloads = {
   'light:save': z.object({ light: LightCreate }),
   'light:remove': z.object({ id: z.string() }),
   'scene:update': z.object({ patch: ScenePatch }),
+  /** GM reveals (or hides again) one hex cell of the current scene. */
+  'fog:hex': z.object({
+    col: z.number().int().min(-100000).max(100000),
+    row: z.number().int().min(-100000).max(100000),
+    revealed: z.boolean(),
+  }),
   /** GM removes a player; their seat is refused for the rest of the session. */
   'member:kick': z.object({ memberId: z.string() }),
   /**

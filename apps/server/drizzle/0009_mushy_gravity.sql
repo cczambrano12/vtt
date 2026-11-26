@@ -1,0 +1,1 @@
+ALTER TABLE `scenes` ADD `revealed_hexes` text DEFAULT '[]' NOT NULL;

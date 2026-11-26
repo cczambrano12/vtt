@@ -17,6 +17,7 @@ const scene = (overrides: Partial<Scene> = {}): Scene => ({
   width: 3000,
   height: 2000,
   ambientLight: 0,
+  revealedHexes: [],
   createdAt: 1,
   updatedAt: 1,
   ...overrides,

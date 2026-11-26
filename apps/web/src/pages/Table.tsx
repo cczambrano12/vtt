@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import {
   LIGHT_PRESETS,
   feetToPixels,
+  worldToHex,
   type LightPreset,
   type Member,
   type Scene,
@@ -43,7 +44,7 @@ import type {
 } from '../table/stage'
 import { Loading, LanguageSwitch } from '../ui/common'
 import { t as tr, useT } from '../i18n'
-import type { GridPreview } from '../table/layers/grid'
+import { gridSpecOf, type GridPreview } from '../table/layers/grid'
 
 type Fallback = {
   campaign: { id: string; name: string }
@@ -248,6 +249,7 @@ function TableScreen({
           leaveTool: () => setTool('select'),
         })
       : buildContextActions(contextToken, {
+          world: context.target.world,
           isGm,
           selfMemberId,
           scene,
@@ -545,6 +547,7 @@ function TableScreen({
 function buildContextActions(
   token: Token | undefined,
   options: {
+    world: { x: number; y: number }
     isGm: boolean
     selfMemberId: string | null
     scene: Scene
@@ -558,6 +561,7 @@ function buildContextActions(
   },
 ): ContextAction[] {
   const {
+    world,
     isGm,
     selfMemberId,
     scene,
@@ -572,8 +576,11 @@ function buildContextActions(
   const maxZ = tokens.reduce((highest, entry) => Math.max(highest, entry.z), 0)
   const minZ = tokens.reduce((lowest, entry) => Math.min(lowest, entry.z), 0)
 
+  const hexAction = isGm ? revealHexAction(scene, world) : null
+
   if (!token) {
     return [
+      ...(hexAction ? [hexAction] : []),
       { label: tr('ctx.fit'), hint: '0', onSelect: fit },
       { label: tr('ctx.measure'), hint: 'M', onSelect: () => setTool('measure') },
       { label: tr('ctx.clear'), hint: 'Esc', onSelect: clearSelection },
@@ -634,8 +641,21 @@ function buildContextActions(
       },
     )
   }
+  if (hexAction) actions.push(hexAction)
 
   return actions
+}
+
+/** Reveal (or hide again) the hex cell under the pointer; hex grids only. */
+function revealHexAction(scene: Scene, world: { x: number; y: number }): ContextAction | null {
+  if (scene.gridType !== 'hex') return null
+  if (world.x < 0 || world.y < 0 || world.x > scene.width || world.y > scene.height) return null
+  const { col, row } = worldToHex(world, gridSpecOf(scene))
+  const revealed = scene.revealedHexes.some(([c, r]) => c === col && r === row)
+  return {
+    label: tr(revealed ? 'ctx.hideHex' : 'ctx.revealHex'),
+    onSelect: () => sendIntent('fog:hex', { col, row, revealed: !revealed }),
+  }
 }
 
 function buildWallActions(

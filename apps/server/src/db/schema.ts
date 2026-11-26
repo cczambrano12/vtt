@@ -54,6 +54,10 @@ export const scenes = sqliteTable(
     width: real('width').notNull().default(3000),
     height: real('height').notNull().default(2000),
     ambientLight: real('ambient_light').notNull().default(0),
+    revealedHexes: text('revealed_hexes', { mode: 'json' })
+      .$type<[number, number][]>()
+      .notNull()
+      .default([]),
     createdAt: integer('created_at').notNull().$defaultFn(now),
     updatedAt: integer('updated_at').notNull().$defaultFn(now),
   },

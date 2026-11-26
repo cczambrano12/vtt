@@ -164,6 +164,11 @@ export const serverErrors = {
   ),
   'Pick the tokens that fight.': m('Pick the tokens that fight.', 'Elige las fichas que combaten.'),
   'That id is already in use.': m('That id is already in use.', 'Ese id ya está en uso.'),
+  'Only hex grids can reveal cells.': m(
+    'Only hex grids can reveal cells.',
+    'Solo las cuadrículas hexagonales pueden revelar celdas.',
+  ),
+  'Too many revealed cells.': m('Too many revealed cells.', 'Demasiadas celdas reveladas.'),
   'That image does not belong to this campaign.': m(
     'That image does not belong to this campaign.',
     'Esa imagen no pertenece a esta campaña.',
