@@ -7,6 +7,7 @@ import { db } from '../db/client'
 import { toMember, toScene, toSession } from '../db/mappers'
 import { campaigns, members, scenes, sessions } from '../db/schema'
 import { env } from '../env'
+import { spawnPlayerToken } from '../realtime/player-token'
 import { AppError } from './errors'
 
 type MemberRow = typeof members.$inferSelect
@@ -144,6 +145,9 @@ export const joinRoutes: FastifyPluginAsync = async (app) => {
         const created = db.select().from(members).where(eq(members.id, id)).get()
         if (!created) throw new AppError(500, 'internal', 'Failed to create your seat.')
         member = created
+        // Only a brand-new seat: a returning browser keeps whatever the GM
+        // did with its token, including deleting it.
+        spawnPlayerToken(session.id, toScene(scene), created)
         reply.code(201)
       }
 

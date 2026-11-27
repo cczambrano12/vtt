@@ -139,7 +139,9 @@ describe('Phase 2 realtime session', () => {
     expect(snapshot.isGm).toBe(true)
     expect(snapshot.scene.id).toBe(sceneId)
     expect(snapshot.rev).toBe(0)
-    expect(snapshot.tokens).toEqual([])
+    // The player who joined got a token of their own; nothing else is placed.
+    expect(snapshot.tokens).toHaveLength(1)
+    expect(snapshot.tokens[0]).toMatchObject({ kind: 'pc', ownerMemberId: playerMemberId })
 
     const self = snapshot.members.find((member) => member.id === snapshot.selfMemberId)
     expect(self?.role).toBe('gm')
@@ -434,6 +436,35 @@ describe('Phase 2 realtime session', () => {
     const persisted = reloaded.snapshot.tokens.find((entry) => entry.id === token.id)
     expect(persisted?.x).toBe(750)
     expect(persisted?.y).toBe(650)
+  })
+
+  it('gives a new player a token of their own, once, live at an open table', async () => {
+    const gm = await gmSocket()
+    const spawned = once<Patch>(gm.socket, 'patch')
+    const joined = await app.inject({
+      method: 'POST',
+      url: `/api/join/${inviteCode}`,
+      payload: { displayName: 'Bram', guestKey: 'guest-bram-0001' },
+    })
+    expect(joined.statusCode).toBe(201)
+    const memberId = joined.json().member.id
+    const token = tokenFrom(await spawned)
+    expect(token).toMatchObject({ name: 'Bram', kind: 'pc', ownerMemberId: memberId })
+    // Not on top of anyone already standing in the middle.
+    const others = gm.snapshot.tokens.filter((other) => other.id !== token.id)
+    for (const other of others) {
+      expect(Math.hypot(other.x - token.x, other.y - token.y)).toBeGreaterThan(10)
+    }
+
+    // The same browser coming back keeps its seat and gets no second token.
+    const quiet = noEvent(gm.socket, 'patch', 250)
+    const again = await app.inject({
+      method: 'POST',
+      url: `/api/join/${inviteCode}`,
+      payload: { displayName: 'Bram', guestKey: 'guest-bram-0001' },
+    })
+    expect(again.statusCode).toBe(200)
+    await quiet
   })
 
   it('kicks every socket when the GM ends the session', async () => {

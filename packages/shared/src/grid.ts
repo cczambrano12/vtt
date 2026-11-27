@@ -168,6 +168,13 @@ export function snapPoint(point: Point, grid: GridSpec, mode: 'none' | 'vertex' 
   return mode === 'vertex' ? snapToVertex(point, grid) : snapToCellCenter(point, grid)
 }
 
+/** Token footprint for a token `cells` cells across: a little inside the cell. */
+export function tokenSizeForCells(cells: number, gridSize: number): { w: number; h: number } {
+  const span = Math.max(gridSize, 8) * cells
+  const size = Math.max(16, Math.round(span * 0.9))
+  return { w: size, h: size }
+}
+
 export function polygonArea(points: readonly Point[]): number {
   let sum = 0
   for (let i = 0; i < points.length; i++) {

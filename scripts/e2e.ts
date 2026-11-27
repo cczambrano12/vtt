@@ -1056,7 +1056,7 @@ async function main(): Promise<void> {
     const playerState = await waitFor(async () => {
       const state = await readState(playerPage)
       if (!state) return null
-      return Object.keys(state.tokens).length >= 2 ? state : null
+      return Object.keys(state.tokens).length >= 3 ? state : null
     }, 'the player to receive the tokens')
     assert(
       playerState.scene?.gridType === 'hex' && playerState.scene.gridSize === 120,
@@ -1071,7 +1071,21 @@ async function main(): Promise<void> {
     )
     assert(playerMember, 'player member is missing from the roster')
     assert(!playerState.isGm, 'player page thinks it is the GM')
-    console.log('• player joined, saw both tokens and the calibrated hex grid')
+    const ownToken = tokenNamed(playerState, 'Ara')
+    assert(
+      ownToken?.kind === 'pc' && ownToken.ownerMemberId === playerMember.id,
+      'the new player did not get a token of their own',
+    )
+    console.log('• player joined with a token of their own, saw both tokens and the hex grid')
+
+    // The rest of the run drags the Ogre around the middle of the map, where
+    // that token stands; take it off the table so clicks land on the Ogre.
+    await gmPage.evaluate((id) => window.__vtt?.send('token:remove', { id }), ownToken.id)
+    await waitForState(
+      playerPage,
+      `s.tokens[${JSON.stringify(ownToken.id)}] === undefined`,
+      'the player token removed',
+    )
 
     /* ------------------------- ownership and player drag ----------------- */
 

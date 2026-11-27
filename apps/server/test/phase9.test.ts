@@ -156,11 +156,13 @@ describe('Phase 9: server-side fog, combat, chat, handouts, recap', () => {
       })
       const goblin = await add(gm.socket, { name: 'Goblin', x: 900, y: 300 })
 
-      // Ara sees her own token, not the goblin: neither in patches nor on resync.
+      // Ara sees her own tokens (the one she got on joining, and the hero),
+      // not the goblin: neither in patches nor on resync.
       const resync = once<Snapshot>(ara.socket, 'snapshot')
       ara.socket.emit('session:join', { code: sessionId })
       const snapshot = await resync
-      expect(snapshot.tokens.map((token) => token.id)).toEqual([hero.id])
+      expect(snapshot.tokens.map((token) => token.id)).toContain(hero.id)
+      expect(snapshot.tokens.every((token) => token.ownerMemberId === memberIds[0])).toBe(true)
 
       // She lights a torch (30 ft = 600 px): the goblin is 600 px away, just
       // outside 90 % of the radius; a lantern of 900 px reaches it.

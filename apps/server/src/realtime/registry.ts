@@ -74,6 +74,17 @@ export function publishSceneUpdate(scene: Scene, gridScale: GridScale = NO_SCALE
   return live
 }
 
+/**
+ * Publishes `ops` to the open room of `sessionId`. Returns false when no room
+ * is open, in which case the caller writes the rows itself.
+ */
+export function publishToSession(sessionId: string, ops: PatchOp[]): boolean {
+  const room = rooms.get(sessionId)
+  if (!room || !server) return false
+  publish(server, room, ops)
+  return true
+}
+
 /** Deleting a scene cascades its sessions, so close any rooms still attached. */
 export function closeRoomsForScene(sceneId: string, reason: string): void {
   if (!server) return

@@ -45,11 +45,7 @@ export function initials(name: string): string {
 }
 
 /** World-space footprint for a token that should cover `cells` cells. */
-export function tokenSizeForCells(cells: number, gridSize: number): { w: number; h: number } {
-  const span = Math.max(gridSize, 8) * cells
-  const size = Math.max(16, Math.round(span * 0.9))
-  return { w: size, h: size }
-}
+export { tokenSizeForCells } from '@vtt/shared'
 
 export const SIZE_PRESETS = [1, 2, 3] as const
 export type SizePreset = (typeof SIZE_PRESETS)[number]
