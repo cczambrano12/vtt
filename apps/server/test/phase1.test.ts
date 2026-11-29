@@ -439,10 +439,14 @@ describe('Phase 1 HTTP surface', () => {
     expect(preview.json().code).toBe('invite_expired')
   })
 
-  it('returns disabled TURN credentials when unconfigured', async () => {
+  it('returns only the STUN servers when TURN is unconfigured', async () => {
     const response = await app.inject({ method: 'GET', url: '/api/turn', headers: gm() })
     expect(response.statusCode).toBe(200)
-    expect(response.json()).toEqual({ enabled: false, ttl: 0, iceServers: [] })
+    expect(response.json()).toEqual({
+      enabled: false,
+      ttl: 0,
+      iceServers: [{ urls: ['stun:stun.cloudflare.com:3478'] }],
+    })
   })
   it('answers 415, not 500, for an image whose header is fine but data is damaged', async () => {
     // A real-world reproducer: the header (and so the metadata) reads fine,

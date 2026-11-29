@@ -33,4 +33,13 @@ describe('GET /api/health', () => {
     const response = await app.inject({ method: 'GET', url: '/api/health' })
     expect(response.headers['cache-control']).toBe('no-store')
   })
+
+  it('sends the security headers a reverse proxy used to add', async () => {
+    const response = await app.inject({ method: 'GET', url: '/api/health' })
+    expect(response.headers['permissions-policy']).toBe(
+      'camera=(), microphone=(), geolocation=(), display-capture=(self)',
+    )
+    expect(response.headers['x-content-type-options']).toBe('nosniff')
+    expect(response.headers['referrer-policy']).toBe('no-referrer')
+  })
 })

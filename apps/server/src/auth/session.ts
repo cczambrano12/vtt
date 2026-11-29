@@ -37,7 +37,7 @@ export function setSessionCookie(reply: FastifyReply, token: string): void {
     path: '/',
     httpOnly: true,
     sameSite: 'lax',
-    // Secure whenever the public URL is HTTPS, i.e. behind Caddy. A plain-HTTP
+    // Secure whenever the public URL is HTTPS, i.e. behind the Cloudflare tunnel. A plain-HTTP
     // production run (the E2E suite, a LAN-only table) still gets its cookie.
     secure: env.publicHttps,
     maxAge: Math.floor(SESSION_TTL_MS / 1000),

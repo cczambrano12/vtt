@@ -26,7 +26,8 @@
     "restore": "tsx scripts/restore.ts",
     "drill": "tsx scripts/drill.ts",
     "setup-host": "tsx scripts/setup-host.ts",
-    "public": "bash scripts/public.sh"
+    "public": "bash scripts/public.sh",
+    "tunnel": "bash scripts/tunnel.sh"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

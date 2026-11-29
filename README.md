@@ -13,8 +13,8 @@ dynamic shadows, and no cloud dependency.
 > it, walls and closed doors cast shadows, and players see black outside the light while the GM
 > sees a dimmed map. Everyone rolls 3D dice in their own colours, and every screen shows the same
 > server-decided numbers. The GM can share a screen, window or tab with every player, peer to
-> peer. Hosting is scripted: `pnpm setup-host` writes the Caddy, coturn and launchd configuration,
-> `pnpm preflight` proves the public URL, certificate and TURN work before a session, and backups
+> peer. Hosting is scripted: `pnpm public` puts the table online through a Cloudflare quick
+> tunnel, `pnpm preflight` proves the tunnel, public URL and STUN work before a session, and backups
 > are verified by an automated restore drill.
 
 | Player view (torch, door shadow) | GM view (dimmed) |
@@ -93,7 +93,8 @@ dynamic shadows, and no cloud dependency.
 - **Survives a refresh** — `rev`, calibration and all token state live in SQLite; reconnect
   reloads a snapshot and the same seat. Ending a session (or starting a new one) kicks every
   socket.
-- **TURN credentials** — `/api/turn` returns short-lived HMAC credentials when configured.
+- **ICE servers** — `/api/turn` returns the STUN servers (`STUN_URLS`), plus short-lived HMAC
+  TURN credentials when a TURN server is configured.
 
 The table is a PixiJS canvas (`apps/web/src/table/`) with React chrome around it: a stage that
 routes input, one module per layer (map, grid, walls, tokens), a HUD, and a wall editor with
@@ -115,12 +116,118 @@ pnpm dev
 - Web app: <http://localhost:5173>
 - API: <http://localhost:3000/api/health>
 
-Hosting a real table on your laptop: follow [doc 05](docs/05-hosting-runbook.md) (about 20
-minutes, mostly downloads), then before every session:
+To let players join over the internet, see [Going public](#going-public) below.
+
+## Going public
+
+`pnpm public` puts the table on the internet from your Mac using a free
+[Cloudflare quick tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/).
+You don't need an account, a domain or any router settings. Players just open the link.
+[Doc 05](docs/05-hosting-runbook.md) explains what it sets up and why.
+
+**One thing to know:** the address (like `https://brave-otter-sky-lamp.trycloudflare.com`) is
+random and **changes every time the tunnel starts**: when you run `pnpm public`, when the Mac
+restarts, or if the tunnel crashes. The app always shows invite links with the current address,
+but links you already sent stop working, so send fresh ones after a restart.
+
+### Before you start (once)
+
+1. **Check your tools.** You need Homebrew, Node 24 or newer, and pnpm. If one is missing, run
+   `brew install node@24 pnpm`. The script installs `cloudflared` (the tunnel program) for you.
+
+   ```bash
+   brew --version
+   node -v      # must say v24 or higher
+   pnpm -v
+   ```
+
+2. **Stop any dev server.** If `pnpm dev` is running, press Ctrl-C. The script won't start if
+   port 3000 is already in use.
+
+### Going public
+
+3. **Run the script.**
+
+   ```bash
+   pnpm public
+   ```
+
+   Your dev `.env` is saved as `.env.dev`, so nothing is lost. There's nothing to answer: the
+   script installs, builds, starts the app and the tunnel, then runs `pnpm preflight`. If
+   everything works, it ends with your address:
+
+   ```
+   ✓ The table is public at https://brave-otter-sky-lamp.trycloudflare.com
+   ```
+
+4. **Test from outside your home.** Turn **Wi‑Fi off** on your phone so it uses mobile data,
+   then open that address.
+5. **Invite your players.** Create or copy the invite links in the app and send them.
+
+### Each game night
 
 ```bash
-pnpm backup --kind pre-session && pnpm preflight && pnpm serve
+pnpm public status               # shows the current address
+pnpm backup --kind pre-session   # a backup that is never deleted automatically
+pnpm preflight                   # every line should show ✓
 ```
+
+If the Mac restarted since you sent the invites, the address has changed: copy the invite links
+from the app again and resend them. Keep the laptop plugged in and awake. The app and the tunnel
+start by themselves when you log in.
+
+### Other commands
+
+| Command | What it does |
+|---|---|
+| `pnpm public status` | Shows what's running and the current public address |
+| `pnpm public stop` | Stops the tunnel and the app and puts your dev `.env` back (your files and data stay) |
+| `pnpm public --skip-build` | Turns it back on without rebuilding (with a new address) |
+
+**To go back to local development:** run `pnpm public stop`, then `pnpm dev`. When you want to
+go public again, run `pnpm public`. Your public settings are kept in `.env.public` in between,
+so you stay signed in as GM.
+
+### Limits of the quick tunnel
+
+- **Campaign imports over 100 MB** fail through the tunnel (Cloudflare's upload limit). Import
+  them locally instead: `pnpm public stop`, `pnpm dev`, import at <http://localhost:5173>, then
+  `pnpm public`. Map uploads (up to 50 MB) work fine.
+- **No uptime guarantee.** Cloudflare offers quick tunnels for testing. It's fine for a game
+  night, but if the address stops answering, run `pnpm public --skip-build` for a new one.
+
+### Screen share
+
+The map, tokens, dice, chat and handouts all go through the tunnel and work for everyone.
+Screen share is different: video goes straight from your browser to each player's. To find that
+path, browsers use Cloudflare's free STUN server, which works on most home and mobile networks.
+A player on a strict network (some offices, schools or mobile carriers) may see "ask the GM to
+share the map as an image". Use a handout for them, or add a TURN server
+([doc 05, §5](docs/05-hosting-runbook.md#5-screen-share-stun-and-optional-turn)).
+
+### Coming from the old Caddy + DuckDNS setup?
+
+Just run `pnpm public`. It stops Caddy, coturn and the DuckDNS updater, and keeps your `.env`'s
+secrets. Afterwards:
+
+- **Delete the port forwarding rules** you added on your router (80, 443, 3478, 5349,
+  49160–49200). Nothing uses them any more.
+- **Send new invite links.** Old ones point at the DuckDNS address.
+- Optionally free some disk space with `brew uninstall caddy coturn`.
+
+### If something goes wrong
+
+- **"Quick tunnels do not start while … config.yml exists"**: you've used Cloudflare tunnels
+  before. Rename that file (the message says where it is) and run `pnpm public` again.
+- **"The tunnel gave no address within a minute"**: check your internet connection, look at
+  `tail -n 30 logs/tunnel.log`, wait a minute and run `pnpm public --skip-build`.
+- **Players say the link doesn't work**: the address probably changed. Run `pnpm public status`
+  and send fresh invite links.
+- **Screen share doesn't reach one player**: their network blocks direct connections. Show the
+  map as a handout instead.
+- **The app won't start**: look at the end of the log with `tail -n 50 logs/app.log`.
+
+More symptoms and fixes: [doc 05, §9](docs/05-hosting-runbook.md#9-troubleshooting).
 
 ## Scripts
 
@@ -135,9 +242,9 @@ pnpm backup --kind pre-session && pnpm preflight && pnpm serve
 | `pnpm typecheck` | `tsc --noEmit` across packages |
 | `pnpm db:generate` | Generate SQL migrations from the Drizzle schema |
 | `pnpm db:migrate` | Apply pending migrations |
-| `pnpm public --host <name>` | Put the table on the internet in one go: install Caddy/coturn, build, write `.env`, install configs and agents, start everything, run preflight (`status` / `stop` too) |
-| `pnpm setup-host --init --host <name>` | Write a production `.env` (random secrets) and render Caddy, coturn and launchd configs into `deploy/generated/` |
-| `pnpm preflight [--local]` | Pre-session check: config, secrets, disk, DB, backups, DNS, public URL identity, TLS, STUN and TURN auth |
+| `pnpm public` | Put the table on the internet in one go with a Cloudflare quick tunnel: install cloudflared, build, write `.env`, install the agents, start the app and the tunnel, run preflight (`status` / `stop` too) |
+| `pnpm setup-host [--init]` | Write a production `.env` (random secret) and render the launchd agents (app, tunnel, backup) into `deploy/generated/` |
+| `pnpm preflight [--local]` | Pre-session check: config, secrets, disk, DB, backups, tunnel, public URL identity, TLS, STUN (and TURN auth if configured) |
 | `pnpm backup [--kind nightly\|pre-session\|manual]` | Integrity-checked online backup with hard-linked assets into `backups/` |
 | `pnpm restore <name\|latest>` | Restore a backup (current data is moved aside, never deleted) |
 | `pnpm drill` | Automated restore drill against a real server in a throwaway directory |
@@ -150,7 +257,7 @@ pnpm backup --kind pre-session && pnpm preflight && pnpm serve
 | [02 — Stack & architecture](docs/02-architecture.md) | Stack choices, rejected alternatives, sync protocol, lighting design |
 | [03 — Data model](docs/03-data-model.md) | Tables, invariants, wire contracts, asset pipeline |
 | [04 — Implementation plan](docs/04-implementation-plan.md) | Phases, file lists, acceptance criteria, risks |
-| [05 — Hosting runbook](docs/05-hosting-runbook.md) | Ports, Caddy, coturn, backups, troubleshooting |
+| [05 — Hosting runbook](docs/05-hosting-runbook.md) | Cloudflare quick tunnel, screen share (STUN/TURN), backups, troubleshooting |
 | [06 — Devices & touch](docs/06-devices-and-touch.md) | Gestures, hit targets, iOS quirks, accessibility |
 
 ## Layout

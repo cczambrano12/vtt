@@ -3,9 +3,10 @@ import type { IncomingMessage } from 'node:http'
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
 
 /**
- * The client's address. Caddy is on loopback and sets X-Forwarded-For, so the
- * header is trusted only when the direct peer is loopback (the same rule as
- * Fastify's `trustProxy: 'loopback'`); anything else uses the socket address.
+ * The client's address. cloudflared reaches the app over loopback and sets
+ * X-Forwarded-For, so the header is trusted only when the direct peer is
+ * loopback (the same rule as Fastify's `trustProxy: 'loopback'`); anything else
+ * uses the socket address.
  */
 export function clientAddress(request: IncomingMessage): string {
   const direct = request.socket.remoteAddress ?? 'unknown'

@@ -11,6 +11,7 @@ import {
   existsSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   rmSync,
   statfsSync,
   statSync,
@@ -61,7 +62,7 @@ async function main() {
 
   /* ---------------------------- configuration ---------------------------- */
   if (!existsSync(envFile)) {
-    add(publicUrl ? 'fail' : 'warn', '.env', 'missing — run `pnpm setup-host --init --host <name>`')
+    add(publicUrl ? 'fail' : 'warn', '.env', 'missing — run `pnpm public`')
   } else if (process.platform !== 'win32') {
     const mode = statSync(envFile).mode & 0o777
     add(
@@ -89,7 +90,7 @@ async function main() {
     )
   }
   if (publicUrl && publicUrl.protocol !== 'https:') {
-    add('fail', 'APP_URL', `${appUrl} must be https:// for internet play (Caddy terminates TLS)`)
+    add('fail', 'APP_URL', `${appUrl} must be the https:// tunnel address for internet play`)
   }
 
   /* -------------------------------- data -------------------------------- */
@@ -187,18 +188,15 @@ async function main() {
     add('info', 'public URL', 'local only — set APP_URL to your https:// name for internet play')
   }
 
+  if (!localOnly) await stunCheck()
+
   if (env.TURN_HOST && !localOnly) {
     await turnChecks(env.TURN_HOST, env.TURN_SECRET ?? '')
   } else if (!env.TURN_HOST) {
-    add('warn', 'TURN', 'not configured: screen share works on your LAN only')
+    add('info', 'TURN', 'none (optional): players on strict networks cannot see screen share')
   }
 
   if (publicUrl) {
-    add(
-      'info',
-      'router',
-      'forward 80, 443/tcp, 3478/udp+tcp, 5349/tcp, 49160-49200/udp to this laptop',
-    )
     add('info', 'last step', 'open the invite on a phone over mobile data, and try a screen share')
   }
 
@@ -217,13 +215,7 @@ async function main() {
 
 async function publicChecks(url: URL, localInstance: string | null) {
   const host = url.hostname
-  try {
-    const addresses = await resolve4(host)
-    add('ok', 'DNS', `${host} → ${addresses.join(', ')}`)
-  } catch (error) {
-    add('fail', 'DNS', `${host} does not resolve (${(error as Error).message}); check DuckDNS`)
-    return
-  }
+  if (host.endsWith('.trycloudflare.com')) tunnelCheck(host)
 
   try {
     const response = await fetch(new URL('/api/health', url), { signal: AbortSignal.timeout(8000) })
@@ -245,7 +237,7 @@ async function publicChecks(url: URL, localInstance: string | null) {
       hsts && csp ? 'ok' : 'warn',
       'headers',
       [
-        hsts ? 'HSTS' : 'no HSTS (Caddy header block)',
+        hsts ? 'HSTS' : 'no HSTS (is APP_URL https://?)',
         csp ? 'CSP' : 'no CSP (NODE_ENV=production?)',
       ].join(', '),
     )
@@ -253,7 +245,7 @@ async function publicChecks(url: URL, localInstance: string | null) {
     add(
       'fail',
       'public URL',
-      `${url.origin} (${(error as Error).message}); check Caddy and port 443`,
+      `${url.origin} (${(error as Error).message}); check \`pnpm public status\``,
     )
   }
 
@@ -263,28 +255,52 @@ async function publicChecks(url: URL, localInstance: string | null) {
     'TLS certificate',
     cert.days === null
       ? cert.error
-      : `${cert.days} days left${cert.days <= 7 ? '; Caddy renews via port 80' : ''}`,
+      : `${cert.days} days left${cert.days <= 7 ? '; Cloudflare renews it' : ''}`,
   )
+}
 
+/**
+ * The quick tunnel: cloudflared must be running, and APP_URL must hold the
+ * address it printed last (scripts/tunnel.sh keeps them in step).
+ */
+function tunnelCheck(host: string) {
+  const running = spawnSync('pgrep', ['-f', 'cloudflared tunnel'], { encoding: 'utf8' })
+  if (running.status !== 0) {
+    add('fail', 'tunnel', 'cloudflared is not running — run `pnpm public`')
+    return
+  }
+  const logFile = path.join(root, 'logs/tunnel.log')
+  const log = existsSync(logFile) ? readFileSync(logFile, 'utf8') : ''
+  const latest = log.match(/https:\/\/(?!api\.)[a-z0-9-]+\.trycloudflare\.com/g)?.at(-1)
+  if (latest && latest !== `https://${host}`) {
+    add(
+      'fail',
+      'tunnel',
+      `running at ${latest}, but APP_URL is https://${host}; run \`pnpm public\``,
+    )
+  } else {
+    add('ok', 'tunnel', `cloudflared running for https://${host}`)
+  }
+}
+
+/** The STUN server screen share uses to find a path between GM and players. */
+async function stunCheck() {
+  const first = (env.STUN_URLS ?? 'stun:stun.cloudflare.com:3478').split(',')[0]?.trim()
+  if (!first) {
+    add('warn', 'STUN', 'STUN_URLS is empty: screen share works on your LAN only')
+    return
+  }
+  const match = /^stun:([^:]+)(?::(\d+))?$/.exec(first)
+  if (!match) {
+    add('warn', 'STUN', `cannot check ${first} (expected stun:host:port)`)
+    return
+  }
+  const [, stunHost, stunPort] = match
   try {
-    const response = await fetch(`http://${host}/`, {
-      redirect: 'manual',
-      signal: AbortSignal.timeout(5000),
-    })
-    const location = response.headers.get('location') ?? ''
-    add(
-      response.status >= 300 && response.status < 400 && location.startsWith('https://')
-        ? 'ok'
-        : 'warn',
-      'port 80',
-      `HTTP ${response.status}${location ? ` → ${location}` : ''} (needed for certificate renewal)`,
-    )
+    const binding = await stunBinding(stunHost!, Number(stunPort ?? 3478), 3000)
+    add('ok', 'STUN', `${first} answered in ${binding.rttMs} ms (screen share can reach players)`)
   } catch (error) {
-    add(
-      'warn',
-      'port 80',
-      `unreachable (${(error as Error).message}); certificate renewal needs it`,
-    )
+    add('warn', 'STUN', `${first}: ${(error as Error).message}; remote screen share may fail`)
   }
 }
 
@@ -300,7 +316,7 @@ async function turnChecks(host: string, secret: string) {
     add(
       'fail',
       'STUN 3478/udp',
-      `${(error as Error).message}; is coturn running and 3478/udp forwarded?`,
+      `${(error as Error).message}; is your TURN server running and reachable on 3478/udp?`,
     )
     return
   }
@@ -328,13 +344,13 @@ async function turnChecks(host: string, secret: string) {
       add(
         'fail',
         'TURN relay',
-        `coturn advertises ${relayed}, but ${host} is ${expected.join(', ')}; rerun \`pnpm setup-host\` and restart coturn (external-ip)`,
+        `the TURN server advertises ${relayed}, but ${host} is ${expected.join(', ')}; check its external-ip`,
       )
     }
     add(
       'ok',
       'TURN auth',
-      `relay allocated${allocation.relayed ? ` at ${allocation.relayed.address}:${allocation.relayed.port}` : ''} (secret matches coturn)`,
+      `relay allocated${allocation.relayed ? ` at ${allocation.relayed.address}:${allocation.relayed.port}` : ''} (secret matches the TURN server)`,
     )
   } catch (error) {
     add('fail', 'TURN auth', (error as Error).message)

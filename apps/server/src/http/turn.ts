@@ -9,12 +9,17 @@ import { env } from '../env'
 import { turnCredentials } from '../lib/turn-credentials'
 import { AppError } from './errors'
 
-/** Short-lived, per-member TURN credentials; the secret never reaches the browser. */
+/**
+ * ICE servers for screen share: the configured STUN servers for everyone, plus
+ * short-lived, per-member TURN credentials when a TURN server is configured
+ * (`enabled`). The TURN secret never reaches the browser.
+ */
 export const turnRoutes: FastifyPluginAsync = async (app) => {
   app.get('/turn', async (request) => {
+    const stun = env.stunUrls.length > 0 ? [{ urls: env.stunUrls }] : []
     if (!env.turnHost || !env.turnSecret) {
-      const disabled: TurnResponse = { enabled: false, ttl: 0, iceServers: [] }
-      return disabled
+      const stunOnly: TurnResponse = { enabled: false, ttl: 0, iceServers: stun }
+      return stunOnly
     }
 
     const gm = resolveGm(request)
@@ -38,6 +43,7 @@ export const turnRoutes: FastifyPluginAsync = async (app) => {
       enabled: true,
       ttl: env.turnTtl,
       iceServers: [
+        ...stun,
         { urls: [`stun:${env.turnHost}:3478`] },
         {
           urls: [

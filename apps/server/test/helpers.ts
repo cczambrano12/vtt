@@ -23,13 +23,10 @@ export async function createTestApp(options: { turn?: boolean } = {}): Promise<T
   process.env.DATA_DIR = dataDir
   process.env.SESSION_SECRET = 'test-session-secret-not-for-production'
   process.env.APP_URL = 'http://localhost:5173'
-  if (options.turn) {
-    process.env.TURN_HOST = 'turn.test.invalid'
-    process.env.TURN_SECRET = 'test-turn-secret-not-for-production'
-  } else {
-    delete process.env.TURN_HOST
-    delete process.env.TURN_SECRET
-  }
+  // Set, never deleted: the server loads the repo's .env for any key that is unset.
+  process.env.STUN_URLS = 'stun:stun.cloudflare.com:3478'
+  process.env.TURN_HOST = options.turn ? 'turn.test.invalid' : ''
+  process.env.TURN_SECRET = options.turn ? 'test-turn-secret-not-for-production' : ''
 
   const { runMigrations } = await import('../src/db/migrate')
   const { buildApp } = await import('../src/app')

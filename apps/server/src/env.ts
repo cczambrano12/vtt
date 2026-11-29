@@ -21,6 +21,13 @@ const EnvSchema = z.object({
   DATA_DIR: z.string().min(1).default('./data'),
   APP_URL: z.string().min(1).default('http://localhost:5173'),
   SESSION_SECRET: z.string().min(16).default(DEV_SECRET),
+  /**
+   * STUN servers for screen share, comma-separated. The Cloudflare tunnel carries
+   * only HTTPS, so peers find each other through STUN; set it empty to allow
+   * LAN-only sharing (no third-party server at all).
+   */
+  STUN_URLS: z.string().default('stun:stun.cloudflare.com:3478'),
+  /** Optional TURN server you run elsewhere (coturn `use-auth-secret`), for strict networks. */
   TURN_HOST: z.string().default(''),
   TURN_SECRET: z.string().default(''),
   TURN_TTL: z.coerce.number().int().min(60).max(86_400).default(3600),
@@ -28,7 +35,7 @@ const EnvSchema = z.object({
   ROLL_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(90),
   /**
    * Test-only: skip rate limits for direct loopback connections (the E2E run
-   * drives six browsers from 127.0.0.1). Behind Caddy, real clients arrive
+   * drives six browsers from 127.0.0.1). Behind the Cloudflare tunnel, real clients arrive
    * with X-Forwarded-For and are limited anyway. Preflight warns if it is set.
    */
   RATE_LIMIT_EXEMPT_LOOPBACK: z.enum(['0', '1']).default('0'),
@@ -80,12 +87,15 @@ export const env = {
   host: raw.HOST,
   port: raw.PORT,
   appUrl: raw.APP_URL,
-  /** Served over HTTPS (behind Caddy): Secure cookies, HSTS-friendly CSP. */
+  /** Served over HTTPS (behind the Cloudflare tunnel): Secure cookies, HSTS, CSP upgrades. */
   publicHttps: publicUrl.protocol === 'https:',
   publicHost: publicUrl.host,
   rollRetentionDays: raw.ROLL_RETENTION_DAYS,
   rateLimitExemptLoopback: raw.RATE_LIMIT_EXEMPT_LOOPBACK === '1',
   sessionSecret: raw.SESSION_SECRET,
+  stunUrls: raw.STUN_URLS.split(',')
+    .map((url) => url.trim())
+    .filter(Boolean),
   turnHost: raw.TURN_HOST,
   turnSecret: raw.TURN_SECRET,
   turnTtl: raw.TURN_TTL,

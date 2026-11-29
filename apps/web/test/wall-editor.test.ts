@@ -207,6 +207,74 @@ describe('WallEditor editing', () => {
     expect(h.server.get(id)?.points).toHaveLength(3)
   })
 
+  it('deletes an end segment, keeping the rest of the stroke, and undoes it', () => {
+    // [0,0] → [200,0] → [200,200]: removing segment 0 leaves only the tail.
+    expect(h.editor.deleteSegment(id, 0)).toBe(true)
+    expect(h.batches.at(-1)!.put).toHaveLength(1)
+    expect(h.batches.at(-1)!.put[0]).toMatchObject({
+      id,
+      points: [
+        [200, 0],
+        [200, 200],
+      ],
+    })
+    h.echo()
+    h.editor.undo()
+    h.echo()
+    expect(h.server.get(id)?.points).toHaveLength(3)
+  })
+
+  it('deletes a middle segment, leaving two strokes, and undoes it as one step', () => {
+    h.editor.tap({ x: 0, y: 400 }, SCALE)
+    h.editor.tap({ x: 100, y: 400 }, SCALE)
+    h.editor.tap({ x: 200, y: 400 }, SCALE)
+    h.editor.tap({ x: 300, y: 400 }, SCALE)
+    h.editor.finish()
+    const line = h.batches.at(-1)!.put[0]!.id!
+    h.echo()
+
+    expect(h.editor.deleteSegment(line, 1)).toBe(true)
+    const batch = h.batches.at(-1)!
+    expect(batch.put.map((wall) => wall.points)).toEqual([
+      [
+        [0, 400],
+        [100, 400],
+      ],
+      [
+        [200, 400],
+        [300, 400],
+      ],
+    ])
+    expect(batch.put[0]!.id).toBe(line)
+    h.echo()
+    expect(h.server.size).toBe(3)
+
+    h.editor.undo()
+    h.echo()
+    expect(h.server.size).toBe(2)
+    expect(h.server.get(line)?.points).toHaveLength(4)
+  })
+
+  it('reopens a closed room when one of its segments is deleted', () => {
+    h.editor.tap({ x: 0, y: 400 }, SCALE)
+    h.editor.tap({ x: 100, y: 400 }, SCALE)
+    h.editor.tap({ x: 100, y: 500 }, SCALE)
+    h.editor.tap({ x: 0, y: 500 }, SCALE)
+    h.editor.tap({ x: 0, y: 400 }, SCALE)
+    const room = h.batches.at(-1)!.put[0]!.id!
+    h.echo()
+
+    expect(h.editor.deleteSegment(room, 1)).toBe(true)
+    h.echo()
+    expect(h.server.size).toBe(2)
+    expect(h.server.get(room)?.points).toEqual([
+      [100, 500],
+      [0, 500],
+      [0, 400],
+      [100, 400],
+    ])
+  })
+
   it('keeps at least two points when removing vertices', () => {
     expect(h.editor.removeVertex(id, 1)).toBe(true)
     h.echo()

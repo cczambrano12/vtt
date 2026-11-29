@@ -704,6 +704,11 @@ function buildWallActions(
       label: tr('ctx.addPoint'),
       onSelect: () => editor.insertVertex(wall.id, hit.index, hit.point),
     })
+    actions.push({
+      label: tr('ctx.deleteSegment'),
+      danger: true,
+      onSelect: () => editor.deleteSegment(wall.id, hit.index),
+    })
   }
   if (hit.type === 'vertex') {
     const interior = hit.index > 0 && hit.index < wall.points.length - 1

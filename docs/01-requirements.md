@@ -87,12 +87,12 @@ view never reveals unexplored geometry through a wall.
 
 | ID | Requirement | Target |
 |---|---|---|
-| NFR-1 | Hosting | Single laptop, native processes (app, Caddy, coturn), public HTTPS |
+| NFR-1 | Hosting | Single laptop, native app process, public HTTPS through a Cloudflare quick tunnel |
 | NFR-2 | Latency | Token move round-trip p95 < 400 ms over the internet |
 | NFR-3 | Scale | 1 GM + up to 8 players; ≤ 500 tokens; ≤ 2000 wall segments; ≤ 12 lights |
 | NFR-4 | Resilience | Survive client refresh, network drop, laptop sleep; zero data loss on crash |
 | NFR-5 | Security | Public endpoint with no user accounts; invite-token auth; rate limits; upload validation |
-| NFR-6 | Privacy | No third-party analytics, fonts, CDNs, or telemetry |
+| NFR-6 | Privacy | No third-party analytics, fonts, CDNs, or telemetry (the Cloudflare tunnel and a STUN server are accepted infrastructure, see D-1) |
 | NFR-7 | Devices | Desktop + tablet, touch-first input model, no hover-only affordances |
 | NFR-8 | Operability | `pnpm serve` + `pnpm preflight`; pre-flight check before each session |
 | NFR-9 | Recoverability | Nightly + pre-session backups of DB and uploads; documented restore |
@@ -111,7 +111,7 @@ view never reveals unexplored geometry through a wall.
 
 | # | Decision | Choice | Rationale |
 |---|---|---|---|
-| D-1 | Joining model | Public link via port-forward + Caddy + coturn | Occasional new players; no VPN onboarding |
+| D-1 | Joining model | Public link via a Cloudflare quick tunnel; screen share via public STUN (optional TURN) | Occasional new players; no accounts or VPN for anyone. Replaced port-forward + Caddy + coturn (2026-11): no router setup, works behind CGNAT. Accepted cost: the address changes whenever the tunnel restarts, so invite links are resent |
 | D-2 | Dice fidelity | Identical numbers, cosmetic animation | Removes deterministic-physics work from v1 |
 | D-3 | Ruleset | Generic engine + thin Shadowdark module | Keeps core reusable, sheet/rolls data-driven |
 | D-4 | Host machine | Host's laptop (not always-on) | Everything must persist eagerly and resume cleanly |

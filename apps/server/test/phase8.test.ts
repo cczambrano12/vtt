@@ -16,7 +16,7 @@ const request = (remoteAddress: string, forwarded?: string) =>
   }) as unknown as IncomingMessage
 
 describe('client address and handshake limits', () => {
-  it('trusts X-Forwarded-For only from loopback (Caddy)', () => {
+  it('trusts X-Forwarded-For only from loopback (Cloudflare tunnel)', () => {
     expect(clientAddress(request('127.0.0.1', '203.0.113.9, 10.0.0.1'))).toBe('203.0.113.9')
     expect(clientAddress(request('::ffff:127.0.0.1', '198.51.100.4'))).toBe('198.51.100.4')
     // A direct internet client cannot pick its own address.

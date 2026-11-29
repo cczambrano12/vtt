@@ -14,8 +14,8 @@
 | Canvas | PixiJS 8 (WebGL) | Sprites, render textures, masks, custom shaders |
 | State | Zustand + TanStack Query | Minimal boilerplate, fine-grained updates |
 | Dice | `@3d-dice/dice-box` (three.js + cannon-es) | MIT, self-hostable, good look |
-| Screen share | WebRTC P2P (GM → each player) + coturn | No SFU required at this scale |
-| TLS / edge | Caddy (native) | Automatic HTTPS, WebSocket passthrough, tiny config |
+| Screen share | WebRTC P2P (GM → each player) + public STUN, optional TURN | No SFU required at this scale |
+| TLS / edge | Cloudflare quick tunnel (`cloudflared`) | HTTPS with no account, domain or router setup; works behind CGNAT |
 | Tests | Vitest + Playwright | Geometry unit tests + multi-browser sync tests |
 
 ### Rejected alternatives
@@ -28,22 +28,27 @@
   and presence. A week of work to save ~15 KB.
 - **`pixi-lights`** — does normal-mapped lighting, not occlusion/shadow casting. Not what FR-9 needs.
 - **LiveKit / mediasoup SFU** — correct at 20+ players or with voice; overkill for 1-to-8 map sharing.
-- **Cloudflare Tunnel** — cannot carry WebRTC UDP, so screen share breaks. Kept as a
-  documented fallback for HTTP-only play.
+- **Caddy + coturn with router port forwarding** — the original edge (until 2026-11). Works
+  everywhere including TURN relaying, but needs router access, a dynamic-DNS name and a public
+  IPv4 (no CGNAT). Replaced by a Cloudflare quick tunnel for a one-command setup.
+- **Cloudflare named tunnel** — a fixed address, but needs a domain on Cloudflare. The quick
+  tunnel's changing address is handled by rewriting `APP_URL` and restarting the app.
+- **Tailscale Funnel** — a fixed `*.ts.net` address, but needs a Tailscale account and admin
+  console toggles; considered and dropped for the account-free quick tunnel.
+- **GitHub Pages / static hosting** — no server process, WebSockets, database or uploads.
 
 ## 2. Topology
 
 ```
                       Internet
                          │
-        ┌────────────────┼─────────────────┐
-        │ 443/tcp        │ 3478, 5349       │ 49160-49200/udp
-        ▼                ▼                  ▼
-   ┌─────────┐     ┌───────────┐     ┌──────────────┐
-   │  Caddy  │     │  coturn   │     │  coturn      │
-   │  :443   │     │  STUN/TURN│     │  relay range │
-   └────┬────┘     └───────────┘     └──────────────┘
-        │ reverse_proxy 127.0.0.1:3000
+                         │ 443/tcp  https://<words>.trycloudflare.com
+                         ▼
+              ┌────────────────────┐
+              │  Cloudflare edge   │  (TLS; outbound tunnel from cloudflared on the laptop)
+              └─────────┬──────────┘
+                        │ cloudflared → http://127.0.0.1:3000
+        ┌───────────────┘
         ▼
 ┌──────────────────────────────────────────────┐
 │  Node app (Fastify + Socket.IO)  :3000       │
@@ -66,11 +71,14 @@
 
 Key properties:
 
-- **Only Caddy listens publicly.** The app binds `127.0.0.1:3000`. Nothing else is exposed.
+- **Only the tunnel is public.** The app binds `127.0.0.1:3000`; no router ports are open.
+  `scripts/tunnel.sh` rewrites `APP_URL` and restarts the app whenever the tunnel's random
+  address changes.
 - **State lives on the host machine.** If the laptop sleeps, the table pauses; clients show
   "GM offline" and resync on wake.
-- **Media never touches the server.** Screen share is peer-to-peer; coturn only relays when NAT
-  prevents a direct path.
+- **Media never touches the server.** Screen share is peer-to-peer; a public STUN server helps
+  peers find each other, and an optional external TURN server relays when NAT prevents a direct
+  path.
 - **No build step for the server.** `tsx` runs TypeScript directly; the web app is the only
   bundled artifact. This is a deliberate simplification for a single-host app.
 
@@ -249,8 +257,8 @@ physics + shared seed. Not planned.
   a reconnecting player simply gets a fresh offer. `rtc:signal` is relayed only between the
   sharing socket and one viewer, on its own rate budget. The share ends when the sharer stops or
   disconnects.
-- ICE servers come from `/api/turn` (short-lived HMAC credentials for the host's coturn; refused
-  to kicked seats). There is no public STUN fallback (NFR-6).
+- ICE servers come from `/api/turn`: the `STUN_URLS` servers (default Cloudflare's), plus
+  short-lived HMAC credentials for an optional external TURN server (refused to kicked seats).
 - Each sender is capped at 1.1 Mbps and 10 fps with `contentHint: 'detail'` and
   `maintain-resolution`: maps and handouts are static, so a low frame rate looks fine. Measured:
   720p at 8 fps to five viewers costs the GM **~0.8 Mbps** of upload.
@@ -315,8 +323,8 @@ a versioned `hooks` field then — not before.
 | Socket abuse | 30 handshakes/min/IP (client IP from `X-Forwarded-For` only via loopback); per-socket budgets for mutations, ephemeral events, resyncs, rolls and signalling; Zod validation; ownership checks |
 | Browser | same-origin CSP in production (no inline or eval'd script, no third-party origins); exercised by the E2E suite |
 | Uploads | GM only, max 50 MB, `sharp` decode + re-encode (never trust mime), content-addressed |
-| TURN abuse | HMAC ephemeral credentials, 1 h expiry, refused to kicked seats, relay port range restricted, no relaying into private networks |
-| Exposure | app bound to loopback; only Caddy on 443; HSTS, nosniff, no-referrer |
+| TURN abuse | HMAC ephemeral credentials, 1 h expiry, refused to kicked seats (TURN is optional and runs off the laptop) |
+| Exposure | app bound to loopback; only the tunnel address on 443; the app sends HSTS, nosniff, no-referrer, Permissions-Policy |
 | Secrets | `.env` on disk, 0600 (checked by preflight); the app refuses weak secrets in production; no secrets in client bundle |
 
 ## 10. Performance budgets

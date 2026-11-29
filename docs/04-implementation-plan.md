@@ -627,9 +627,9 @@ are in the pre-session checklist (doc 05).
 - **Failure is explicit.** If a viewer is not connected after 15 s (or ICE fails), they see why
   and what to do instead, and the GM's bar names who cannot connect. The game itself never
   depends on the share.
-- **No public STUN.** ICE servers come only from `/api/turn` (the host's coturn). Without TURN
-  configured, sharing works on a LAN or loopback; across the internet it needs the runbook's
-  coturn setup. Google's STUN servers would be a third-party dependency (NFR-6).
+- **No public STUN** (superseded 2026-11, see "Hosting moved to a Cloudflare quick tunnel" below). ICE
+  servers came only from `/api/turn` (the host's coturn). Without TURN configured, sharing
+  worked on a LAN or loopback; across the internet it needed the runbook's coturn setup.
 - **Chromium hides local IPs behind mDNS names** by default; two headless contexts cannot
   resolve them, so the E2E browser runs with `--disable-features=WebRtcHideLocalIpsWithMdns`.
   Real browsers on real networks are unaffected.
@@ -836,11 +836,39 @@ works and persists. Cost: first paint 83 → 98 KB gzip (both languages ship in 
 ### Still open
 
 - **A first green GitHub Actions run** (waiting for a push).
-- Port forwarding and a public certificate on the real router (needs the owner's network).
+- A first real session over the Cloudflare quick tunnel (needs the owner's machine).
 - Fog "explored" memory, players opening doors, door sounds, campaign templates.
 - A QR code for TOTP enrolment (the key and an `otpauth://` link work today).
 - Streaming export for very large campaigns (archives are built in memory; fine for hundreds of
   MB, not for many GB).
+
+### Hosting moved to a Cloudflare quick tunnel (2026-11)
+
+The Caddy + coturn + DuckDNS setup needed router port forwarding, a public IPv4 and a dynamic DNS
+name, and its first real run stalled on the router. `pnpm public` now uses a Cloudflare quick
+tunnel (Tailscale Funnel was tried first and dropped: it needs an account and console toggles):
+
+- **Edge:** `cloudflared tunnel --url http://127.0.0.1:3000` gives a public
+  `https://<words>.trycloudflare.com` address with Cloudflare's certificate. No account, domain
+  or router setup; works behind CGNAT. Caddy, the Caddyfile, `turnserver.conf` and the DuckDNS
+  agent are gone; `pnpm public` cleans up an old install and keeps its `.env` secrets.
+- **The address changes on every tunnel start.** A launchd agent (`com.vtt.tunnel`) runs
+  `scripts/tunnel.sh`, which reads the address from cloudflared's output, rewrites `APP_URL` in a
+  production `.env` and restarts `com.vtt.app`. Invite links are built from `APP_URL` at display
+  time, so the app always shows current links; links already sent break. Cloudflare's 100 MB
+  request cap means large campaign imports are done locally.
+- **Headers Caddy used to add** (HSTS, `Permissions-Policy`) are now sent by the app; HSTS only
+  when `APP_URL` is https.
+- **Screen share:** the tunnel carries no UDP, so coturn cannot sit behind it. `/api/turn` now always
+  returns `STUN_URLS` (default `stun:stun.cloudflare.com:3478`) and adds TURN credentials only
+  when `TURN_HOST`/`TURN_SECRET` point at an external TURN server. This relaxes the earlier "no
+  public STUN" rule (NFR-6, D-1).
+- **Preflight:** the router, port-80 and DNS checks are replaced by a tunnel check (cloudflared
+  running, and the newest address in `logs/tunnel.log` equals `APP_URL`) and a STUN check; TURN
+  checks run only when TURN is configured.
+- **`pnpm public stop`** removes the agents (so they do not return at login), parks the
+  production `.env` as `.env.public` and restores `.env.dev`; the next `pnpm public` swaps them
+  back. Every `.env.*` is now gitignored.
 
 ---
 
@@ -880,7 +908,7 @@ so the real CSP is always under test. `pnpm drill` proves backups restore.
 | Lighting perf/complexity | Medium | High | Pure geometry core, dirty tracking, documented fallback |
 | `table/stage.ts` grows past maintainable | High | Medium | Split into layer/input modules at the start of Phase 4 |
 | Players read hidden state from devtools | Low | Low | Closed in Phase 9: tokens a player cannot see are never sent (walls still are) |
-| TURN on macOS / double NAT | Medium | Medium | Native coturn, preflight check, fallback to image share |
+| Screen share across strict NATs | Medium | Medium | Public STUN, optional external TURN, preflight STUN check, fallback to image share |
 | Laptop sleep mid-session | High | Low | Eager persistence, `caffeinate`, offline banner |
 | Scope creep (sheets, rules) | High | Medium | Explicit out-of-scope list, Shadowdark module stays data-only |
 | iOS texture limits | Medium | Medium | Tiles, DPR cap, texture budget guard, context-loss recovery |

@@ -54,7 +54,7 @@ export async function buildApp(): Promise<FastifyInstance> {
       level: env.isProduction ? 'info' : 'debug',
       ...(env.isTest ? { enabled: false } : {}),
     },
-    // Caddy runs on loopback; only trust forwarded headers from there.
+    // cloudflared connects over loopback; only trust forwarded headers from there.
     trustProxy: 'loopback',
     bodyLimit: 64 * MEGABYTE,
   })
@@ -65,9 +65,19 @@ export async function buildApp(): Promise<FastifyInstance> {
     contentSecurityPolicy: env.isProduction
       ? { useDefaults: false, directives: cspDirectives() }
       : false,
-    // HSTS is Caddy's job (it knows the real scheme); a plain-HTTP LAN run must not get it.
-    hsts: false,
+    // The tunnel adds no security headers, so the app sends HSTS itself, but only
+    // when the public URL is HTTPS: a plain-HTTP LAN or E2E run must not get it.
+    hsts: env.publicHttps ? { maxAge: 31_536_000, includeSubDomains: false } : false,
+    // Helmet's defaults already send nosniff and Referrer-Policy: no-referrer.
     crossOriginEmbedderPolicy: false,
+  })
+
+  // Screen share needs display-capture; nothing else is used.
+  app.addHook('onSend', async (_request, reply) => {
+    reply.header(
+      'permissions-policy',
+      'camera=(), microphone=(), geolocation=(), display-capture=(self)',
+    )
   })
 
   await app.register(fastifyCookie, { secret: env.sessionSecret })

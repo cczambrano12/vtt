@@ -411,6 +411,49 @@ export class WallEditor {
     return true
   }
 
+  /**
+   * Removes one segment (between vertex `segmentIndex` and the next) and
+   * keeps the rest. An open stroke falls into up to two pieces; a closed room
+   * reopens as one stroke. Pieces shorter than a segment are dropped.
+   */
+  deleteSegment(wallId: string, segmentIndex: number): boolean {
+    const wall = this.walls.get(wallId)
+    if (!wall) return false
+    const points = wall.points
+    if (segmentIndex < 0 || segmentIndex >= points.length - 1) return false
+    if (points.length <= 2) {
+      this.deleteWall(wallId)
+      return true
+    }
+
+    const head = points.slice(0, segmentIndex + 1)
+    const tail = points.slice(segmentIndex + 1)
+    const first = points[0]!
+    const last = points[points.length - 1]!
+    const closed = first[0] === last[0] && first[1] === last[1]
+    // A closed loop has no ends: removing a segment leaves one open stroke
+    // that runs from the far side of the gap round to its near side.
+    const pieces = closed ? [[...tail, ...head.slice(1)]] : [head, tail]
+    const kept = pieces.filter((piece) => piece.length >= 2)
+
+    if (kept.length === 0) {
+      this.deleteWall(wallId)
+      return true
+    }
+    const now = Date.now()
+    const put: Wall[] = kept.map((piece, index) =>
+      index === 0
+        ? { ...wall, points: piece }
+        : { ...wall, id: newId('wal'), points: piece, createdAt: now },
+    )
+    this.selectedId = wall.id
+    this.record(
+      { put, del: [] },
+      { put: [wall], del: put.slice(1).map((piece) => piece.id) },
+    )
+    return true
+  }
+
   deleteWall(wallId: string): void {
     const wall = this.walls.get(wallId)
     if (!wall) return

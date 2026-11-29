@@ -77,6 +77,7 @@ export const table = {
   'ctx.make.door': m('Make door', 'Convertir en puerta'),
   'ctx.make.window': m('Make window', 'Convertir en ventana'),
   'ctx.make.oneWay': m('Make one-way', 'Convertir en muro de un sentido'),
+  'ctx.deleteSegment': m('Delete this segment', 'Borrar este tramo'),
   'ctx.deleteStroke': m('Delete stroke', 'Borrar trazo'),
   'tool.map': m('Map tools', 'Herramientas del mapa'),
   'tool.select': m('Select and move (V)', 'Seleccionar y mover (V)'),
@@ -142,8 +143,8 @@ export const table = {
   'walls.closeBtn': m('Close', 'Cerrar'),
   'walls.debug': m('Show segments and normals', 'Mostrar segmentos y normales'),
   'walls.help': m(
-    'Tap to place points; double-tap, Enter or Finish ends the stroke. Tap the first point to close a room. Points snap to the grid and to existing walls (hold Alt for free placement). Shift-click a wall’s point to start a new wall from it. Tap a wall to select it, drag its handles to edit, tap a + to add a point. Long-press or right-click a wall for more.',
-    'Toca para colocar puntos; doble toque, Intro o Terminar acaba el trazo. Toca el primer punto para cerrar una sala. Los puntos se ajustan a la cuadrícula y a los muros existentes (mantén Alt para colocarlos libremente). Mayús + clic en un punto de un muro empieza un muro nuevo desde ahí. Toca un muro para seleccionarlo, arrastra sus tiradores para editarlo, toca un + para añadir un punto. Mantén pulsado o haz clic derecho en un muro para más opciones.',
+    'Tap to place points; double-tap, Enter or Finish ends the stroke. Tap the first point to close a room. Points snap to the grid and to existing walls (hold Alt for free placement). Shift-click a wall’s point to start a new wall from it. Tap a wall to select it, drag its handles to edit, tap a + to add a point. Long-press or right-click a wall for more, such as deleting just the segment under the pointer.',
+    'Toca para colocar puntos; doble toque, Intro o Terminar acaba el trazo. Toca el primer punto para cerrar una sala. Los puntos se ajustan a la cuadrícula y a los muros existentes (mantén Alt para colocarlos libremente). Mayús + clic en un punto de un muro empieza un muro nuevo desde ahí. Toca un muro para seleccionarlo, arrastra sus tiradores para editarlo, toca un + para añadir un punto. Mantén pulsado o haz clic derecho en un muro para más opciones, como borrar solo el tramo bajo el puntero.',
   ),
 
   'lights.title': m('Lights', 'Luces'),

@@ -89,9 +89,8 @@ async function servers(): Promise<RTCIceServer[]> {
   if (iceServers) return iceServers
   try {
     const turn: TurnResponse = await getTurn(memberToken)
-    // No public STUN fallback: no third-party services (NFR-6). On a LAN or
-    // with port-forwarded TURN that is all a table needs.
-    iceServers = turn.enabled ? (turn.iceServers as RTCIceServer[]) : []
+    // STUN (from STUN_URLS) always; TURN relays too when the host configured one.
+    iceServers = turn.iceServers as RTCIceServer[]
   } catch {
     iceServers = []
   }
