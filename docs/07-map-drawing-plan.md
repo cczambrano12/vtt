@@ -229,7 +229,7 @@ matrix, non-square grids refused, one revision per stroke, undo/redo, limits, re
 **Phase 3 · Render and draw squares (done).** Layer, editor, panel, scene creation UI, square tool with
 Carve/Fill and undo. *First usable milestone: requirements 1–3 for rectangles.*
 
-**Phase 4 · Circle brush.** Slider, hover outline, stamp and sweep, touch behaviour.
+**Phase 4 · Circle brush (done).** Slider, hover outline, stamp and sweep, touch behaviour.
 
 **Phase 5 · Doors.** Snapping to the contour and read-only derived walls in the Walls tool. (Contour
 cutting, re-derivation and the server's refusal to edit derived walls came with Phases 1–2.)

@@ -176,7 +176,11 @@ function TableScreen({
     canRedo: false,
   })
 
-  const [drawState, setDrawState] = useState<DrawEditorState>({ mode: 'carve' })
+  const [drawState, setDrawState] = useState<DrawEditorState>({
+    mode: 'carve',
+    tool: 'square',
+    radius: 1,
+  })
 
   // The wall tool's controls live in the panel; on a tablet that is the only
   // way to finish a stroke, so opening the tool opens the panel.

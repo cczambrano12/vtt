@@ -1,7 +1,7 @@
 import { wallSegments, type Light, type Point, type RangeBand, type Wall } from '@vtt/shared'
 import { Container, Graphics, Text } from 'pixi.js'
 import type { Ghost } from './draw/editor'
-import { drawGhosts } from './draw/ghost'
+import { GhostLayer } from './draw/ghost'
 import { worldToScreen, type Camera, type Vec2 } from '../canvas/coords'
 import type { TokenView } from './layers/tokens'
 import { SECRET_DOOR_COLOR, WALL_STYLE } from './layers/walls'
@@ -86,6 +86,7 @@ export function doorHandlePoint(wall: Wall): Point | null {
 
 export class Hud {
   readonly container = new Container()
+  private readonly ghosts = new GhostLayer()
   private readonly g = new Graphics()
   private readonly labelBg = new Graphics()
   private readonly labelText: Text
@@ -104,7 +105,14 @@ export class Hud {
     })
     this.labelText.anchor.set(0.5, 0)
     this.measureText.anchor.set(0.5, 0.5)
-    this.container.addChild(this.g, this.labelBg, this.labelText, this.measureBg, this.measureText)
+    this.container.addChild(
+      this.ghosts.container,
+      this.g,
+      this.labelBg,
+      this.labelText,
+      this.measureBg,
+      this.measureText,
+    )
   }
 
   draw(frame: HudFrame): void {
@@ -115,7 +123,7 @@ export class Hud {
     this.measureBg.clear()
     this.measureText.visible = false
 
-    drawGhosts(g, frame.strokes, frame.camera)
+    this.ghosts.draw(frame.strokes, frame.camera)
     this.drawWalls(frame)
     this.drawLights(frame)
 

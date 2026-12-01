@@ -105,6 +105,15 @@ export const table = {
   'tool.fit': m('Fit the map (0)', 'Ajustar el mapa (0)'),
 
   'draw.title': m('Draw map', 'Dibujar mapa'),
+  'draw.tool': m('Shape', 'Forma'),
+  'draw.tool.square': m('Square', 'Cuadrado'),
+  'draw.tool.circle': m('Circle', 'Círculo'),
+  'draw.radius': m('Radius', 'Radio'),
+  'draw.radiusValue': m(
+    (p: { cells: number; ft: number }) =>
+      `${p.cells} ${p.cells === 1 ? 'cell' : 'cells'} · ${p.ft} ft`,
+    (p) => `${p.cells} ${p.cells === 1 ? 'celda' : 'celdas'} · ${p.ft} pies`,
+  ),
   'draw.mode': m('What a stroke does', 'Qué hace un trazo'),
   'draw.mode.carve': m('Carve', 'Excavar'),
   'draw.mode.fill': m('Fill', 'Rellenar'),
@@ -113,6 +122,10 @@ export const table = {
   'draw.help': m(
     'Drag to draw whole cells; click for one. Rooms that touch join up, and their walls follow. Hold Shift to fill instead of carve (or the other way round), Alt to ignore the grid. Space + drag or two fingers move the map.',
     'Arrastra para dibujar celdas enteras; un clic dibuja una. Las salas que se tocan se unen y sus muros las siguen. Mantén Mayús para rellenar en vez de excavar (o al revés), Alt para ignorar la cuadrícula. Espacio + arrastrar o dos dedos mueven el mapa.',
+  ),
+  'draw.helpCircle': m(
+    'Click to stamp a circle, or drag to paint with it; it does not snap to the grid. [ and ] change the radius. Hold Shift to fill instead of carve (or the other way round). Space + drag or two fingers move the map.',
+    'Haz clic para estampar un círculo, o arrastra para pintar con él; no se ajusta a la cuadrícula. [ y ] cambian el radio. Mantén Mayús para rellenar en vez de excavar (o al revés). Espacio + arrastrar o dos dedos mueven el mapa.',
   ),
   'draw.clear': m('Clear the drawing', 'Borrar el dibujo'),
 

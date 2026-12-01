@@ -1302,6 +1302,26 @@ textarea:focus {
   font-size: 12px;
 }
 
+.range-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.range-field output {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.range-field input {
+  width: 100%;
+  min-height: 28px;
+  padding: 0;
+  accent-color: var(--gold, #c9a227);
+  touch-action: pan-y;
+}
+
 .inline-field.full {
   width: 100%;
   flex: 1 1 100%;

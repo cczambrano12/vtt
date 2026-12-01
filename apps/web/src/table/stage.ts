@@ -262,6 +262,7 @@ export class TableStage {
     })
     this.draw = new DrawEditor({
       send: (stroke) => this.options.onStroke?.(stroke) ?? false,
+      center: () => screenToWorld({ x: this.width / 2, y: this.height / 2 }, this.camera),
       onChange: () => {
         this.publishDrawState()
         this.requestRender()
@@ -298,7 +299,7 @@ export class TableStage {
   /** Like `publishWallState`: hovering must not re-render the panel. */
   private publishDrawState(): void {
     const state = this.draw.state()
-    const key = state.mode
+    const key = `${state.mode}|${state.tool}|${state.radius}`
     if (key === this.drawStateKey) return
     this.drawStateKey = key
     this.options.onDrawEditor?.(state)
@@ -1471,6 +1472,10 @@ export class TableStage {
       if (key === 'Alt') {
         // Alt alone would focus the browser's menu bar on some systems.
         event.preventDefault()
+        return
+      }
+      if ((key === '[' || key === ']') && this.draw.tool === 'circle') {
+        this.draw.stepRadius(key === ']' ? 1 : -1)
         return
       }
       if (key === 'Escape' && this.draw.cancel()) {
