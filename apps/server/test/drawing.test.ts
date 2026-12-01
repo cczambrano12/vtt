@@ -391,6 +391,105 @@ describe('Map drawing: data and protocol', () => {
     })
   })
 
+  describe('joining', () => {
+    const join = async (name: string) => {
+      const live = (
+        await app.inject({
+          method: 'GET',
+          url: `/api/campaigns/${campaignId}`,
+          headers: { cookie },
+        })
+      ).json().liveSession
+      const response = await app.inject({
+        method: 'POST',
+        url: `/api/join/${live.invites[0].code}`,
+        payload: { displayName: name, guestKey: `guest-drawing-${name}` },
+      })
+      return response.json().member.id as string
+    }
+    const tokenOf = (mirror: Mirror, memberId: string) =>
+      [...mirror.tokens.values()].find((token) => token.ownerMemberId === memberId)!
+
+    it('seats new players on floor, however far from the centre, each on their own cell', async () => {
+      const gm = await connect({ cookie })
+      // Far corner, a long way outside the search around the centre.
+      await gm.draw('carve', rect(0, 0, 200, 100))
+      const spots: string[] = []
+      for (const name of ['bo', 'cy']) {
+        const id = await join(name)
+        await gm.settle()
+        const { x, y } = tokenOf(gm, id)
+        spots.push(`${x},${y}`)
+      }
+      expect(spots.sort()).toEqual(['150,50', '50,50'])
+    })
+
+    it('does not seat them on a column', async () => {
+      const gm = await connect({ cookie })
+      await gm.draw('carve', rect(500, 200, 1000, 600))
+      const taken = [...gm.tokens.values()].map((token) => [token.x, token.y])
+      await gm.draw('fill', rect(800, 400, 400, 200))
+      const id = await join('di')
+      await gm.settle()
+      const { x, y } = tokenOf(gm, id)
+      const inColumn = x > 800 && x < 1200 && y > 400 && y < 600
+      expect(inColumn).toBe(false)
+      expect(x > 500 && x < 1500 && y > 200 && y < 800).toBe(true)
+      expect(taken).not.toContainEqual([x, y])
+    })
+
+    it('still seats them when there is no floor, or none a cell fits', async () => {
+      const gm = await connect({ cookie })
+      const first = await join('ed')
+      await gm.settle()
+      expect(tokenOf(gm, first)).toBeDefined()
+      await gm.draw('carve', circle(200, 200, 30))
+      const second = await join('flo')
+      await gm.settle()
+      expect(tokenOf(gm, second)).toBeDefined()
+    })
+  })
+
+  describe('thumbnail', () => {
+    const thumb = (id: string, headers = { cookie }) =>
+      app.inject({ method: 'GET', url: `/api/scenes/${id}/thumb.svg`, headers })
+
+    it('pictures the floor of a drawn scene, for the GM only', async () => {
+      const gm = await connect({ cookie })
+      await gm.draw('carve', rect(100, 100, 300, 200))
+      const response = await thumb(scene.id)
+      expect(response.statusCode).toBe(200)
+      expect(response.headers['content-type']).toContain('image/svg+xml')
+      expect(response.body).toContain('viewBox="0 0 2000 1000"')
+      expect(response.body).toContain('M100 100L400 100L400 300L100 300Z')
+      expect((await thumb(scene.id, { cookie: '' })).statusCode).toBe(401)
+    })
+
+    it('has a picture before anything is drawn, and none for image scenes', async () => {
+      expect((await thumb(scene.id)).body).toContain('<path d=""')
+      const plain = (await post(`/api/campaigns/${campaignId}/scenes`, { name: 'Plain' })).json()
+      expect((await thumb(plain.scene.id)).statusCode).toBe(404)
+    })
+
+    it('marks the scene as changed, so the page asks for a new picture', async () => {
+      const gm = await connect({ cookie })
+      const version = async () =>
+        (
+          await app.inject({
+            method: 'GET',
+            url: `/api/campaigns/${campaignId}`,
+            headers: { cookie },
+          })
+        )
+          .json()
+          .scenes.find((s: Scene) => s.id === scene.id).updatedAt as number
+      const before = await version()
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      await gm.draw('carve', rect(100, 100, 300, 200))
+      expect(await version()).toBeGreaterThan(before)
+    })
+  })
+
   describe('history', () => {
     it('undoes, redoes and clears', async () => {
       const gm = await connect({ cookie })
@@ -425,6 +524,33 @@ describe('Map drawing: data and protocol', () => {
       expect(gm.drawing!.rings).toEqual(two)
       gm.expectConsistent()
     })
+
+    it('can clear and restore the most intricate map it lets the GM draw', async () => {
+      const vast = await newScene({ cols: 200, rows: 100 })
+      await openTable(vast)
+      const gm = await connect({ cookie })
+      let seed = 11
+      const random = () => {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+        return seed / 2 ** 32
+      }
+      // Criss-crossing passages leave hundreds of small rocks, each with walls.
+      for (const left of [0, 6000]) {
+        const points = Array.from({ length: 200 }, (): Pair => [
+          left + random() * 5000,
+          random() * 5000,
+        ])
+        expect(await gm.draw('carve', { type: 'brush', points, radius: 30 })).toBe(true)
+      }
+      const rings = gm.drawing!.rings
+      expect(gm.walls.size).toBeGreaterThan(1000)
+      gm.expectConsistent()
+      expect(await gm.send('map:clear', {})).toEqual([])
+      expect(gm.walls.size).toBe(0)
+      expect(await gm.send('map:undo', {})).toEqual([])
+      expect(gm.drawing!.rings).toEqual(rings)
+      gm.expectConsistent()
+    }, 20_000)
 
     it('forgets what was undone once something new is drawn', async () => {
       const gm = await connect({ cookie })

@@ -46,11 +46,17 @@ export const PatchOp = z.discriminatedUnion('op', [
 ])
 export type PatchOp = z.infer<typeof PatchOp>
 
+/**
+ * Enough for the most intricate drawing the floor limits allow (2000 rings,
+ * 20 000 points) to be cleared, undone or rebuilt as one revision.
+ */
+export const MAX_PATCH_OPS = 10_000
+
 export const Patch = z.object({
   rev: z.number().int().nonnegative(),
   // May be empty: a player whose view a change does not touch still gets the
   // revision, so every client advances `rev` in lockstep.
-  ops: z.array(PatchOp).max(1000),
+  ops: z.array(PatchOp).max(MAX_PATCH_OPS),
 })
 export type Patch = z.infer<typeof Patch>
 

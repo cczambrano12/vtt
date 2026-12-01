@@ -13,6 +13,7 @@ import {
   recalibrated,
   type RollResult,
   type SessionState,
+  MAX_PATCH_OPS,
   PLAYER_LIGHT_MAX_FEET,
   newId,
   type PatchOp,
@@ -79,9 +80,6 @@ function bucket(limit: number, windowMs: number): () => boolean {
     return used <= limit
   }
 }
-
-/** A patch carries at most this many ops (`Patch` in events.ts). */
-const MAX_PATCH_OPS = 1000
 
 // What a player may change on a token they own: its look, its light, and its
 // stats (HP and the rest of their own character).

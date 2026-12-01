@@ -6,6 +6,7 @@
 campaigns ──< scenes ──< tokens
     │            ├──< walls
     │            ├──< lights
+    │            ├──── drawing (0..1)
     │            └──> assets (map)
     ├──< assets
     └──< sessions
@@ -38,7 +39,8 @@ log line or URL tells you the entity type at a glance. All timestamps are **epoc
 | campaign_id | text FK → campaigns | cascade delete |
 | name | text | |
 | sort | integer | display order |
-| map_asset_id | text FK → assets, nullable | |
+| map_kind | text | `image` \| `drawn`; chosen once (an empty square image scene may become drawn) |
+| map_asset_id | text FK → assets, nullable | always null on drawn scenes |
 | grid_type | text | `square` \| `hex` \| `none` |
 | grid_size | real | px per cell |
 | offset_x / offset_y | real | calibration offset in px |
@@ -103,6 +105,8 @@ drag any token. `z` must be an integer because it is used directly as the render
 | open | integer bool | doors only |
 | blocks_light | integer bool | default true |
 | blocks_move | integer bool | default true |
+| secret | integer bool | doors only; redacted for players |
+| source | text | `manual` \| `drawing` |
 | created_at | integer | |
 
 One polyline row per drawn stroke; `wallSegments()` in `@vtt/shared` expands it into segments.
@@ -111,6 +115,20 @@ movement only, one-way walls block light only. An open door or window blocks nei
 The GM client may pre-assign the id (for undo/redo); it must match the server format
 (`wal_` + 20 hex) and be either new or already in this scene. The same rule applies to lights
 (`lit_…`).
+
+`source` is set by the server. `drawing` walls are derived from the scene's floor: clients cannot
+create, change or delete them, and they change only when the drawing (or a door in it) does.
+
+### drawings
+| Column | Type | Notes |
+|---|---|---|
+| scene_id | text PK, FK | cascade; no row means nothing is carved yet |
+| rings | text JSON | `[[[x,y], …], …]`: closed rings, outlines with positive area, holes negative |
+| updated_at | integer | |
+
+The floor of a drawn scene; everything else is rock. Rings are stored in canonical order, rounded to
+0.01 px, at most 2000 rings and 20 000 points. It is its own table because scenes are re-sent on
+every ambient-light change. Undo history is kept in the room's memory and is not persisted.
 
 ### lights
 | Column | Type | Notes |
@@ -239,7 +257,12 @@ Enforced server-side, in one place (`realtime/intents.ts`):
    persisted on `sessions.rev` so restarts never regress it.
 6. Every persisted mutation also bumps `scenes.updated_at`, in the same transaction as the rows
    and `sessions.rev`.
-7. Deleting a scene cascades tokens/walls/lights; assets are never deleted implicitly.
+7. Deleting a scene cascades tokens/walls/lights/drawing; assets are never deleted implicitly.
+8. On a drawn scene the `drawing` walls always equal the floor's contour minus the stretches cut by
+   doors, windows and one-way walls. Floor and walls change in the same revision.
+9. A drawn scene has a square grid and no map image. Its cell size and offset are fixed while
+   anything is carved; resizing the canvas crops or extends it and never stretches.
+10. A new player's token is seated on floor when a drawn scene has any.
 
 ## 4. Wire contracts (shared Zod)
 
@@ -264,6 +287,8 @@ sharer's socket. Everything crossing the boundary is validated on **both** sides
 | `light:save` | `{ light }` | GM |
 | `light:remove` | `{ id }` | GM |
 | `scene:update` | `{ patch }` | GM |
+| `map:draw` | `{ requestId, mode: carve \| fill, shape: rect \| brush }` | GM, drawn scenes; one patch |
+| `map:undo` / `map:redo` / `map:clear` | `{}` | GM, drawn scenes |
 | `member:kick` | `{ memberId }` | GM |
 | `roll:request` | `{ requestId, formula, secret?, label? }` | any; own rate budget |
 | `member:update` | `{ diceTheme }` | self |
@@ -282,7 +307,7 @@ sharer's socket. Everything crossing the boundary is validated on **both** sides
 
 | Event | Payload |
 |---|---|
-| `snapshot` | `{ rev, scene, tokens, walls, lights, members, isGm, selfMemberId, recentRolls }` |
+| `snapshot` | `{ rev, scene, tokens, walls, lights, members, isGm, selfMemberId, recentRolls, recentChat, state, drawing }` |
 | `patch` | `{ rev, ops: PatchOp[] }` |
 | `presence` | `{ members }` |
 | `roll:result` | `{ roll }` (an event, outside `rev`; secret rolls to GM + roller only) |
@@ -290,6 +315,7 @@ sharer's socket. Everything crossing the boundary is validated on **both** sides
 | `share:state` | `{ active, sharer }` (to everyone; also on join while a share is live) |
 | `share:viewer` / `share:viewer-left` | `{ socketId, memberId? }` (to the sharer only) |
 | `rtc:signal` | `{ from: socketId, data }` (relayed to one socket) |
+| `map:done` | `{ requestId, changed }` (to the GM who drew; `changed: false` means no patch) |
 | `host:status` | `{ online }` |
 | `kicked` | `{ reason }` |
 | `error` | `{ code, message }` |
@@ -303,7 +329,7 @@ the member token and fetches map images as authenticated blobs.
 
 ```ts
 type PatchOp =
-  | { op: 'put'; coll: 'tokens' | 'walls' | 'lights' | 'members' | 'scene' | 'session'; id: string; data: unknown }
+  | { op: 'put'; coll: 'tokens' | 'walls' | 'lights' | 'members' | 'scene' | 'session' | 'drawing'; id: string; data: unknown }
   | { op: 'del'; coll: 'tokens' | 'walls' | 'lights' | 'members'; id: string }
 ```
 
@@ -363,7 +389,8 @@ additions only; destructive changes ship as a new table + copy.
 
 ```
 campaign.json                       { format: 'vtt-campaign', version: 1, exportedAt,
-                                      campaign, assets[], scenes[], tokens[], walls[], lights[] }
+                                      campaign, assets[], scenes[], tokens[], walls[], lights[],
+                                      drawings[] (absent in archives made before map drawing) }
 files/uploads/<sha256>.webp         original (its name is its hash: verified on import)
 files/uploads/<sha256>.preview.webp 2048 px preview, when the original is larger
 files/thumbs/<sha256>.webp          256 px thumbnail

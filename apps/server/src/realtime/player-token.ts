@@ -13,6 +13,8 @@ import { eq } from 'drizzle-orm'
 import { db } from '../db/client'
 import { toToken } from '../db/mappers'
 import { tokens as tokensTable } from '../db/schema'
+import { onFloor, type Floor } from '../mapping/floor'
+import { loadDrawing } from './drawing'
 import { getRoom, publishToSession } from './registry'
 
 /** How many cells out from the centre to look for an empty spot. */
@@ -20,7 +22,8 @@ const SEARCH_RINGS = 8
 
 /**
  * A new player gets a token of their own: one cell, named after them, on the
- * free cell nearest the middle of the scene. It is published live when the
+ * free cell nearest the middle of the scene (on a drawn map, the nearest one
+ * with floor). It is published live when the
  * table is open, otherwise stored for the next snapshot.
  */
 export function spawnPlayerToken(
@@ -42,7 +45,9 @@ export function spawnPlayerToken(
     orientation: scene.hexOrientation,
   }
   const size = tokenSizeForCells(1, scene.gridSize)
-  const spot = freeSpot(scene, grid, existing)
+  const floor = scene.mapKind === 'drawn' ? loadDrawing(scene.id).rings : []
+  const spot =
+    (floor.length > 0 && freeFloor(scene, grid, existing, floor)) || freeSpot(scene, grid, existing)
   const now = Date.now()
   const token: Token = {
     id: newId('tok'),
@@ -70,6 +75,29 @@ export function spawnPlayerToken(
     publishToSession(sessionId, [{ op: 'put', coll: 'tokens', id: token.id, data: token }])
   if (!live) db.insert(tokensTable).values(token).run()
   return token
+}
+
+/**
+ * The cell nearest the scene centre that has floor and no token. Null when
+ * there is none, e.g. a cave too small for any cell's centre.
+ */
+function freeFloor(scene: Scene, grid: GridSpec, tokens: Token[], floor: Floor): Point | null {
+  const centre = { x: scene.width / 2, y: scene.height / 2 }
+  const taken = (point: Point) => tokens.some((token) => distance(token, point) < grid.size * 0.5)
+  const candidates: Point[] = []
+  const cells = (span: number, offset: number) => {
+    const first = Math.ceil((0 - offset) / grid.size - 0.5)
+    const last = Math.floor((span - offset) / grid.size - 0.5)
+    return Array.from(
+      { length: Math.max(0, last - first + 1) },
+      (_, i) => offset + (first + i + 0.5) * grid.size,
+    )
+  }
+  for (const y of cells(scene.height, grid.offsetY)) {
+    for (const x of cells(scene.width, grid.offsetX)) candidates.push({ x, y })
+  }
+  candidates.sort((a, b) => distance(a, centre) - distance(b, centre))
+  return candidates.find((point) => onFloor(floor, point.x, point.y) && !taken(point)) ?? null
 }
 
 /** The cell nearest the scene centre that no token stands on. */

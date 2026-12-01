@@ -53,6 +53,10 @@ dynamic shadows, and no cloud dependency.
 - **Selection and menus** — click, shift-click and marquee multi-select, a token panel for the
   current selection, right-click or long-press context menu, keyboard Escape.
 - **Measure** — drag a ruler to read feet plus the Shadowdark close/near/far band.
+- **Draw a map** — create a scene as a *drawn map* and carve it out of black rock (`D`): squares
+  snap to the grid, circles are a free brush with a radius slider (`[` `]`), and Fill puts rock back
+  for columns and walls (Shift for one stroke). Shapes that touch merge, and their contour is walls
+  straight away. Undo/redo, touch, live for the players. Square grids only.
 - **Walls and doors** — GM wall tool (`W`): tap to chain points, snapped to the grid and to
   existing walls (Alt for free placement); finish with double-tap, Enter or the panel; tap the
   first point to close a room. Select a stroke to drag its vertices, insert points, split it,
@@ -259,6 +263,7 @@ More symptoms and fixes: [doc 05, §9](docs/05-hosting-runbook.md#9-troubleshoot
 | [04 — Implementation plan](docs/04-implementation-plan.md) | Phases, file lists, acceptance criteria, risks |
 | [05 — Hosting runbook](docs/05-hosting-runbook.md) | Cloudflare quick tunnel, screen share (STUN/TURN), backups, troubleshooting |
 | [06 — Devices & touch](docs/06-devices-and-touch.md) | Gestures, hit targets, iOS quirks, accessibility |
+| [07 — Map drawing](docs/07-map-drawing-plan.md) | Drawn maps: geometry, protocol, decisions, measurements |
 
 ## Layout
 

@@ -211,6 +211,98 @@ describe('segment index', () => {
   })
 })
 
+describe('computeVisibility against brute force', () => {
+  // Every point of the polygon must be the nearest hit in its direction, tested
+  // against all segments: the sector index may only skip what cannot be hit.
+  let seed = 20_26
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    return seed / 2 ** 32
+  }
+  const nearest = (origin: Point, angle: number, segments: [Point, Point][]) => {
+    const dx = Math.cos(angle)
+    const dy = Math.sin(angle)
+    let best = Infinity
+    for (const [a, b] of segments) {
+      const sx = b.x - a.x
+      const sy = b.y - a.y
+      const d = dx * sy - dy * sx
+      if (Math.abs(d) < 1e-12) continue
+      const t = ((a.x - origin.x) * sy - (a.y - origin.y) * sx) / d
+      const u = ((a.x - origin.x) * dy - (a.y - origin.y) * dx) / d
+      if (t > 1e-6 && u >= -1e-9 && u <= 1 + 1e-9) best = Math.min(best, t)
+    }
+    return best
+  }
+  const check = (origin: Point, radius: number, walls: Wall[]) => {
+    const { x, y } = origin
+    const box: Point[] = [
+      { x: x - radius, y: y - radius },
+      { x: x + radius, y: y - radius },
+      { x: x + radius, y: y + radius },
+      { x: x - radius, y: y + radius },
+    ]
+    const segments: [Point, Point][] = box.map((corner, i) => [corner, box[(i + 1) % 4]!])
+    const occluders = queryOccluders(buildSegmentIndex(walls), origin, radius)
+    for (const occluder of occluders) segments.push([occluder.a, occluder.b])
+    let worst = 0
+    for (const point of computeVisibility(origin, radius, occluders)) {
+      const reach = Math.hypot(point.x - x, point.y - y)
+      const expected = nearest(origin, Math.atan2(point.y - y, point.x - x), segments)
+      worst = Math.max(worst, reach - expected)
+    }
+    return worst
+  }
+
+  it('never shines past a wall, whatever the walls', () => {
+    for (let round = 0; round < 150; round++) {
+      const walls = Array.from({ length: 1 + Math.floor(random() * 60) }, () => {
+        const x = random() * 1000
+        const y = random() * 1000
+        const reach = random() < 0.3 ? 3 : 400
+        return wall([
+          [x, y],
+          [x + (random() - 0.5) * reach, y + (random() - 0.5) * reach],
+        ])
+      })
+      const origin = { x: random() * 1000, y: random() * 1000 }
+      expect(check(origin, 100 + random() * 600, walls)).toBeLessThan(0.5)
+    }
+  })
+
+  it('holds for lights on and next to walls, all the way round', () => {
+    for (let round = 0; round < 360; round++) {
+      const angle = (round / 360) * Math.PI * 2
+      const c = Math.cos(angle)
+      const s = Math.sin(angle)
+      for (const gap of [0.5, 1.01, 40]) {
+        const line = wall([
+          [500 + c * gap - s * 300, 500 + s * gap + c * 300],
+          [500 + c * gap + s * 300, 500 + s * gap - c * 300],
+        ])
+        expect(check({ x: 500, y: 500 }, 500, [line])).toBeLessThan(0.5)
+      }
+    }
+  })
+
+  it('stays fast where walls are dense', () => {
+    const walls = Array.from({ length: 2000 }, () => {
+      const x = random() * 1200
+      const y = random() * 1200
+      return wall([
+        [x, y],
+        [x + (random() - 0.5) * 40, y + (random() - 0.5) * 40],
+      ])
+    })
+    const occluders = queryOccluders(buildSegmentIndex(walls), { x: 600, y: 600 }, 600)
+    computeVisibility({ x: 600, y: 600 }, 600, occluders)
+    const start = performance.now()
+    computeVisibility({ x: 600, y: 600 }, 600, occluders)
+    // About 3 ms here; testing every ray against every wall takes ten times that.
+    expect(performance.now() - start).toBeLessThan(60)
+  })
+})
+
 describe('light sizing', () => {
   it('measures squares by edge and hexes by width', () => {
     expect(cellPitch({ type: 'square', size: 100 })).toBe(100)

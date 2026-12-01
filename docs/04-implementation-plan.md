@@ -870,6 +870,12 @@ tunnel (Tailscale Funnel was tried first and dropped: it needs an account and co
   production `.env` as `.env.public` and restores `.env.dev`; the next `pnpm public` swaps them
   back. Every `.env.*` is now gitignored.
 
+### Map drawing (2026-12)
+
+GMs can draw a map in the app instead of uploading one: plan, decisions and measurements are in
+[doc 07](07-map-drawing-plan.md). Found and fixed on the way: deleting a wall did not refresh the
+server's fog, so what it had hidden stayed hidden from players.
+
 ---
 
 ## First 10 working days

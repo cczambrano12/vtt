@@ -10,7 +10,7 @@
 import type { GridSpec } from './grid'
 import { HEX_WIDTH } from './grid'
 import type { Point, Wall } from './entities'
-import { wallBlocksLight, wallSegments } from './geometry'
+import { distanceToSegment, wallBlocksLight, wallSegments } from './geometry'
 
 export type Occluder = {
   a: Point
@@ -87,12 +87,72 @@ export function oneWayBlocks(occluder: Occluder, origin: Point): boolean {
   return side <= 0
 }
 
-/** Nearest hit of the ray origin + t·(dx, dy), t > 0, against flattened segments. */
-function castRay(origin: Point, dx: number, dy: number, flat: Float64Array): Point | null {
+/** Directions are grouped into this many slices; a ray only meets the segments in its own. */
+const SECTORS = 360
+const TAU = Math.PI * 2
+/** A segment this close to the light can be met in any direction, rounding included. */
+const NEAR_ORIGIN = 1
+
+const sectorOf = (angle: number): number =>
+  Math.min(SECTORS - 1, Math.floor((normalize(angle) / TAU) * SECTORS))
+
+/** Offsets into `flat` by sector: sector s owns `items[starts[s]]` up to `items[starts[s + 1]]`. */
+type Sectors = { starts: Int32Array; items: Int32Array }
+
+/**
+ * Which sectors each segment spans as seen from `origin`, one sector wider on
+ * either side so that a ray grazing its end is never missed. Without this every
+ * ray tests every segment, which is quadratic where walls are dense.
+ */
+function buildSectors(origin: Point, flat: Float64Array): Sectors {
+  const count = flat.length / 4
+  const first = new Int32Array(count)
+  const span = new Int32Array(count)
+  const starts = new Int32Array(SECTORS + 1)
+  for (let index = 0; index < count; index++) {
+    const a = { x: flat[index * 4]!, y: flat[index * 4 + 1]! }
+    const b = { x: flat[index * 4 + 2]!, y: flat[index * 4 + 3]! }
+    let length = SECTORS
+    if (distanceToSegment(origin, a, b) > NEAR_ORIGIN) {
+      const start = Math.atan2(a.y - origin.y, a.x - origin.x)
+      let sweep = Math.atan2(b.y - origin.y, b.x - origin.x) - start
+      // A segment that misses the origin is seen under less than half a turn.
+      if (sweep > Math.PI) sweep -= TAU
+      else if (sweep < -Math.PI) sweep += TAU
+      const low = sectorOf(sweep >= 0 ? start : start + sweep)
+      const high = sectorOf(sweep >= 0 ? start + sweep : start)
+      first[index] = (low - 1 + SECTORS) % SECTORS
+      length = Math.min(SECTORS, ((high - low + SECTORS) % SECTORS) + 3)
+    }
+    span[index] = length
+    for (let step = 0; step < length; step++) {
+      starts[((first[index]! + step) % SECTORS) + 1]! += 1
+    }
+  }
+  for (let sector = 0; sector < SECTORS; sector++) starts[sector + 1]! += starts[sector]!
+  const items = new Int32Array(starts[SECTORS]!)
+  const next = starts.slice(0, SECTORS)
+  for (let index = 0; index < count; index++) {
+    for (let step = 0; step < span[index]!; step++) {
+      const sector = (first[index]! + step) % SECTORS
+      items[next[sector]!] = index * 4
+      next[sector]! += 1
+    }
+  }
+  return { starts, items }
+}
+
+/** Nearest hit of the ray from `origin` at `angle`, against the segments of its sector. */
+function castRay(origin: Point, angle: number, flat: Float64Array, sectors: Sectors): Point | null {
+  const dx = Math.cos(angle)
+  const dy = Math.sin(angle)
+  const sector = sectorOf(angle)
+  const end = sectors.starts[sector + 1]!
   let bestT = Infinity
   const ox = origin.x
   const oy = origin.y
-  for (let index = 0; index < flat.length; index += 4) {
+  for (let item = sectors.starts[sector]!; item < end; item++) {
+    const index = sectors.items[item]!
     const ax = flat[index]!
     const ay = flat[index + 1]!
     const sx = flat[index + 2]! - ax
@@ -163,6 +223,8 @@ export function computeVisibility(
     flat[cursor++] = segment.b.y
   }
 
+  const sectors = buildSectors(origin, flat)
+
   const targets = new Map<string, Point>()
   const target = (point: Point) => targets.set(`${point.x},${point.y}`, point)
   for (const corner of corners) target(corner)
@@ -184,7 +246,7 @@ export function computeVisibility(
   for (const point of targets.values()) {
     const angle = Math.atan2(point.y - origin.y, point.x - origin.x)
     for (const ray of [angle - RAY_EPSILON, angle + RAY_EPSILON]) {
-      const hit = castRay(origin, Math.cos(ray), Math.sin(ray), flat)
+      const hit = castRay(origin, ray, flat, sectors)
       if (hit) hits.push({ angle: normalize(ray), point: hit })
     }
   }
@@ -218,8 +280,7 @@ function crossing(p: { a: Point; b: Point }, q: { a: Point; b: Point }): Point |
 }
 
 const normalize = (angle: number) => {
-  const tau = Math.PI * 2
-  return ((angle % tau) + tau) % tau
+  return ((angle % TAU) + TAU) % TAU
 }
 
 /** Even-odd point-in-polygon test. */

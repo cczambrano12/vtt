@@ -1,6 +1,6 @@
 # 07 · Map drawing: execution plan
 
-Status: approved. Decisions marked **D-n** are listed in §9.
+Status: implemented (Phases 0–6). Decisions marked **D-n** are listed in §9.
 
 ## 1. What we are building
 
@@ -153,8 +153,9 @@ the bounds of changed walls; chunks keep that local and stay far below the 2 000
 `diff.ts` keeps every existing derived wall whose segments all still exist in the new contour, and
 chains only the uncovered segments into new walls. Result: small patches and stable ids, and
 lights elsewhere are not recomputed. When fragmentation exceeds 2× the ideal chunk count, rebuild
-all chunks. More than 1 000 ops would break `Patch`; such an edit is refused with a clear message
-(the 2 × 900 chunking in `registry.ts` is not atomic).
+all chunks. `Patch` carries at most 10 000 ops, enough to clear or rebuild any floor the limits allow
+as one revision. (It was 1 000 until the Phase 6 performance test showed that a map of more than 1 000
+walls could be drawn but not cleared.)
 
 ### 4.5 Doors (the hidden problem)
 
@@ -236,8 +237,8 @@ Carve/Fill and undo. *First usable milestone: requirements 1–3 for rectangles.
 **Phase 5 · Doors (done).** Snapping to the contour and read-only derived walls in the Walls tool. (Contour
 cutting, re-derivation and the server's refusal to edit derived walls came with Phases 1–2.)
 
-**Phase 6 · Finish.** Join token on floor, scene-card thumbnail (SVG from the rings), E2E, docs
-01–04 and README.
+**Phase 6 · Finish (done).** Join token on floor, scene-card thumbnail (SVG from the rings), E2E, docs
+01–04 and README, sector index for `computeVisibility` (§8).
 
 Dependencies: 0 → 1 → 2 → 3, then 4 and 5 in either order, then 6.
 
@@ -267,7 +268,12 @@ benchmarked lighting on dense drawn maps (Node, 200 lights standing on floor, 60
 | Caves only | 7 540 | 0.47 / 1.06 ms | 3.85 / 8.29 ms | 0.94 ms | 7.0 / 14.9 / 72.8 ms |
 
 Cost follows the density around a light, not the total, so the §4.2 tolerance stays as it is. A
-stroke changed at most 13 walls. The browser frame time is still checked in Phase 6. On battery, run E2E with `E2E_MIN_FPS=25`.
+stroke changed at most 13 walls. Phase 6 checks the browser in the full
+E2E run. It first failed: on a deliberately extreme map (4 152 points in 20 × 12 cells) one door cost
+180 ms of shadow geometry, and the server's fog delayed strokes to 302 ms. `computeVisibility` now
+sorts segments into directions before casting rays. The result is identical (compared bit for bit on
+4 600 cases) and 5–12× faster: 180 → 20 ms there, and 14.5 → 4.4 ms for the door toggle in the
+existing 2 000-segment scene. On battery, run E2E with `E2E_MIN_FPS=25`.
 
 | Risk | Mitigation |
 |---|---|

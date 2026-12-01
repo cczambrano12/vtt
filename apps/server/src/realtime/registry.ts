@@ -77,8 +77,8 @@ export function publishSceneUpdate(scene: Scene, gridScale: GridScale = NO_SCALE
         room.drawHistory = { undo: [], redo: [] }
       }
     }
-    // A patch carries at most 1000 ops; a large dungeon's walls go in
-    // consecutive revisions, the new calibration first.
+    // A large dungeon's walls go in consecutive, smaller revisions, the new
+    // calibration first.
     for (let start = 0; start < ops.length; start += PATCH_CHUNK) {
       publish(server, room, ops.slice(start, start + PATCH_CHUNK))
     }

@@ -145,6 +145,10 @@ export const updateScene = (
   }>,
 ) => request<{ scene: Scene }>(`/api/scenes/${id}`, { method: 'PATCH', ...json(patch) })
 
+/** The floor of a drawn scene; `updatedAt` makes a changed map a new picture. */
+export const sceneThumbUrl = (scene: Scene) =>
+  `/api/scenes/${scene.id}/thumb.svg?v=${scene.updatedAt}`
+
 export const deleteScene = (id: string) => request<void>(`/api/scenes/${id}`, { method: 'DELETE' })
 
 /* ------------------------------- assets --------------------------------- */

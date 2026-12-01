@@ -40,7 +40,7 @@ _Acceptance:_ invite works on a phone over mobile data; expired invite is reject
 message; GM can revoke and kick.
 
 ### FR-4 — Campaigns with persistent assets
-Campaigns hold scenes; scenes hold a map image plus overlays. Assets (maps, token art, handouts)
+Campaigns hold scenes; scenes hold a map image (or a drawn map, FR-10) plus overlays. Assets (maps, token art, handouts)
 live on disk and in SQLite metadata. Uploads are validated, re-encoded, and thumbnailed.
 
 _Acceptance:_ restarting the app preserves everything; a 8000px map renders on an iPad without
@@ -83,6 +83,15 @@ low opacity so they can still see everything.
 _Acceptance:_ shadows are identical for all players; toggling a door updates visibility; player
 view never reveals unexplored geometry through a wall.
 
+### FR-10 — Drawing maps in the app
+A scene can be drawn instead of uploaded: the canvas starts as solid black rock with a square grid,
+and the GM carves rooms with a grid-snapped square tool and a free circle brush of adjustable
+radius, or fills rock back in. Overlapping shapes merge into one contour, and the contour is walls
+as soon as it is drawn. Square grids only; hex grids are for overland travel maps.
+
+_Acceptance:_ a drawn map needs no wall drawing to block light and movement, columns cast shadows,
+doors open the contour they are set in, and everyone sees a stroke in one step (doc 07).
+
 ## 3. Non-functional requirements
 
 | ID | Requirement | Target |
@@ -123,6 +132,7 @@ view never reveals unexplored geometry through a wall.
 
 - **Campaign** — a persistent container: scenes, assets, notes.
 - **Scene** — one map + grid calibration + tokens + walls + lights.
+- **Drawn map** — a scene whose map is a floor carved out of rock, with walls derived from it.
 - **Session** — a live instance of a scene with connected members and a join code.
 - **Member** — a participant in a session (GM, player, spectator), not a user account.
 - **Token** — a movable actor/object on the scene.

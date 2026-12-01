@@ -5,6 +5,7 @@ import { requireGm } from '../auth/session'
 import { db } from '../db/client'
 import { toScene } from '../db/mappers'
 import { assets, campaigns, scenes } from '../db/schema'
+import { floorSvg } from '../mapping/svg'
 import { drawnSceneProblem, loadDrawing, resizeStoredCanvas } from '../realtime/drawing'
 import { closeRoomsForScene, publishSceneUpdate } from '../realtime/registry'
 import { gridScale, rescaleStoredScene } from '../realtime/rescale'
@@ -110,6 +111,17 @@ export const sceneRoutes: FastifyPluginAsync = async (app) => {
       }
     }
     return { scene: after }
+  })
+
+  /** The floor of a drawn scene as a picture. The page adds the scene's version to the URL. */
+  app.get('/scenes/:id/thumb.svg', { preHandler: requireGm }, async (request, reply) => {
+    const { id } = request.params as { id: string }
+    const scene = db.select().from(scenes).where(eq(scenes.id, id)).get()
+    if (!scene || scene.mapKind !== 'drawn')
+      throw new AppError(404, 'not_found', 'Scene not found.')
+    reply.header('content-type', 'image/svg+xml; charset=utf-8')
+    reply.header('cache-control', 'private, no-cache')
+    return floorSvg(loadDrawing(id).rings, scene.width, scene.height)
   })
 
   app.delete('/scenes/:id', { preHandler: requireGm }, async (request, reply) => {

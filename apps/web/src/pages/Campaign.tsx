@@ -10,6 +10,7 @@ import {
   campaignExportUrl,
   deleteCampaign,
   deleteScene,
+  sceneThumbUrl,
   endSession,
   getCampaign,
   revokeInvite,
@@ -288,8 +289,10 @@ function SceneCard({
       >
         {mapAsset ? (
           <img src={assetThumbUrl(mapAsset.id)} alt="" />
+        ) : drawn ? (
+          <img className="contain" src={sceneThumbUrl(scene)} alt="" data-testid="scene-drawing" />
         ) : (
-          <span className="muted">{t(drawn ? 'cmp.kind.drawn' : 'cmp.noMap')}</span>
+          <span className="muted">{t('cmp.noMap')}</span>
         )}
       </button>
 

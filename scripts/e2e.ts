@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url'
 import { crc32, deflateSync, inflateSync } from 'node:zlib'
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core'
 import { io as connectSocket } from 'socket.io-client'
+import { readDrawnMap, runDrawing } from './lib/e2e-drawing'
 import { base32Decode, totp } from '../apps/server/src/lib/totp'
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
@@ -237,6 +238,20 @@ async function waitForHttp(url: string, timeoutMs = 20_000): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 120))
   }
   fail(`Server did not become healthy at ${url}`)
+}
+
+/** The old process must be gone before a new one can take its port. */
+async function waitForDown(url: string, timeoutMs = 10_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    try {
+      await fetch(url)
+    } catch {
+      return
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  fail(`The server at ${url} did not stop`)
 }
 
 async function waitFor<T>(
@@ -558,25 +573,29 @@ async function main(): Promise<void> {
   const base = `http://127.0.0.1:${port}`
   const dataDir = mkdtempSync(path.join(tmpdir(), 'vtt-e2e-'))
 
-  const server = spawn('pnpm', ['--filter', '@vtt/server', 'start'], {
-    cwd: repoRoot,
-    env: {
-      ...process.env,
-      // Production mode: the real CSP, cookie and logging paths are what we test.
-      NODE_ENV: 'production',
-      HOST: '127.0.0.1',
-      PORT: String(port),
-      DATA_DIR: dataDir,
-      APP_URL: base,
-      SESSION_SECRET: 'e2e-only-session-secret-value-that-is-long-enough',
-      // Six browsers from one loopback address would trip the per-IP limits.
-      RATE_LIMIT_EXEMPT_LOOPBACK: '1',
-    },
-    // stdout is not read: production logs every request and an unread pipe
-    // would eventually block the server.
-    stdio: ['ignore', 'ignore', 'pipe'],
-  })
-  server.stderr?.on('data', (chunk: Buffer) => process.stderr.write(chunk))
+  const startServer = (): ChildProcess => {
+    const child = spawn('pnpm', ['--filter', '@vtt/server', 'start'], {
+      cwd: repoRoot,
+      env: {
+        ...process.env,
+        // Production mode: the real CSP, cookie and logging paths are what we test.
+        NODE_ENV: 'production',
+        HOST: '127.0.0.1',
+        PORT: String(port),
+        DATA_DIR: dataDir,
+        APP_URL: base,
+        SESSION_SECRET: 'e2e-only-session-secret-value-that-is-long-enough',
+        // Six browsers from one loopback address would trip the per-IP limits.
+        RATE_LIMIT_EXEMPT_LOOPBACK: '1',
+      },
+      // stdout is not read: production logs every request and an unread pipe
+      // would eventually block the server.
+      stdio: ['ignore', 'ignore', 'pipe'],
+    })
+    child.stderr?.on('data', (chunk: Buffer) => process.stderr.write(chunk))
+    return child
+  }
+  let server = startServer()
 
   let browser: Browser | null = null
   const contexts: BrowserContext[] = []
@@ -2573,12 +2592,48 @@ async function main(): Promise<void> {
       '• two-factor: enrolled in the UI; a fresh browser needed the password and a code to sign in',
     )
 
+    /* ------------------------------ map drawing --------------------------- */
+
+    const drawn = await runDrawing({
+      browser,
+      base,
+      gmContext,
+      own: (context) => contexts.push(context),
+      prepare: installTranspileShim,
+      watch: (page, label) => watchConsole(page, label, errors),
+      ready: waitReady,
+      assert,
+      perf: !quick && !skipPerf,
+      screenshots: process.env.E2E_SCREENSHOTS === '0' ? null : path.join(repoRoot, 'docs/assets'),
+    })
+
     /* ------------------------------ console check ------------------------ */
 
     await gmPage.waitForTimeout(300)
     if (errors.length > 0) fail(`browser errors:\n  ${errors.join('\n  ')}`)
 
-    console.log('\n✓ Phase 3–9 acceptance passed')
+    /* ------------------------------ restart ------------------------------- */
+
+    // Last, because every open page notices the server going away.
+    for (const context of contexts) {
+      for (const page of context.pages()) await page.close()
+    }
+    await stopServer(server)
+    await waitForDown(`${base}/api/health`)
+    server = startServer()
+    await waitForHttp(`${base}/api/health`)
+    const after = await gmContext.newPage()
+    await after.goto(`${base}/s/${drawn.sessionId}?debug=1`)
+    await after.locator('.table-status .conn-live').waitFor()
+    await waitReady(after, 'GM after the restart')
+    const restarted = await readDrawnMap(after)
+    assert(
+      JSON.stringify(restarted) === JSON.stringify({ rings: drawn.rings, walls: drawn.walls }),
+      'the drawn map changed across a server restart',
+    )
+    console.log('• the drawn map survived a server restart, floor, walls and doors')
+
+    console.log('\n✓ Phase 3–9 and map drawing acceptance passed')
   } finally {
     for (const context of contexts) await context.close().catch(() => {})
     await browser?.close().catch(() => {})

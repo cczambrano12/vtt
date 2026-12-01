@@ -123,7 +123,7 @@ Rules:
 
 ```
 { rev, scene, tokens[], walls[], lights[], members[], isGm, selfMemberId,
-  recentRolls[], recentChat[], state: { combat, handout } }
+  recentRolls[], recentChat[], state: { combat, handout }, drawing: Drawing | null }
 ```
 
 At v1 scale (≤ 500 tokens, ≤ 2000 segments) a snapshot is a few hundred KB worst case, so
@@ -137,6 +137,7 @@ Every visual system splits into a **synced input** and a **local computation**:
 | System | Synced | Computed locally |
 |---|---|---|
 | Map | asset id, grid calibration | texture decode, tiles, LOD |
+| Drawn map | floor rings (and the walls derived from them) | painting, floor grid, stroke previews |
 | Tokens | position, size, art id, z | sprite, easing, selection ring |
 | Lighting | wall segments, light params, ambient | visibility polygons, blur, compositing |
 | Dice | formula, per-die results, theme | three.js tumble, settle animation |
@@ -154,13 +155,16 @@ deterministic geometry against the same inputs.
 | `stage.ts` | camera, render loop, the single pointer state machine, routing to the pieces below |
 | `layers/map.ts` | map texture (or the 2048 px preview), placeholder |
 | `layers/grid.ts` | cached square/hex grid geometry |
+| `layers/drawing.ts` | a drawn scene: rock, floor rings, the grid on the floor |
 | `layers/walls.ts` | wall strokes (cached) and doors (separate, animated) |
 | `layers/tokens.ts` | token views, art texture LRU, remote drag previews, hit testing |
 | `layers/lighting.ts` | lightmap: per-light meshes, polygon cache, multiply composite, `isLit` |
 | `hud.ts` | screen-space overlay: selection, name plate, measure, wall handles, door toggles, light handles |
 | `walls/editor.ts` | the GM's wall editor, no Pixi: draft, snapping, vertex edits, undo/redo |
 
-The `world` container holds map → grid → walls → tokens, scaled by the camera; the HUD sits on top
+| `draw/editor.ts` | the GM's map drawing tool, no Pixi: strokes, brush, previews waiting for the server |
+
+The `world` container holds map → rock → grid → floor → walls → tokens, scaled by the camera; the HUD sits on top
 unscaled; the lighting overlay (§5) sits between them.
 
 - **Render on demand.** The ticker is stopped. State changes schedule one `requestAnimationFrame`;
@@ -181,6 +185,9 @@ unscaled; the lighting overlay (§5) sits between them.
   events never enter the zustand store.
 - **Walls are optimistic.** The editor applies its own batches at once; the server echo replaces
   them. Edits travel as `walls:batch`, so a split or an undo lands as one patch.
+- **Strokes are not optimistic.** A drawn stroke is sent as a stroke; the server merges it into the
+  floor, derives the walls and answers with one patch, then `map:done`. Until then the client shows
+  a preview. The geometry library (`clipper2-ts`) lives on the server only (doc 07).
 - **What players see.** Players get doors and windows but not plain walls, so the layout of
   unexplored rooms is not drawn for them; doors in the dark are hidden by the lighting layer.
 - **Limits.** DPR is capped at 2, maps over 4096 px load their 2048 px preview, and token art is
@@ -338,7 +345,7 @@ a versioned `hooks` field then — not before.
 | Table render (100 tokens) | 0.4–1.1 ms/frame measured on M1 Pro GPU; 59–60 fps moving-camera sample |
 | Texture memory | < 128 MB (iOS Safari tab kill threshold) |
 | Server RSS | < 300 MB with 8 players |
-| Bundle (initial) | < 350 KB gzip, enforced by `pnpm build`: first paint 98 KB (with both languages' text), table route 267 KB; dice/three lazy-loaded (133 KB) |
+| Bundle (initial) | < 350 KB gzip, enforced by `pnpm build`: first paint 101 KB (with both languages' text), table route 279 KB; dice/three lazy-loaded (133 KB) |
 
 ## 11. Failure modes and behaviour
 
