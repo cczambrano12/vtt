@@ -446,6 +446,7 @@ export class TableStage {
 
   setDrawing(drawing: Drawing | null): void {
     this.drawingLayer.setDrawing(drawing)
+    this.walls.setOutline(drawing?.rings ?? [])
     this.requestRender()
   }
 

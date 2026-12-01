@@ -477,6 +477,7 @@ function TableScreen({
                 <WallPanel
                   editor={wallEditor}
                   state={wallState}
+                  drawn={scene.mapKind === 'drawn'}
                   debug={wallDebug}
                   onDebug={setWallDebug}
                   onToggleDoor={toggleDoor}

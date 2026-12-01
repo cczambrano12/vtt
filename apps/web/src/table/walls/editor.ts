@@ -1,6 +1,7 @@
 import {
   closestPointOnSegment,
   distance,
+  distanceToSegment,
   insertVertex,
   newId,
   removeVertex,
@@ -49,6 +50,10 @@ export type WallEditorOptions = {
 
 /** Screen pixels within which a point snaps to an existing wall vertex. */
 export const VERTEX_SNAP_PX = 12
+/** Screen pixels within which a point snaps onto a drawn map's outline. */
+export const OUTLINE_SNAP_PX = 16
+/** World pixels a grid point may be off the outline and still count as on it. */
+const ON_OUTLINE = 0.5
 /** Screen pixels for grabbing a vertex or segment; larger on touch screens. */
 export const HANDLE_PX = 12
 const HISTORY_LIMIT = 200
@@ -79,6 +84,8 @@ export class WallEditor {
   revision = 0
 
   private grid: GridSpec = { type: 'none', size: 100, offsetX: 0, offsetY: 0 }
+  /** A drawn map's floor outline (closed rings); empty on image maps. */
+  private outline: readonly (readonly [number, number][])[] = []
   private vertexDrag: { wallId: string; index: number; before: Wall } | null = null
   private undoStack: HistoryEntry[] = []
   private redoStack: HistoryEntry[] = []
@@ -104,6 +111,15 @@ export class WallEditor {
 
   setGrid(grid: GridSpec): void {
     this.grid = grid
+  }
+
+  /**
+   * The floor of a drawn map. Points snap to it rather than to the walls made
+   * from it: those have gaps where doors are, and a door must be able to move
+   * along the wall it opens.
+   */
+  setOutline(rings: readonly (readonly [number, number][])[]): void {
+    this.outline = rings
   }
 
   setStyle(style: Partial<WallStyle>): void {
@@ -144,7 +160,8 @@ export class WallEditor {
 
   /**
    * Snaps a world point: to an existing vertex within a few screen pixels
-   * first (so strokes join exactly), then to the grid. `free` skips both.
+   * first (so strokes join exactly), then to a drawn map's outline, then to the
+   * grid. `free` skips all three.
    */
   snap(
     world: Point,
@@ -172,7 +189,36 @@ export class WallEditor {
     // Close a room by snapping back to the draft's first point.
     const first = this.draft?.[0]
     if (first && (this.draft?.length ?? 0) >= 2) consider(first)
-    return best ?? snapWallPoint(world, this.grid)
+    return best ?? this.snapOutline(world, scale) ?? snapWallPoint(world, this.grid)
+  }
+
+  /**
+   * A point on the outline near `world`. Along a straight wall it prefers grid
+   * points, so doors line up with the cells; only on the same segment, or a
+   * curve would jump to wherever it happens to cross the grid.
+   */
+  private snapOutline(world: Point, scale: number): Point | null {
+    let bestDistance = (OUTLINE_SNAP_PX * this.handleScale) / scale
+    let best: { point: Point; a: Point; b: Point } | null = null
+    for (const ring of this.outline) {
+      for (let index = 0; index < ring.length; index++) {
+        const from = ring[index]!
+        const to = ring[(index + 1) % ring.length]!
+        const a = { x: from[0], y: from[1] }
+        const b = { x: to[0], y: to[1] }
+        const point = closestPointOnSegment(world, a, b)
+        const d = distance(world, point)
+        if (d > bestDistance) continue
+        bestDistance = d
+        best = { point, a, b }
+      }
+    }
+    if (!best) return null
+    const onGrid = snapWallPoint(world, this.grid)
+    if (this.grid.type !== 'none' && distanceToSegment(onGrid, best.a, best.b) <= ON_OUTLINE) {
+      return onGrid
+    }
+    return { x: round(best.point.x), y: round(best.point.y) }
   }
 
   setHover(world: Point | null, scale: number, free = false): void {
@@ -185,6 +231,7 @@ export class WallEditor {
   /**
    * What is under the pointer. The selected stroke's vertex and insert handles
    * win, then any segment. Coordinates are world; radii are screen pixels.
+   * Walls of a drawing cannot be hit: they change when the drawing does.
    */
   hitTest(world: Point, scale: number): WallHit | null {
     const radius = (HANDLE_PX * this.handleScale) / scale
@@ -209,6 +256,7 @@ export class WallEditor {
     let best: WallHit | null = null
     let bestDistance = radius
     for (const wall of this.walls.values()) {
+      if (wall.source === 'drawing') continue
       for (let index = 1; index < wall.points.length; index++) {
         const a = asPoint(wall.points[index - 1]!)
         const b = asPoint(wall.points[index]!)
@@ -448,10 +496,7 @@ export class WallEditor {
         : { ...wall, id: newId('wal'), points: piece, createdAt: now },
     )
     this.selectedId = wall.id
-    this.record(
-      { put, del: [] },
-      { put: [wall], del: put.slice(1).map((piece) => piece.id) },
-    )
+    this.record({ put, del: [] }, { put: [wall], del: put.slice(1).map((piece) => piece.id) })
     return true
   }
 

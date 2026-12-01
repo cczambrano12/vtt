@@ -167,7 +167,9 @@ blocking light and movement. So doors, windows and one-way walls **cut** the con
   deleting the room behind it.
 - Adding, moving, restyling or deleting such a stroke re-derives in the **same patch**. Deleting a
   door closes the wall again.
-- `WallEditor.snap` also snaps to the nearest point of a contour segment for these kinds.
+- `WallEditor.snap` also snaps to the floor outline (not the derived walls, which have gaps where
+  doors are), preferring an outline point that is on the grid. For every kind of stroke, so a manual
+  divider wall meets a curved wall exactly too.
 - A door whose wall has been carved or filled away is kept, not deleted; the GM sees it and decides.
 
 Derived walls are read-only in the Walls tool (not selectable). Manual walls are never touched by
@@ -231,7 +233,7 @@ Carve/Fill and undo. *First usable milestone: requirements 1–3 for rectangles.
 
 **Phase 4 · Circle brush (done).** Slider, hover outline, stamp and sweep, touch behaviour.
 
-**Phase 5 · Doors.** Snapping to the contour and read-only derived walls in the Walls tool. (Contour
+**Phase 5 · Doors (done).** Snapping to the contour and read-only derived walls in the Walls tool. (Contour
 cutting, re-derivation and the server's refusal to edit derived walls came with Phases 1–2.)
 
 **Phase 6 · Finish.** Join token on floor, scene-card thumbnail (SVG from the rings), E2E, docs

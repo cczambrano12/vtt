@@ -1,4 +1,4 @@
-import type { Wall, WallCreate } from '@vtt/shared'
+import { distanceToSegment, type Wall, type WallCreate } from '@vtt/shared'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { WallEditor } from '../src/table/walls/editor'
 
@@ -116,6 +116,159 @@ describe('WallEditor drafting', () => {
     expect(h.editor.cancel()).toBe(true)
     expect(h.editor.draft).toBeNull()
     expect(h.editor.cancel()).toBe(false)
+  })
+})
+
+describe('WallEditor on a drawn map', () => {
+  let h: ReturnType<typeof harness>
+  // A room whose top wall lies on the grid, and a round cave below it.
+  const room: [number, number][] = [
+    [100, 100],
+    [500, 100],
+    [500, 400],
+    [100, 400],
+  ]
+  const cave = Array.from({ length: 40 }, (_, i): [number, number] => {
+    const angle = (i / 40) * Math.PI * 2
+    return [300 + 150 * Math.cos(angle), 800 + 150 * Math.sin(angle)]
+  })
+  const derived = (id: string, points: [number, number][]): Wall => ({
+    id,
+    sceneId: 'scn_test',
+    points,
+    kind: 'wall',
+    open: false,
+    blocksLight: true,
+    blocksMove: true,
+    secret: false,
+    source: 'drawing',
+    createdAt: 1,
+  })
+  const offRing = (point: { x: number; y: number }, ring: [number, number][]) =>
+    Math.min(
+      ...ring.map((a, i) => {
+        const b = ring[(i + 1) % ring.length]!
+        return distanceToSegment(point, { x: a[0], y: a[1] }, { x: b[0], y: b[1] })
+      }),
+    )
+
+  beforeEach(() => {
+    h = harness()
+    h.server.set('wal_room', derived('wal_room', [...room, room[0]!]))
+    h.editor.setOutline([room, cave])
+    h.echo()
+  })
+
+  it('cannot select, grab or delete the walls of the drawing', () => {
+    expect(h.editor.hitTest({ x: 300, y: 101 }, SCALE)).toBeNull()
+    expect(h.editor.hitTest({ x: 100, y: 100 }, SCALE)).toBeNull()
+    h.editor.tap({ x: 300, y: 100 }, SCALE)
+    expect(h.editor.selectedId).toBeNull()
+    // The tap starts a stroke on the wall instead: that is how a door is placed.
+    expect(h.editor.draft).toEqual([{ x: 300, y: 100 }])
+    h.editor.cancel()
+    expect(h.editor.deleteSelected()).toBe(false)
+    expect(h.batches).toEqual([])
+  })
+
+  it('still selects the GM’s own walls on top of them', () => {
+    h.server.set('wal_door', {
+      ...derived('wal_door', [
+        [200, 100],
+        [300, 100],
+      ]),
+      kind: 'door',
+      source: 'manual',
+    })
+    h.echo()
+    h.editor.tap({ x: 250, y: 101 }, SCALE)
+    expect(h.editor.selectedId).toBe('wal_door')
+  })
+
+  it('snaps doors in straight walls to the wall and the grid', () => {
+    expect(h.editor.snap({ x: 208, y: 109 }, SCALE)).toEqual({ x: 200, y: 100 })
+    expect(h.editor.snap({ x: 338, y: 93 }, SCALE)).toEqual({ x: 350, y: 100 })
+  })
+
+  it('snaps to curved walls, where the grid has no points', () => {
+    for (const angle of [0.3, 0.8, 1.9, 3.3, 5]) {
+      const world = { x: 300 + 141 * Math.cos(angle), y: 800 + 141 * Math.sin(angle) }
+      const snapped = h.editor.snap(world, SCALE)
+      expect(offRing(snapped, cave)).toBeLessThan(0.02)
+      expect(Math.hypot(snapped.x - world.x, snapped.y - world.y)).toBeLessThan(16)
+    }
+  })
+
+  it('does not slide along a curve to where it happens to cross the grid', () => {
+    // (150, 800) is on both the cave and the half-cell grid, 25 px further on.
+    const snapped = h.editor.snap({ x: 160.8, y: 777.8 }, SCALE)
+    expect(snapped.y).toBeLessThan(785)
+  })
+
+  it('snaps to walls that are off the grid', () => {
+    h.editor.setOutline([
+      [
+        [111, 613],
+        [577, 613],
+        [577, 900],
+        [111, 900],
+      ],
+    ])
+    expect(h.editor.snap({ x: 333, y: 620 }, SCALE)).toEqual({ x: 333, y: 613 })
+    // The left wall is the one that closes the ring.
+    expect(h.editor.snap({ x: 118, y: 700 }, SCALE)).toEqual({ x: 111, y: 700 })
+  })
+
+  it('leaves the grid alone away from walls, and everything alone with Alt', () => {
+    expect(h.editor.snap({ x: 308, y: 260 }, SCALE)).toEqual({ x: 300, y: 250 })
+    expect(h.editor.snap({ x: 208, y: 109 }, SCALE, true)).toEqual({ x: 208, y: 109 })
+    h.editor.setOutline([])
+    expect(h.editor.snap({ x: 435, y: 810 }, SCALE)).toEqual({ x: 450, y: 800 })
+  })
+
+  it('slides a door along the wall it has already cut open', () => {
+    // The server removed the stretch under the door from the derived wall.
+    h.server.set(
+      'wal_room',
+      derived('wal_room', [
+        [300, 100],
+        [500, 100],
+        [500, 400],
+        [100, 400],
+        [100, 100],
+        [200, 100],
+      ]),
+    )
+    h.server.set('wal_door', {
+      ...derived('wal_door', [
+        [200, 100],
+        [300, 100],
+      ]),
+      kind: 'door',
+      source: 'manual',
+    })
+    h.echo()
+    h.editor.tap({ x: 250, y: 100 }, SCALE)
+    h.editor.beginVertexDrag('wal_door', 1)
+    h.editor.dragVertexTo({ x: 256, y: 110 }, SCALE)
+    h.editor.endVertexDrag()
+    expect(h.batches.at(-1)!.put[0]!.points).toEqual([
+      [200, 100],
+      [250, 100],
+    ])
+  })
+
+  it('never sends a wall of the drawing to the server', () => {
+    h.editor.setStyle({ kind: 'door' })
+    h.editor.tap({ x: 200, y: 100 }, SCALE)
+    h.editor.tap({ x: 300, y: 100 }, SCALE)
+    h.editor.finish()
+    h.echo()
+    h.editor.undo()
+    h.editor.redo()
+    const touched = h.batches.flatMap((batch) => [...batch.del, ...batch.put.map((w) => w.id)])
+    expect(touched).toHaveLength(3)
+    expect(touched).not.toContain('wal_room')
   })
 })
 

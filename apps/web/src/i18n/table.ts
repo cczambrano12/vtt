@@ -168,6 +168,10 @@ export const table = {
   'walls.openBtn': m('Open', 'Abrir'),
   'walls.closeBtn': m('Close', 'Cerrar'),
   'walls.debug': m('Show segments and normals', 'Mostrar segmentos y normales'),
+  'walls.drawnHelp': m(
+    'The walls of the drawing follow the floor and cannot be selected here. Points snap to them, so a door placed between two of them (or along one) fits exactly.',
+    'Los muros del dibujo siguen el suelo y no se pueden seleccionar aquí. Los puntos se ajustan a ellos, así que una puerta entre dos muros (o sobre uno) encaja exactamente.',
+  ),
   'walls.help': m(
     'Tap to place points; double-tap, Enter or Finish ends the stroke. Tap the first point to close a room. Points snap to the grid and to existing walls (hold Alt for free placement). Shift-click a wall’s point to start a new wall from it. Tap a wall to select it, drag its handles to edit, tap a + to add a point. Long-press or right-click a wall for more, such as deleting just the segment under the pointer.',
     'Toca para colocar puntos; doble toque, Intro o Terminar acaba el trazo. Toca el primer punto para cerrar una sala. Los puntos se ajustan a la cuadrícula y a los muros existentes (mantén Alt para colocarlos libremente). Mayús + clic en un punto de un muro empieza un muro nuevo desde ahí. Toca un muro para seleccionarlo, arrastra sus tiradores para editarlo, toca un + para añadir un punto. Mantén pulsado o haz clic derecho en un muro para más opciones, como borrar solo el tramo bajo el puntero.',

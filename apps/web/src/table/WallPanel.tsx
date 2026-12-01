@@ -13,6 +13,8 @@ const KINDS: { kind: WallKind }[] = [
 export type WallPanelProps = {
   editor: WallEditor | null
   state: WallEditorState
+  /** The scene is a drawn map, whose own walls cannot be edited here. */
+  drawn: boolean
   debug: boolean
   onDebug: (on: boolean) => void
   onToggleDoor: (wall: Wall) => void
@@ -23,7 +25,7 @@ export type WallPanelProps = {
  * keyboard or the context menu; the panel is what makes it work on a tablet,
  * where there is no Enter key and no right-click.
  */
-export function WallPanel({ editor, state, debug, onDebug, onToggleDoor }: WallPanelProps) {
+export function WallPanel({ editor, state, drawn, debug, onDebug, onToggleDoor }: WallPanelProps) {
   const t = useT()
   const selected = state.selected
   const style = selected ?? state.style
@@ -161,6 +163,7 @@ export function WallPanel({ editor, state, debug, onDebug, onToggleDoor }: WallP
         {t('walls.debug')}
       </label>
 
+      {drawn && <p className="muted small">{t('walls.drawnHelp')}</p>}
       <p className="muted small">{t('walls.help')}</p>
     </section>
   )
