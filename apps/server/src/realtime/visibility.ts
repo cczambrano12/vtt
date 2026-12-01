@@ -85,6 +85,7 @@ export class VisibilityTracker {
       size: scene.gridSize,
       offsetX: scene.offsetX,
       offsetY: scene.offsetY,
+      orientation: scene.hexOrientation,
     }
     const visible = new Set<string>()
     for (const token of tokens) {

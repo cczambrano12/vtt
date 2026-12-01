@@ -86,6 +86,7 @@ export function toScene(row: SceneRow): Scene {
     sort: row.sort,
     mapAssetId: row.mapAssetId,
     gridType: row.gridType as Scene['gridType'],
+    hexOrientation: row.hexOrientation === 'flat' ? 'flat' : 'pointy',
     gridSize: row.gridSize,
     offsetX: row.offsetX,
     offsetY: row.offsetY,

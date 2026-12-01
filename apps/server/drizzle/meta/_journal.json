@@ -71,6 +71,13 @@
       "when": 1795708653879,
       "tag": "0009_mushy_gravity",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1795979277019,
+      "tag": "0010_last_arachne",
+      "breakpoints": true
     }
   ]
 }

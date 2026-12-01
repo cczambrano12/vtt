@@ -252,6 +252,34 @@ describe('Phase 9: server-side fog, combat, chat, handouts, recap', () => {
       expect(sceneOf(await square).revealedHexes).toEqual([])
     })
 
+    it('turns hexes flat-top, keeps it through other edits, and forgets revealed cells', async () => {
+      const gm = await open({ cookie })
+      const scenePatch = () => patchWhere(gm.socket, (p) => p.ops.some((op) => op.coll === 'scene'))
+
+      let next = scenePatch()
+      gm.socket.emit('scene:update', { patch: { gridType: 'hex' } })
+      expect(sceneOf(await next).hexOrientation).toBe('pointy')
+      next = scenePatch()
+      gm.socket.emit('fog:hex', { col: 3, row: 3, revealed: true })
+      expect(sceneOf(await next).revealedHexes).toEqual([[3, 3]])
+
+      next = scenePatch()
+      gm.socket.emit('scene:update', { patch: { hexOrientation: 'flat' } })
+      const flat = sceneOf(await next)
+      expect(flat.hexOrientation).toBe('flat')
+      expect(flat.revealedHexes).toEqual([])
+
+      // A patch that leaves the orientation out must not reset it.
+      next = scenePatch()
+      gm.socket.emit('scene:update', { patch: { ambientLight: 0 } })
+      expect(sceneOf(await next).hexOrientation).toBe('flat')
+
+      // Back to the square grid for the rest of the suite.
+      next = scenePatch()
+      gm.socket.emit('scene:update', { patch: { gridType: 'square', hexOrientation: 'pointy' } })
+      await next
+    })
+
     it('sends everything once the scene is lit', async () => {
       const gm = await open({ cookie })
       const ara = await open({ token: tokens[0] })

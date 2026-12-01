@@ -544,6 +544,7 @@ function GridPanel({
 }) {
   const t = useT()
   const [gridType, setGridType] = useState(scene.gridType)
+  const [orientation, setOrientation] = useState(scene.hexOrientation)
   const [gridSize, setGridSize] = useState(String(Math.round(scene.gridSize)))
   const [offsetX, setOffsetX] = useState(String(Math.round(scene.offsetX)))
   const [offsetY, setOffsetY] = useState(String(Math.round(scene.offsetY)))
@@ -552,6 +553,7 @@ function GridPanel({
 
   useEffect(() => {
     setGridType(scene.gridType)
+    setOrientation(scene.hexOrientation)
     setGridSize(String(Math.round(scene.gridSize)))
     setOffsetX(String(Math.round(scene.offsetX)))
     setOffsetY(String(Math.round(scene.offsetY)))
@@ -560,6 +562,7 @@ function GridPanel({
   }, [
     scene.id,
     scene.gridType,
+    scene.hexOrientation,
     scene.gridSize,
     scene.offsetX,
     scene.offsetY,
@@ -571,6 +574,7 @@ function GridPanel({
     mutationFn: () =>
       updateScene(scene.id, {
         gridType,
+        hexOrientation: orientation,
         gridSize: Number(gridSize),
         offsetX: Number(offsetX),
         offsetY: Number(offsetY),
@@ -593,6 +597,7 @@ function GridPanel({
     }
     onPreview({
       type: gridType,
+      orientation,
       size: Math.max(1, number(gridSize, scene.gridSize)),
       offsetX: number(offsetX, 0),
       offsetY: number(offsetY, 0),
@@ -602,6 +607,7 @@ function GridPanel({
   }, [
     open,
     gridType,
+    orientation,
     gridSize,
     offsetX,
     offsetY,
@@ -656,7 +662,10 @@ function GridPanel({
     setWidth(String(round2((natural.w * percent) / 100)))
     setHeight(String(round2((natural.h * percent) / 100)))
   }
-  const pitch = gridType === 'hex' ? cell * HEX_WIDTH : cell
+  // Horizontal distance between neighbouring columns: pointy-top hexes sit
+  // side by side, flat-top columns interlock at three quarters of a hex.
+  const pitch =
+    gridType !== 'hex' ? cell : orientation === 'flat' ? cell * 1.5 : cell * HEX_WIDTH
   const fitCells = () => {
     const count = Number(cellsAcross)
     if (!natural || !(count > 0)) return
@@ -686,7 +695,7 @@ function GridPanel({
         <p className="muted small">
           {gridType === 'none'
             ? t('grid.hidden')
-            : `${t(`grid.opt.${scene.gridType}`)} · ${t('grid.cells', { n: Math.round(scene.gridSize) })}`}
+            : `${t(`grid.opt.${scene.gridType}`)}${scene.gridType === 'hex' ? ` (${t(`grid.orient.${scene.hexOrientation}`).toLowerCase()})` : ''} · ${t('grid.cells', { n: Math.round(scene.gridSize) })}`}
         </p>
       </section>
     )
@@ -717,6 +726,17 @@ function GridPanel({
           <option value="hex">{t('grid.opt.hex')}</option>
           <option value="none">{t('grid.opt.none')}</option>
         </select>
+        {gridType === 'hex' && (
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setOrientation(orientation === 'flat' ? 'pointy' : 'flat')}
+            title={t('grid.rotateHint')}
+            data-testid="grid-rotate"
+          >
+            {t('grid.rotate')} · {t(`grid.orient.${orientation}`)}
+          </button>
+        )}
       </div>
       <NudgeField
         label={t('grid.cell')}

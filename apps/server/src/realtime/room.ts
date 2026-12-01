@@ -361,6 +361,7 @@ export class SessionRoom {
         sort: scene.sort,
         mapAssetId: scene.mapAssetId,
         gridType: scene.gridType,
+        hexOrientation: scene.hexOrientation,
         gridSize: scene.gridSize,
         offsetX: scene.offsetX,
         offsetY: scene.offsetY,

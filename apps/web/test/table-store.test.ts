@@ -12,6 +12,7 @@ const scene = (overrides: Partial<Scene> = {}): Scene => ({
   mapAssetId: null,
   gridType: 'square',
   gridSize: 100,
+  hexOrientation: 'pointy',
   offsetX: 0,
   offsetY: 0,
   width: 3000,

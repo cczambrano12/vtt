@@ -197,7 +197,7 @@ export class LightingLayer {
    * patches replace the array, so an unchanged reference means no change.
    */
   setRevealed(cells: readonly HexCell[], grid: GridSpec): void {
-    const gridKey = `${grid.type}|${grid.size}|${grid.offsetX}|${grid.offsetY}`
+    const gridKey = `${grid.type}|${grid.orientation}|${grid.size}|${grid.offsetX}|${grid.offsetY}`
     if (cells === this.revealedCells && gridKey === this.revealedGrid) return
     this.revealedCells = cells
     this.revealedGrid = gridKey
@@ -209,7 +209,7 @@ export class LightingLayer {
     if (!hex || cells.length === 0) return
     for (const [col, row] of cells) {
       // A hair larger than the cell so neighbouring cells leave no seam.
-      const corners = hexCorners(hexCenter(col, row, grid), grid.size + 0.5)
+      const corners = hexCorners(hexCenter(col, row, grid), grid.size + 0.5, grid.orientation)
       graphics.poly(corners.flatMap((point) => [point.x, point.y])).fill({ color: 0xffffff })
     }
   }

@@ -3,7 +3,7 @@
  * cheap to unit test and safe to run on both sides of the wire.
  */
 
-import type { GridType, Point } from './entities'
+import type { GridType, HexOrientation, Point } from './entities'
 
 export type GridSpec = {
   type: GridType
@@ -11,6 +11,8 @@ export type GridSpec = {
   size: number
   offsetX: number
   offsetY: number
+  /** Hex grids only; pointy-top when absent. */
+  orientation?: HexOrientation
 }
 
 export const clamp = (value: number, min: number, max: number): number =>
@@ -70,21 +72,30 @@ export function snapToVertex(point: Point, grid: GridSpec): Point {
 
 /**
  * Pointy-top hexes: a vertex points up. `size` is the circumradius (centre to
- * vertex), so the hex is `sqrt(3)·size` wide and `2·size` tall. Odd rows are
- * shifted half a hex to the right, which is the common tabletop layout.
+ * vertex), so the hex is `sqrt(3)·size` wide and `2·size` tall. Each row is
+ * shifted half a hex to the right of the one above.
+ *
+ * Flat-top hexes (an edge up) are the same layout mirrored across the
+ * diagonal: x and y swap, so `sqrt(3)·size` tall, `2·size` wide, and each
+ * column sits half a hex below the one to its left. The pitch between
+ * neighbouring centres is `sqrt(3)·size` either way.
  */
 export const HEX_WIDTH = Math.sqrt(3)
 
+const isFlat = (grid: Pick<GridSpec, 'orientation'>): boolean => grid.orientation === 'flat'
+
 export function hexCenter(col: number, row: number, grid: GridSpec): Point {
-  return {
-    x: grid.offsetX + grid.size * HEX_WIDTH * (col + row / 2),
-    y: grid.offsetY + grid.size * 1.5 * row,
-  }
+  const across = grid.size * HEX_WIDTH * (col + row / 2)
+  const down = grid.size * 1.5 * row
+  return isFlat(grid)
+    ? { x: grid.offsetX + down, y: grid.offsetY + across }
+    : { x: grid.offsetX + across, y: grid.offsetY + down }
 }
 
 export function worldToHex(point: Point, grid: GridSpec): { col: number; row: number } {
-  const x = (point.x - grid.offsetX) / grid.size
-  const y = (point.y - grid.offsetY) / grid.size
+  const dx = (point.x - grid.offsetX) / grid.size
+  const dy = (point.y - grid.offsetY) / grid.size
+  const [x, y] = isFlat(grid) ? [dy, dx] : [dx, dy]
   const q = (HEX_WIDTH / 3) * x - y / 3
   const r = (2 / 3) * y
   return roundHex(q, r)
@@ -106,7 +117,8 @@ function roundHex(q: number, r: number): { col: number; row: number } {
   else if (dy > dz) ry = -rx - rz
   else rz = -rx - ry
 
-  return { col: rx, row: rz }
+  // `+ 0` turns the -0 that `-ry - rz` can produce into 0.
+  return { col: rx + 0, row: rz + 0 }
 }
 
 export function nearestHexCenter(point: Point, grid: GridSpec): Point {
@@ -116,6 +128,7 @@ export function nearestHexCenter(point: Point, grid: GridSpec): Point {
 
 type Calibration = {
   gridType: string
+  hexOrientation?: string
   gridSize: number
   offsetX: number
   offsetY: number
@@ -129,6 +142,7 @@ type Calibration = {
  */
 export const recalibrated = (before: Calibration, after: Calibration): boolean =>
   before.gridType !== after.gridType ||
+  (before.hexOrientation ?? 'pointy') !== (after.hexOrientation ?? 'pointy') ||
   before.gridSize !== after.gridSize ||
   before.offsetX !== after.offsetX ||
   before.offsetY !== after.offsetY ||
@@ -148,11 +162,16 @@ export function inRevealedHex(
   return revealed.has(hexKey(col, row))
 }
 
-/** Corner points of a pointy-top hex, useful for drawing. */
-export function hexCorners(center: Point, size: number): Point[] {
+/** Corner points of a hex, useful for drawing. Pointy-top starts at the top corner. */
+export function hexCorners(
+  center: Point,
+  size: number,
+  orientation: HexOrientation = 'pointy',
+): Point[] {
+  const start = orientation === 'flat' ? 0 : -Math.PI / 2
   const points: Point[] = []
   for (let i = 0; i < 6; i++) {
-    const angle = (Math.PI / 3) * i - Math.PI / 2
+    const angle = (Math.PI / 3) * i + start
     points.push({ x: center.x + Math.cos(angle) * size, y: center.y + Math.sin(angle) * size })
   }
   return points
@@ -204,7 +223,7 @@ export function snapWallPoint(point: Point, grid: GridSpec): Point {
   const center = nearestHexCenter(point, grid)
   let best = center
   let bestDistance = distance(point, center)
-  for (const corner of hexCorners(center, grid.size)) {
+  for (const corner of hexCorners(center, grid.size, grid.orientation)) {
     const d = distance(point, corner)
     if (d < bestDistance) {
       best = corner

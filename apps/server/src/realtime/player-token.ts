@@ -39,6 +39,7 @@ export function spawnPlayerToken(
     size: scene.gridSize,
     offsetX: scene.offsetX,
     offsetY: scene.offsetY,
+    orientation: scene.hexOrientation,
   }
   const size = tokenSizeForCells(1, scene.gridSize)
   const spot = freeSpot(scene, grid, existing)

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { Asset, Campaign, GridType, Member, Scene, Session } from './entities'
+import { Asset, Campaign, GridType, HexOrientation, Member, Scene, Session } from './entities'
 
 /**
  * HTTP request/response contracts. These mirror `docs/03-data-model.md` and are
@@ -56,6 +56,7 @@ export const SceneUpdateInput = z.object({
   name: z.string().min(1).max(120).optional(),
   sort: z.number().int().optional(),
   gridType: GridType.optional(),
+  hexOrientation: HexOrientation.optional(),
   gridSize: z.number().positive().max(2000).optional(),
   offsetX: z.number().min(-100_000).max(100_000).optional(),
   offsetY: z.number().min(-100_000).max(100_000).optional(),

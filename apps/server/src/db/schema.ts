@@ -48,6 +48,7 @@ export const scenes = sqliteTable(
     sort: integer('sort').notNull().default(0),
     mapAssetId: text('map_asset_id').references(() => assets.id, { onDelete: 'set null' }),
     gridType: text('grid_type').notNull().default('square'),
+    hexOrientation: text('hex_orientation').notNull().default('pointy'),
     gridSize: real('grid_size').notNull().default(100),
     offsetX: real('offset_x').notNull().default(0),
     offsetY: real('offset_y').notNull().default(0),

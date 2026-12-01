@@ -1,4 +1,4 @@
-import { hexCenter, hexCorners, HEX_WIDTH, type GridSpec, type Scene } from '@vtt/shared'
+import { hexCenter, hexCorners, HEX_WIDTH, type GridSpec, type Point, type Scene } from '@vtt/shared'
 import { Graphics } from 'pixi.js'
 
 export function gridSpecOf(scene: Scene | null): GridSpec {
@@ -7,6 +7,7 @@ export function gridSpecOf(scene: Scene | null): GridSpec {
     size: scene?.gridSize ?? 100,
     offsetX: scene?.offsetX ?? 0,
     offsetY: scene?.offsetY ?? 0,
+    orientation: scene?.hexOrientation ?? 'pointy',
   }
 }
 
@@ -67,6 +68,7 @@ export class GridLayer {
       scene?.width ?? 0,
       scene?.height ?? 0,
       spec.type,
+      spec.orientation,
       scene?.gridSize ?? 0,
       spec.offsetX,
       spec.offsetY,
@@ -146,23 +148,32 @@ function drawHex(
   scale: number,
   style: Style,
 ): void {
+  // Flat-top is pointy-top mirrored across the diagonal: walk the rows in
+  // that mirrored space, then swap x and y back when drawing.
+  const flat = spec.orientation === 'flat'
+  const [w, h] = flat ? [height, width] : [width, height]
+  const local: GridSpec = flat
+    ? { ...spec, offsetX: spec.offsetY, offsetY: spec.offsetX, orientation: 'pointy' }
+    : spec
+  const out = flat ? (p: Point) => ({ x: p.y, y: p.x }) : (p: Point) => p
+
   const hexWidth = spec.size * HEX_WIDTH
   const rowStep = spec.size * 1.5
   if (hexWidth * scale < style.minSpacing + 2) return
 
-  const rows = Math.ceil((height - spec.offsetY) / rowStep) + 1
-  if (rows * (Math.ceil(width / hexWidth) + 2) > 24_000) return
+  const rows = Math.ceil((h - local.offsetY) / rowStep) + 1
+  if (rows * (Math.ceil(w / hexWidth) + 2) > 24_000) return
   let drawn = 0
 
   for (let row = -1; row <= rows; row++) {
     const rowOffset = (row / 2) * hexWidth
-    const startCol = Math.floor((0 - spec.offsetX - rowOffset) / hexWidth) - 1
-    const endCol = Math.ceil((width - spec.offsetX - rowOffset) / hexWidth) + 1
+    const startCol = Math.floor((0 - local.offsetX - rowOffset) / hexWidth) - 1
+    const endCol = Math.ceil((w - local.offsetX - rowOffset) / hexWidth) + 1
     for (let col = startCol; col <= endCol; col++) {
-      const center = hexCenter(col, row, spec)
-      if (center.x < -hexWidth || center.x > width + hexWidth) continue
-      if (center.y < -spec.size || center.y > height + spec.size) continue
-      const corners = hexCorners(center, spec.size)
+      const center = hexCenter(col, row, local)
+      if (center.x < -hexWidth || center.x > w + hexWidth) continue
+      if (center.y < -spec.size || center.y > h + spec.size) continue
+      const corners = hexCorners(center, spec.size).map(out)
       const first = corners[0]
       if (!first) continue
       g.moveTo(first.x, first.y)
@@ -197,7 +208,7 @@ function drawAnchor(
   if (spec.type === 'none' || !(spec.size > 0)) return
 
   if (spec.type === 'hex') {
-    const corners = hexCorners(hexCenter(0, 0, spec), spec.size)
+    const corners = hexCorners(hexCenter(0, 0, spec), spec.size, spec.orientation)
     const first = corners[0]
     if (!first) return
     g.moveTo(first.x, first.y)

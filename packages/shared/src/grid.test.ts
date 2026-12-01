@@ -98,6 +98,34 @@ describe('hex grid', () => {
     expect(corners[0]).toEqual({ x: 500, y: 300 })
   })
 
+  it('lays flat-top hexes out in columns, each half a hex lower', () => {
+    const flat: GridSpec = { ...hex, orientation: 'flat' }
+    expect(hexCenter(0, 0, flat)).toEqual({ x: 40, y: 60 })
+    const next = hexCenter(0, 1, flat)
+    expect(next.x - 40).toBeCloseTo(150)
+    expect(next.y - 60).toBeCloseTo((Math.sqrt(3) * 100) / 2)
+    for (let col = -3; col <= 3; col++) {
+      for (let row = -3; row <= 3; row++) {
+        expect(worldToHex(hexCenter(col, row, flat), flat)).toEqual({ col, row })
+      }
+    }
+  })
+
+  it('draws flat-top corners with an edge on top', () => {
+    const corners = hexCorners({ x: 500, y: 400 }, 100, 'flat')
+    expect(corners[0]).toEqual({ x: 600, y: 400 })
+    // The two top corners share a y: a flat edge.
+    const top = corners.filter((corner) => corner.y < 400)
+    expect(top).toHaveLength(2)
+    expect(top[0]!.y).toBeCloseTo(top[1]!.y)
+  })
+
+  it('treats a change of orientation as a recalibration', () => {
+    const base = { gridType: 'hex', gridSize: 60, offsetX: 0, offsetY: 0, width: 10, height: 10 }
+    expect(recalibrated(base, { ...base, hexOrientation: 'pointy' })).toBe(false)
+    expect(recalibrated(base, { ...base, hexOrientation: 'flat' })).toBe(true)
+  })
+
   it('keeps square snapping unchanged', () => {
     expect(snapPoint({ x: 321, y: 287 }, grid, 'cell')).toEqual({ x: 350, y: 250 })
   })

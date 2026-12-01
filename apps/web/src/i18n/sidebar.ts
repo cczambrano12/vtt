@@ -79,6 +79,13 @@ export const sidebar = {
   'grid.opt.square': m('Square', 'Cuadrada'),
   'grid.opt.hex': m('Hex', 'Hexagonal'),
   'grid.opt.none': m('No grid', 'Sin cuadrícula'),
+  'grid.rotate': m('⟳ Rotate', '⟳ Girar'),
+  'grid.rotateHint': m(
+    'Turn the hexes between pointy-top (a corner up) and flat-top (an edge up). Revealed cells are cleared when applied.',
+    'Gira los hexágonos entre punta arriba (un vértice arriba) y lado arriba (una arista arriba). Al aplicar se borran las celdas reveladas.',
+  ),
+  'grid.orient.pointy': m('Pointy top', 'Punta arriba'),
+  'grid.orient.flat': m('Flat top', 'Lado arriba'),
   'grid.cell': m('Cell', 'Celda'),
   'grid.cellLabel': m('Cell size in pixels', 'Tamaño de celda en píxeles'),
   'grid.offsetX': m('Offset X', 'Desfase X'),

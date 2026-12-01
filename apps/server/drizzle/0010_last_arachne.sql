@@ -1,0 +1,1 @@
+ALTER TABLE `scenes` ADD `hex_orientation` text DEFAULT 'pointy' NOT NULL;

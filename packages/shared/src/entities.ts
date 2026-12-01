@@ -11,6 +11,9 @@ export type Role = z.infer<typeof Role>
 
 export const GridType = z.enum(['square', 'hex', 'none'])
 export type GridType = z.infer<typeof GridType>
+/** Pointy-top hexes have a corner up; flat-top hexes have an edge up. */
+export const HexOrientation = z.enum(['pointy', 'flat'])
+export type HexOrientation = z.infer<typeof HexOrientation>
 export const TokenKind = z.enum(['pc', 'npc', 'monster', 'object'])
 export const WallKind = z.enum(['wall', 'door', 'window', 'oneWay'])
 export const AssetKind = z.enum(['map', 'token', 'handout'])
@@ -43,6 +46,8 @@ export const Scene = z.object({
   gridType: GridType,
   /** Pixels per cell. */
   gridSize: z.number().positive(),
+  /** Only used by hex grids. */
+  hexOrientation: HexOrientation.default('pointy'),
   offsetX: z.number(),
   offsetY: z.number(),
   /** World size in pixels. */
@@ -66,7 +71,10 @@ export const ScenePatch = Scene.omit({
   campaignId: true,
   revealedHexes: true,
   createdAt: true,
-}).partial()
+})
+  .partial()
+  // Without this the default would turn every patch that omits it into 'pointy'.
+  .extend({ hexOrientation: HexOrientation.optional() })
 export type ScenePatch = z.infer<typeof ScenePatch>
 
 export const Asset = z.object({

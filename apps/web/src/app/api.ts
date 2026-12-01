@@ -132,6 +132,7 @@ export const updateScene = (
     name: string
     sort: number
     gridType: 'square' | 'hex' | 'none'
+    hexOrientation: 'pointy' | 'flat'
     gridSize: number
     offsetX: number
     offsetY: number
