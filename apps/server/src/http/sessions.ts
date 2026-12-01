@@ -1,6 +1,7 @@
 import {
   CreateInviteInput,
   CreateSessionInput,
+  SwitchSceneInput,
   newId,
   type SessionCreated,
   type SessionDetail,
@@ -13,6 +14,7 @@ import { db } from '../db/client'
 import { toScene, toSession } from '../db/mappers'
 import { campaigns, invites, scenes, sessions } from '../db/schema'
 import { closeSessionRoom } from '../realtime/registry'
+import { switchScene } from '../realtime/switch-scene'
 import { AppError } from './errors'
 
 type SessionRow = typeof sessions.$inferSelect
@@ -80,6 +82,7 @@ export const sessionRoutes: FastifyPluginAsync = async (app) => {
         campaignId,
         sceneId: scene.id,
         state: {},
+        sceneStates: {},
         status: 'live',
         rev: 0,
         createdAt: now,
@@ -129,6 +132,19 @@ export const sessionRoutes: FastifyPluginAsync = async (app) => {
 
     reply.code(201)
     return { invite: toInviteInfo(invite) }
+  })
+
+  app.post('/sessions/:id/scene', { preHandler: requireGm }, async (request) => {
+    const { id } = request.params as { id: string }
+    const input = SwitchSceneInput.parse(request.body ?? {})
+    const row = liveSessionRow(id)
+    if (row.status !== 'live') throw new AppError(409, 'session_ended', 'This session has ended.')
+    const scene = db.select().from(scenes).where(eq(scenes.id, input.sceneId)).get()
+    if (!scene || scene.campaignId !== row.campaignId) {
+      throw new AppError(400, 'invalid_scene', 'That scene does not belong to this campaign.')
+    }
+    switchScene(id, scene.id)
+    return { session: toSession(liveSessionRow(id)) }
   })
 
   app.post('/sessions/:id/end', { preHandler: requireGm }, async (request) => {

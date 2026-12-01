@@ -199,6 +199,13 @@ export const createInvite = (sessionId: string, input: CreateInviteInput) =>
 export const revokeInvite = (id: string) =>
   request<{ invite: InviteInfo }>(`/api/invites/${id}/revoke`, { method: 'POST' })
 
+/** Moves the live table to another scene; everyone at it follows at once. */
+export const switchScene = (id: string, sceneId: string) =>
+  request<{ session: Session }>(`/api/sessions/${id}/scene`, {
+    method: 'POST',
+    ...json({ sceneId }),
+  })
+
 export const endSession = (id: string) =>
   request<{ session: Session }>(`/api/sessions/${id}/end`, { method: 'POST' })
 
@@ -251,4 +258,11 @@ export function loadMember(sessionId: string): JoinResult | null {
   } catch {
     return null
   }
+}
+
+/** The scene a reload starts from until the table answers; the GM may have switched it. */
+export function rememberScene(sessionId: string, scene: Scene): void {
+  const member = loadMember(sessionId)
+  if (!member || member.scene.id === scene.id) return
+  localStorage.setItem(memberKey(sessionId), JSON.stringify({ ...member, scene }))
 }

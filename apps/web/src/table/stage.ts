@@ -463,7 +463,8 @@ export class TableStage {
     this.scene = scene
     const resized =
       previous !== null && (previous.width !== scene.width || previous.height !== scene.height)
-    if (previous && previous.id !== scene.id) this.walls.resetHistory()
+    const moved = previous !== null && previous.id !== scene.id
+    if (moved) this.leaveScene()
 
     this.map.setScene(this.mapScene(scene))
     this.walls.setGrid(this.gridSpec())
@@ -475,10 +476,27 @@ export class TableStage {
 
     // A new map or a recalibrated world size gets a fresh fit; a grid-only
     // patch must not throw away where the GM is looking.
-    if (resized) this.fit()
+    if (moved || resized) this.fit()
     else if (!this.hasFitted && this.width > 1 && this.height > 1) this.fit()
     else this.applyCamera()
     this.requestRender()
+  }
+
+  /** Another scene: whatever was in progress was about the last one. */
+  private leaveScene(): void {
+    this.cancelLongPress()
+    this.cancelDrag()
+    this.walls.resetHistory()
+    for (const editor of [this.draw, this.fog]) {
+      editor.cancel()
+      editor.settleAll()
+    }
+    this.press = null
+    this.marquee = null
+    this.lightDrag = null
+    this.hoveredId = null
+    this.hoveredDoorId = null
+    this.clearMeasure()
   }
 
   setDrawing(drawing: Drawing | null): void {

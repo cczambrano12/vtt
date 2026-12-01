@@ -23,6 +23,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import { io as connectSocket } from 'socket.io-client'
 import { readDrawnMap, runDrawing, type DrawingDeps } from './lib/e2e-drawing'
 import { runFog } from './lib/e2e-fog'
+import { runScenes } from './lib/e2e-scenes'
 import { base32Decode, totp } from '../apps/server/src/lib/totp'
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
@@ -2609,6 +2610,7 @@ async function main(): Promise<void> {
     }
     const drawn = await runDrawing(sectionDeps)
     await runFog({ ...sectionDeps, screenshots: null })
+    await runScenes({ ...sectionDeps, screenshots: null })
 
     /* ------------------------------ console check ------------------------ */
 

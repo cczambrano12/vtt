@@ -57,6 +57,8 @@ dynamic shadows, and no cloud dependency.
   snap to the grid, circles are a free brush with a radius slider (`[` `]`), and Fill puts rock back
   for columns and walls (Shift for one stroke). Shapes that touch merge, and their contour is walls
   straight away. Undo/redo, touch, live for the players. Square grids only.
+- **Switch scenes** — from the table's panel (or the campaign page) the GM takes everyone to another
+  map, live: same invite, chat and rolls. Each scene keeps its own tokens, HP, conditions and combat.
 - **Erase darkness** — GM tool (`E`): wipe the darkness off any part of a map with a brush or a
   rectangle, and paint it back (`Shift`). Saved with the scene.
 - **Walls and doors** — GM wall tool (`W`): tap to chain points, snapped to the grid and to

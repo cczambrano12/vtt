@@ -36,8 +36,11 @@ export class MapLayer {
     this.scene = scene
     this.sprite.width = scene.width
     this.sprite.height = scene.height
+    const moved = previous !== null && previous.id !== scene.id
+    // The last scene's map must not show under this one's lights while loading.
+    if (moved) this.dispose()
     this.drawPlaceholder()
-    if (previous?.mapAssetId !== scene.mapAssetId) {
+    if (moved || previous?.mapAssetId !== scene.mapAssetId) {
       this.assetId = null
       void this.sync()
     }

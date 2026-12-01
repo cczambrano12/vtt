@@ -97,6 +97,7 @@ export function Sidebar({
       {isGm && <AddTokenForm scene={scene} tokens={tokens} members={members} center={center} />}
       {isGm && onCalibrating && onGridPreview && (
         <GridPanel
+          key={scene.id}
           scene={scene}
           open={calibrating ?? false}
           onOpen={onCalibrating}

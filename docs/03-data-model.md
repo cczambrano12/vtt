@@ -168,7 +168,13 @@ the GM is not capped.
 | status | text | `live` \| `ended` |
 | rev | integer | last broadcast revision, persisted |
 | state | text JSON | `SessionState`: `{ combat, handout }` (Phase 9), written in the same transaction as the revision |
+| scene_states | text JSON | what the table left in other scenes: `{ [sceneId]: { combat, seated[] } }`; never sent to clients |
 | created_at / ended_at | integer | |
+
+`scene_id` changes when the GM switches scene (`POST /api/sessions/:id/scene`): everyone gets a new
+snapshot at the next revision. Tokens belong to their scene, so each player gets a fresh token on
+their first visit and finds it as they left it later; combat waits with its scene. `seated` lists
+the players who already had their token there, so one the GM deleted is not made again.
 
 `rev` lives on the row rather than in memory so a server restart resumes at the same revision
 instead of rewinding clients that already applied later patches.

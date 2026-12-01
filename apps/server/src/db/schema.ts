@@ -81,6 +81,11 @@ export const sessions = sqliteTable(
     rev: integer('rev').notNull().default(0),
     /** Combat tracker and the shown handout (`SessionState`), persisted with each change. */
     state: text('state', { mode: 'json' }).$type<unknown>().notNull().default({}),
+    /** What the table left behind in scenes it has shown before, by scene id. Never sent to clients. */
+    sceneStates: text('scene_states', { mode: 'json' })
+      .$type<Record<string, { combat: unknown; seated: string[] }>>()
+      .notNull()
+      .default({}),
     createdAt: integer('created_at').notNull().$defaultFn(now),
     endedAt: integer('ended_at'),
   },

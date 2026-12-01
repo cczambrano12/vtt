@@ -239,6 +239,14 @@ export const table = {
   'chat.send': m('Send', 'Enviar'),
   'chat.whisper': m('Whisper to the GM', 'Susurrar al GM'),
 
+  'scenes.title': m('Scenes', 'Escenas'),
+  'scenes.show': m('Show', 'Mostrar'),
+  'scenes.showing': m('showing', 'a la vista'),
+  'scenes.help': m(
+    'Takes everyone to that map. Tokens, HP, conditions and combat stay with each scene; chat, rolls and the shown handout carry on.',
+    'Lleva a todos a ese mapa. Las fichas, los PG, los estados y el combate se quedan en cada escena; el chat, las tiradas y el documento mostrado continúan.',
+  ),
+
   'handouts.title': m('Handouts', 'Documentos'),
   'handouts.upload': m('Upload', 'Subir'),
   'handouts.hide': m('Hide', 'Ocultar'),

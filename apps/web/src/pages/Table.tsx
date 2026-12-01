@@ -15,7 +15,7 @@ import {
   type Wall,
 } from '@vtt/shared'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { getSession, loadMember } from '../app/api'
+import { getSession, loadMember, rememberScene } from '../app/api'
 import { Link } from '../app/router'
 import { connectTable, disconnectTable, sendIntent } from '../app/socket'
 import { screenToWorld } from '../canvas/coords'
@@ -37,6 +37,7 @@ import { ChatPanel } from '../table/ChatPanel'
 import { HandoutView, HandoutsPanel } from '../table/Handouts'
 import { InitiativePanel } from '../table/InitiativePanel'
 import { LightPanel } from '../table/LightPanel'
+import { ScenesPanel } from '../table/ScenesPanel'
 import { ShareBar, ShareView } from '../table/ShareBar'
 import { WallPanel } from '../table/WallPanel'
 import type { WallEditor, WallEditorState } from '../table/walls/editor'
@@ -201,6 +202,16 @@ function TableScreen({
     target: StageContextTarget
     bounds: { width: number; height: number }
   } | null>(null)
+
+  // The GM moved the table to another map: nothing open here is about it.
+  useEffect(() => {
+    setContext(null)
+    setCalibrating(false)
+  }, [scene.id])
+  const liveScene = useTableStore((state) => state.scene)
+  useEffect(() => {
+    if (liveScene) rememberScene(sessionId, liveScene)
+  }, [sessionId, liveScene])
 
   useEffect(
     () => () => {
@@ -465,7 +476,12 @@ function TableScreen({
                 sessionId={sessionId}
               />
             }
-            handoutsPanel={<HandoutsPanel scene={scene} shown={sessionState.handout} />}
+            handoutsPanel={
+              <>
+                <ScenesPanel scene={scene} sessionId={sessionId} />
+                <HandoutsPanel scene={scene} shown={sessionState.handout} />
+              </>
+            }
             calibrating={calibrating}
             onCalibrating={setCalibrating}
             onGridPreview={setGridPreview}

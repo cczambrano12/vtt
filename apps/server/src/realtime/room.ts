@@ -83,9 +83,6 @@ export class SessionRoom {
     rev: number,
     scene: Scene,
     members: Member[],
-    tokens: Token[],
-    walls: Wall[],
-    lights: Light[],
   ) {
     this.name = `session:${sessionId}`
     this.campaignId = campaignId
@@ -94,9 +91,42 @@ export class SessionRoom {
     this.scene = scene
     this.fog = makeFog(scene.id, [])
     for (const member of members) this.members.set(member.id, member)
-    for (const token of tokens) this.tokens.set(token.id, token)
-    for (const wall of walls) this.walls.set(wall.id, wall)
-    for (const light of lights) this.lights.set(light.id, light)
+  }
+
+  /** Everything that belongs to the current scene, from the database. */
+  private loadContent(): void {
+    const { id, mapKind } = this.scene
+    this.tokens.clear()
+    this.walls.clear()
+    this.lights.clear()
+    for (const row of db.select().from(tokensTable).where(eq(tokensTable.sceneId, id)).all()) {
+      this.tokens.set(row.id, toToken(row))
+    }
+    for (const row of db.select().from(wallsTable).where(eq(wallsTable.sceneId, id)).all()) {
+      this.walls.set(row.id, toWall(row))
+    }
+    for (const row of db.select().from(lightsTable).where(eq(lightsTable.sceneId, id)).all()) {
+      this.lights.set(row.id, toLight(row))
+    }
+    this.drawing = mapKind === 'drawn' ? loadDrawing(id) : null
+    this.drawHistory = { undo: [], redo: [] }
+    this.fog = loadFog(id)
+    this.fogHistory = emptyFogHistory()
+    this.wallsVersion += 1
+  }
+
+  /** Takes over the scene and revision the session row now has (see `switchScene`). */
+  reload(): void {
+    const session = db
+      .select()
+      .from(sessionsTable)
+      .where(eq(sessionsTable.id, this.sessionId))
+      .get()
+    if (!session) throw new Error(`Session ${this.sessionId} not found`)
+    this.scene = loadScene(session.sceneId)
+    this.rev = session.rev
+    this.state = parseSessionState(session.state)
+    this.loadContent()
   }
 
   static load(sessionId: string): SessionRoom {
@@ -104,30 +134,11 @@ export class SessionRoom {
     if (!session) throw new Error(`Session ${sessionId} not found`)
     if (session.status !== 'live') throw new Error(`Session ${sessionId} has ended`)
 
-    const sceneRow = db.select().from(scenesTable).where(eq(scenesTable.id, session.sceneId)).get()
-    if (!sceneRow) throw new Error(`Scene ${session.sceneId} not found`)
-
     const memberRows = db
       .select()
       .from(membersTable)
       .where(and(eq(membersTable.sessionId, sessionId), isNull(membersTable.bannedAt)))
       .all()
-    const tokenRows = db
-      .select()
-      .from(tokensTable)
-      .where(eq(tokensTable.sceneId, session.sceneId))
-      .all()
-    const wallRows = db
-      .select()
-      .from(wallsTable)
-      .where(eq(wallsTable.sceneId, session.sceneId))
-      .all()
-    const lightRows = db
-      .select()
-      .from(lightsTable)
-      .where(eq(lightsTable.sceneId, session.sceneId))
-      .all()
-
     const campaign = db
       .select({ systemId: campaignsTable.systemId })
       .from(campaignsTable)
@@ -139,16 +150,11 @@ export class SessionRoom {
       session.campaignId,
       campaign?.systemId ?? 'shadowdark',
       session.rev,
-      toScene(sceneRow),
+      loadScene(session.sceneId),
       memberRows.map(toMember),
-      tokenRows.map(toToken),
-      wallRows.map(toWall),
-      lightRows.map(toLight),
     )
-    if (room.scene.mapKind === 'drawn') room.drawing = loadDrawing(room.scene.id)
-    room.fog = loadFog(room.scene.id)
-    const parsed = SessionState.safeParse(session.state ?? {})
-    room.state = parsed.success ? parsed.data : { combat: null, handout: null }
+    room.loadContent()
+    room.state = parseSessionState(session.state)
     return room
   }
 
@@ -421,6 +427,17 @@ export class SessionRoom {
 }
 
 type DbTx = Parameters<Parameters<typeof db.transaction>[0]>[0]
+
+function loadScene(sceneId: string): Scene {
+  const row = db.select().from(scenesTable).where(eq(scenesTable.id, sceneId)).get()
+  if (!row) throw new Error(`Scene ${sceneId} not found`)
+  return toScene(row)
+}
+
+export function parseSessionState(stored: unknown): SessionState {
+  const parsed = SessionState.safeParse(stored ?? {})
+  return parsed.success ? parsed.data : { combat: null, handout: null }
+}
 
 /** GM seats are synthetic member rows so presence, chat and rolls share one shape. */
 export function ensureGmMember(sessionId: string, user: { id: string; name: string }): Member {

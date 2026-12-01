@@ -103,6 +103,21 @@ export function publishToSession(sessionId: string, ops: PatchOp[]): boolean {
   return true
 }
 
+/**
+ * The session row points at another scene: the open room (if any) follows it,
+ * and everyone gets a snapshot of their own in place of a patch.
+ */
+export function publishReload(sessionId: string): void {
+  const room = rooms.get(sessionId)
+  if (!room || !server) return
+  room.reload()
+  for (const [socketId, seat] of room.seatEntries()) {
+    const socket = server.sockets.sockets.get(socketId)
+    socket?.emit('snapshot', room.visibility.snapshotFor(room, seat.memberId, seat.role === 'gm'))
+  }
+  server.to(room.name).emit('presence', { members: room.presence() })
+}
+
 /** Deleting a scene cascades its sessions, so close any rooms still attached. */
 export function closeRoomsForScene(sceneId: string, reason: string): void {
   if (!server) return

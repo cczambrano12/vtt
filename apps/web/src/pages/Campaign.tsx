@@ -12,6 +12,7 @@ import {
   deleteScene,
   sceneThumbUrl,
   endSession,
+  switchScene,
   getCampaign,
   revokeInvite,
   updateScene,
@@ -482,6 +483,13 @@ function LiveTablePanel({
     onError: setError,
   })
 
+  const move = useMutation({
+    mutationFn: (input: { sessionId: string; sceneId: string }) =>
+      switchScene(input.sessionId, input.sceneId),
+    onSuccess: onChanged,
+    onError: setError,
+  })
+
   const addInvite = useMutation({
     mutationFn: (sessionId: string) => createInvite(sessionId, { ttlHours: 24, maxUses: 10 }),
     onSuccess: onChanged,
@@ -523,6 +531,25 @@ function LiveTablePanel({
             {t('cmp.openTable')} →
           </Link>
           <p className="muted small">{t('cmp.openTableHint')}</p>
+
+          {scenes.length > 1 && (
+            <Field label={t('cmp.sceneOnTable')}>
+              <select
+                value={live.session.sceneId}
+                disabled={move.isPending}
+                onChange={(event) =>
+                  move.mutate({ sessionId: live.session.id, sceneId: event.target.value })
+                }
+                data-testid="live-scene"
+              >
+                {scenes.map((scene) => (
+                  <option key={scene.id} value={scene.id}>
+                    {scene.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
 
           <ul className="invite-list">
             {live.invites.map((invite) => (

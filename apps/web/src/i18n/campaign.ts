@@ -78,6 +78,7 @@ export const campaign = {
     '¿Terminar la sesión en directo? Los enlaces de invitación dejarán de funcionar.',
   ),
   'cmp.endSession': m('End session', 'Terminar sesión'),
+  'cmp.sceneOnTable': m('Scene on the table', 'Escena en la mesa'),
   'cmp.sceneToShare': m('Scene to share', 'Escena a compartir'),
   'cmp.inviteLasts': m('Invite lasts (h)', 'La invitación dura (h)'),
   'cmp.maxUses': m('Max uses', 'Usos máximos'),

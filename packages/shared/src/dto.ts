@@ -116,6 +116,10 @@ export const CreateSessionInput = z.object({
 })
 export type CreateSessionInput = z.infer<typeof CreateSessionInput>
 
+/** Moves a live table to another scene of its campaign. */
+export const SwitchSceneInput = z.object({ sceneId: z.string().min(1) })
+export type SwitchSceneInput = z.infer<typeof SwitchSceneInput>
+
 export const CreateInviteInput = z.object({
   ttlHours: z.number().int().min(1).max(168).default(24),
   maxUses: z.number().int().min(1).max(50).default(10),

@@ -1,0 +1,1 @@
+ALTER TABLE `sessions` ADD `scene_states` text DEFAULT '{}' NOT NULL;
