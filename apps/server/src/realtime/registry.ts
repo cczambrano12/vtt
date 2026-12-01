@@ -1,4 +1,5 @@
 import type { PatchOp, Scene } from '@vtt/shared'
+import { makeDrawing, drawingOp, resizeCanvasOps } from './drawing'
 import { NO_SCALE, rescaleOps, type GridScale } from './rescale'
 import { SessionRoom } from './room'
 import { publish } from './visibility'
@@ -60,10 +61,22 @@ export function publishSceneUpdate(scene: Scene, gridScale: GridScale = NO_SCALE
     if (room.scene.id !== scene.id) continue
     // The room's memory is the authority while it is open: rescale from it,
     // in the same patch (one revision) as the new calibration.
-    const ops: PatchOp[] = [
-      { op: 'put', coll: 'scene', id: scene.id, data: scene },
-      ...rescaleOps(room, gridScale),
-    ]
+    const rescale = rescaleOps(room, gridScale)
+    const ops: PatchOp[] = [{ op: 'put', coll: 'scene', id: scene.id, data: scene }, ...rescale]
+    if (scene.mapKind === 'drawn') {
+      if (!room.drawing) ops.push(drawingOp(makeDrawing(scene.id, [])))
+      else if (room.scene.width !== scene.width || room.scene.height !== scene.height) {
+        const content = {
+          floor: room.drawing.rings,
+          walls: room.walls.values(),
+          tokens: room.tokens.values(),
+          lights: room.lights.values(),
+        }
+        ops.push(...resizeCanvasOps(scene, content, rescale))
+        // Earlier floors may reach outside the new canvas.
+        room.drawHistory = { undo: [], redo: [] }
+      }
+    }
     // A patch carries at most 1000 ops; a large dungeon's walls go in
     // consecutive revisions, the new calibration first.
     for (let start = 0; start < ops.length; start += PATCH_CHUNK) {

@@ -5,6 +5,7 @@ import { requireGm } from '../auth/session'
 import { db } from '../db/client'
 import { toScene } from '../db/mappers'
 import { assets, campaigns, scenes } from '../db/schema'
+import { drawnSceneProblem, loadDrawing, resizeStoredCanvas } from '../realtime/drawing'
 import { closeRoomsForScene, publishSceneUpdate } from '../realtime/registry'
 import { gridScale, rescaleStoredScene } from '../realtime/rescale'
 import { AppError } from './errors'
@@ -26,6 +27,7 @@ export const sceneRoutes: FastifyPluginAsync = async (app) => {
         .where(eq(scenes.campaignId, campaignId))
         .get()?.value ?? -1
 
+    const drawn = input.mapKind === 'drawn'
     const id = newId('scn')
     db.insert(scenes)
       .values({
@@ -33,12 +35,13 @@ export const sceneRoutes: FastifyPluginAsync = async (app) => {
         campaignId,
         name: input.name,
         sort: maxSort + 1,
+        mapKind: input.mapKind,
         gridType: 'square',
-        gridSize: 100,
+        gridSize: drawn ? input.gridSize : 100,
         offsetX: 0,
         offsetY: 0,
-        width: 3000,
-        height: 2000,
+        width: drawn ? input.cols * input.gridSize : 3000,
+        height: drawn ? input.rows * input.gridSize : 2000,
         ambientLight: 0,
         createdAt: now,
         updatedAt: now,
@@ -65,6 +68,10 @@ export const sceneRoutes: FastifyPluginAsync = async (app) => {
       }
     }
 
+    const before = toScene(scene)
+    const problem = drawnSceneProblem(before, { ...before, ...input }, loadDrawing(id).rings)
+    if (problem) throw new AppError(400, 'invalid_scene', problem)
+
     if (Object.keys(input).length > 0) {
       // Revealed cells are grid coordinates; a moved grid starts them over.
       const reset = recalibrated(scene, { ...scene, ...input })
@@ -77,7 +84,7 @@ export const sceneRoutes: FastifyPluginAsync = async (app) => {
     const updated = db.select().from(scenes).where(eq(scenes.id, id)).get()
     if (!updated) throw new AppError(404, 'not_found', 'Scene not found.')
     // A new cell size keeps tokens and lights the same number of cells.
-    const scale = gridScale(
+    const stretched = gridScale(
       {
         type: scene.gridType as GridType,
         size: scene.gridSize,
@@ -91,9 +98,18 @@ export const sceneRoutes: FastifyPluginAsync = async (app) => {
         height: updated.height,
       },
     )
-    const live = publishSceneUpdate(toScene(updated), scale)
-    if (!live) rescaleStoredScene(id, scale)
-    return { scene: toScene(updated) }
+    const after = toScene(updated)
+    // A drawn canvas crops and extends; only a map image stretches.
+    const drawn = after.mapKind === 'drawn'
+    const scale = drawn ? { ...stretched, x: 1, y: 1 } : stretched
+    const live = publishSceneUpdate(after, scale)
+    if (!live) {
+      rescaleStoredScene(id, scale)
+      if (drawn && (before.width !== after.width || before.height !== after.height)) {
+        resizeStoredCanvas(after)
+      }
+    }
+    return { scene: after }
   })
 
   app.delete('/scenes/:id', { preHandler: requireGm }, async (request, reply) => {

@@ -14,8 +14,13 @@ export type GridType = z.infer<typeof GridType>
 /** Pointy-top hexes have a corner up; flat-top hexes have an edge up. */
 export const HexOrientation = z.enum(['pointy', 'flat'])
 export type HexOrientation = z.infer<typeof HexOrientation>
+/** `image` scenes show an uploaded map; `drawn` ones are carved in the app (doc 07). */
+export const MapKind = z.enum(['image', 'drawn'])
+export type MapKind = z.infer<typeof MapKind>
 export const TokenKind = z.enum(['pc', 'npc', 'monster', 'object'])
 export const WallKind = z.enum(['wall', 'door', 'window', 'oneWay'])
+/** Who owns a wall: the GM's wall tool, or the drawing (derived from its floor). */
+export const WallSource = z.enum(['manual', 'drawing'])
 export const AssetKind = z.enum(['map', 'token', 'handout'])
 export const SessionStatus = z.enum(['live', 'ended'])
 
@@ -42,6 +47,7 @@ export const Scene = z.object({
   campaignId: z.string(),
   name: z.string().min(1).max(120),
   sort: z.number().int(),
+  mapKind: MapKind.default('image'),
   mapAssetId: z.string().nullable(),
   gridType: GridType,
   /** Pixels per cell. */
@@ -65,10 +71,14 @@ export const Scene = z.object({
 })
 export type Scene = z.infer<typeof Scene>
 
-/** Revealed hexes change one cell at a time through `fog:hex`, never wholesale. */
+/**
+ * Revealed hexes change one cell at a time through `fog:hex`, never wholesale;
+ * the map kind is chosen when the scene is made.
+ */
 export const ScenePatch = Scene.omit({
   id: true,
   campaignId: true,
+  mapKind: true,
   revealedHexes: true,
   createdAt: true,
 })
@@ -157,6 +167,8 @@ export const Wall = z.object({
    * is opened. Only meaningful on doors; the server redacts it for players.
    */
   secret: z.boolean().default(false),
+  /** Set by the server; a `drawing` wall only changes when the drawing does. */
+  source: WallSource.default('manual'),
   createdAt: z.number().int(),
 })
 export type Wall = z.infer<typeof Wall>
@@ -168,9 +180,12 @@ const ClientId = (prefix: string) =>
     .regex(new RegExp(`^${prefix}_[0-9a-f]{20}$`), `Expected a ${prefix}_ id`)
     .optional()
 
-export const WallCreate = Wall.omit({ id: true, sceneId: true, createdAt: true }).extend({
-  id: ClientId('wal'),
-})
+export const WallCreate = Wall.omit({
+  id: true,
+  sceneId: true,
+  source: true,
+  createdAt: true,
+}).extend({ id: ClientId('wal') })
 export type WallCreate = z.infer<typeof WallCreate>
 
 export const Light = z.object({

@@ -296,6 +296,7 @@ export class WallEditor {
       blocksLight: this.style.blocksLight,
       blocksMove: this.style.blocksMove,
       secret: this.style.secret,
+      source: 'manual',
       createdAt: Date.now(),
     }
     this.record({ put: [wall], del: [] }, { put: [], del: [wall.id] })

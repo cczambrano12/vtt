@@ -19,6 +19,7 @@ const wall = (points: [number, number][], overrides: Partial<Wall> = {}): Wall =
   kind: 'wall',
   open: false,
   secret: false,
+  source: 'manual',
   blocksLight: true,
   blocksMove: true,
   createdAt: 0,

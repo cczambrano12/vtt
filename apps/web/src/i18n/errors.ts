@@ -114,6 +114,34 @@ export const serverErrors = {
     'Use a PNG, JPEG, WebP, AVIF, GIF or TIFF image.',
     'Usa una imagen PNG, JPEG, WebP, AVIF, GIF o TIFF.',
   ),
+  'Drawn maps use a square grid.': m(
+    'Drawn maps use a square grid.',
+    'Los mapas dibujados usan una cuadrícula cuadrada.',
+  ),
+  'A drawn map cannot have a map image.': m(
+    'A drawn map cannot have a map image.',
+    'Un mapa dibujado no puede tener una imagen de mapa.',
+  ),
+  'Clear the drawing before changing its grid.': m(
+    'Clear the drawing before changing its grid.',
+    'Borra el dibujo antes de cambiar su cuadrícula.',
+  ),
+  'That wall belongs to the drawing.': m(
+    'That wall belongs to the drawing.',
+    'Ese muro pertenece al dibujo.',
+  ),
+  'That changes too many walls at once.': m(
+    'That changes too many walls at once.',
+    'Eso cambia demasiados muros a la vez.',
+  ),
+  'This scene is not a drawn map.': m(
+    'This scene is not a drawn map.',
+    'Esta escena no es un mapa dibujado.',
+  ),
+  'This map is too detailed to add more.': m(
+    'This map is too detailed to add more.',
+    'Este mapa tiene demasiado detalle para añadir más.',
+  ),
   'Invalid request.': m('Invalid request.', 'Petición no válida.'),
   'The file exceeds the 50 MB limit.': m(
     'The file exceeds the 50 MB limit.',

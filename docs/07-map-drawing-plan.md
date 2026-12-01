@@ -74,6 +74,7 @@ server refuses client puts/deletes on `drawing` walls.
 |---|---|
 | `map:draw` | `mode: 'carve' \| 'fill'`; `shape`: `rect {x,y,w,h}` or `brush {points ≤ 500, radius}` |
 | `map:undo`, `map:redo`, `map:clear` | GM only; clear is undoable |
+| `map:done` (server → GM) | `requestId`, `changed`: answers every handled stroke, so the preview also clears when a stroke changes nothing |
 | `PatchCollection` | + `drawing` (put only) |
 | `Snapshot` | + `drawing: Drawing \| null` |
 | `SceneInput` | + optional `mapKind`, `gridSize`, `cols`, `rows`; `drawn` forces `gridType: 'square'` |
@@ -84,8 +85,8 @@ holds floors only; walls are re-derived with the doors that exist at undo time.
 
 ## 4. Geometry (`apps/server/src/mapping/`)
 
-Pure functions, no DB or sockets: `shapes.ts`, `boolean.ts`, `contour.ts`, `openings.ts`,
-`diff.ts`. Pointer-side helpers (`cellRect`, brush simplification) go in `packages/shared/src/draw.ts`.
+Pure functions, no DB or sockets: `shapes.ts`, `boolean.ts`, `floor.ts`, `contour.ts`,
+`openings.ts`, `diff.ts`. Pointer-side helpers (`cellRect`, brush simplification) go in `packages/shared/src/draw.ts`.
 
 ### 4.1 Boolean library
 
@@ -126,7 +127,8 @@ segments the lighting budget was measured at.
 ### 4.3 Cleaning, after every operation
 
 1. Intersect with the canvas rectangle; rooms at the edge still get walls.
-2. Remove exactly collinear vertices.
+2. Remove vertices within 0.01 px of the line of their neighbours (collinear, or rounding left by a
+   cut that was later undone). Store rings in canonical order, so equal floors are deeply equal.
 3. Drop floor islands and rock specks below 1 % of a cell. **Never** simplify axis-aligned
    corners: snapped geometry must survive bit-exact.
 
@@ -216,12 +218,12 @@ Each phase ends green on `pnpm typecheck`, `pnpm test`, `pnpm format:check`.
 on an 80 × 80 canvas. Pass: no invalid rings; sampled points match a replay of the strokes; p95 ≤ 15 ms per
 stroke; edge- and corner-touch behave as in §4.3. Fix `wallsVersion`.
 
-**Phase 1 · Geometry core.** `mapping/*` and `shared/draw.ts` with golden tests, plus a seeded fuzz
+**Phase 1 · Geometry core (done).** `mapping/*` and `shared/draw.ts` with golden tests, plus a seeded fuzz
 test: after N random strokes, sampled points must agree with a reference replay of the strokes
 (outside the circle tolerance), every contour must close, and walls must equal contour segments.
 
-**Phase 2 · Data and protocol.** Migration 0011, schemas, mappers, snapshot, `map:*` intents,
-history, `source` protection, recalibration rules, scene creation, export/import. Tests: permission
+**Phase 2 · Data and protocol (done).** Migration 0011, schemas, mappers, snapshot, `map:*` intents,
+history (dropped when the last person leaves the table), `source` protection, recalibration rules, scene creation, export/import. Tests: permission
 matrix, non-square grids refused, one revision per stroke, undo/redo, limits, restart persistence.
 
 **Phase 3 · Render and draw squares.** Layer, editor, panel, scene creation UI, square tool with
@@ -229,7 +231,8 @@ Carve/Fill and undo. *First usable milestone: requirements 1–3 for rectangles.
 
 **Phase 4 · Circle brush.** Slider, hover outline, stamp and sweep, touch behaviour.
 
-**Phase 5 · Doors.** Contour cutting, snapping, re-derivation, read-only derived walls.
+**Phase 5 · Doors.** Snapping to the contour and read-only derived walls in the Walls tool. (Contour
+cutting, re-derivation and the server's refusal to edit derived walls came with Phases 1–2.)
 
 **Phase 6 · Finish.** Join token on floor, scene-card thumbnail (SVG from the rings), E2E, docs
 01–04 and README.
@@ -250,8 +253,19 @@ E2E (two browsers, quick mode):
 
 Performance: a 600-stroke map stays under the existing frame budget, and a stroke appears on other
 screens within 150 ms on a LAN. The existing lighting budget is the real ceiling: a door toggle in
-a 2 000-segment scene measured 14.9–16.2 ms against 16.7 ms, so Phase 1 must benchmark
-lighting at 4 500 segments and tune the tolerance in §4.2 against it. (On battery, run E2E with `E2E_MIN_FPS=25`.)
+a 2 000-segment scene measured 14.9–16.2 ms against 16.7 ms, so Phase 1
+benchmarked lighting on dense drawn maps (Node, 200 lights standing on floor, 600 strokes on
+80 × 80 cells):
+
+| Map | Segments | 600 px light p50 / p95 | 1 200 px light p50 / p95 | Index rebuild p50 | Stroke p50 / p95 / max |
+|---|---|---|---|---|---|
+| Existing 2 000-segment test | 2 000 | 0.96 / 1.46 ms | 6.34 / 15.22 ms | 0.27 ms | — |
+| Rooms | 1 106 | 0.05 / 0.06 ms | 0.19 / 0.30 ms | 0.20 ms | 0.6 / 1.0 / 2.3 ms |
+| Mixed | 4 620 | 0.21 / 0.49 ms | 1.31 / 2.98 ms | 0.59 ms | 4.3 / 6.4 / 10.0 ms |
+| Caves only | 7 540 | 0.47 / 1.06 ms | 3.85 / 8.29 ms | 0.94 ms | 7.0 / 14.9 / 72.8 ms |
+
+Cost follows the density around a light, not the total, so the §4.2 tolerance stays as it is. A
+stroke changed at most 13 walls. The browser frame time is still checked in Phase 6. On battery, run E2E with `E2E_MIN_FPS=25`.
 
 | Risk | Mitigation |
 |---|---|

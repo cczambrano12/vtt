@@ -1,14 +1,14 @@
 import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { Light, newId, Scene, Token, Wall } from '@vtt/shared'
+import { FloorRings, Light, newId, Scene, Token, Wall } from '@vtt/shared'
 import { eq } from 'drizzle-orm'
 import type { FastifyPluginAsync } from 'fastify'
 import { z } from 'zod'
 import { requireGm } from '../auth/session'
 import { db } from '../db/client'
 import { toCampaign, toLight, toScene, toToken, toWall } from '../db/mappers'
-import { assets, campaigns, lights, scenes, tokens, walls } from '../db/schema'
+import { assets, campaigns, drawings, lights, scenes, tokens, walls } from '../db/schema'
 import { env } from '../env'
 import { readZip, writeZip, ZipError, type ZipEntry } from '../lib/zip'
 import {
@@ -70,6 +70,11 @@ const CampaignFile = z.object({
   tokens: z.array(Token).max(20_000),
   walls: z.array(Wall).max(50_000),
   lights: z.array(Light).max(5000),
+  /** Floors of drawn scenes; archives made before map drawing have none. */
+  drawings: z
+    .array(z.object({ sceneId: z.string(), rings: FloorRings }))
+    .max(500)
+    .default([]),
 })
 type CampaignFile = z.infer<typeof CampaignFile>
 
@@ -109,6 +114,10 @@ export function exportCampaign(campaignId: string): { name: string; archive: Buf
     tokens: inScenes(db.select().from(tokens).all()).map(toToken),
     walls: inScenes(db.select().from(walls).all()).map(toWall),
     lights: inScenes(db.select().from(lights).all()).map(toLight),
+    drawings: inScenes(db.select().from(drawings).all()).map(({ sceneId, rings }) => ({
+      sceneId,
+      rings,
+    })),
   }
 
   const entries: ZipEntry[] = [{ name: 'campaign.json', data: Buffer.from(JSON.stringify(data)) }]
@@ -236,9 +245,18 @@ export function importCampaign(archive: Buffer): { campaignId: string; name: str
           ...scene,
           id: sceneIds.get(scene.id)!,
           campaignId,
-          mapAssetId: scene.mapAssetId ? (assetIds.get(scene.mapAssetId) ?? null) : null,
+          mapAssetId:
+            scene.mapAssetId && scene.mapKind !== 'drawn'
+              ? (assetIds.get(scene.mapAssetId) ?? null)
+              : null,
+          gridType: scene.mapKind === 'drawn' ? 'square' : scene.gridType,
         })
         .run()
+    }
+    for (const drawing of parsed.drawings) {
+      const sceneId = sceneIds.get(drawing.sceneId)
+      if (!sceneId) continue
+      tx.insert(drawings).values({ sceneId, rings: drawing.rings, updatedAt: now }).run()
     }
     for (const token of parsed.tokens) {
       const sceneId = sceneIds.get(token.sceneId)

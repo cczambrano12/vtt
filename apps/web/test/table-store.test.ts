@@ -9,6 +9,7 @@ const scene = (overrides: Partial<Scene> = {}): Scene => ({
   campaignId: 'cmp_1',
   name: 'The Sunken Vault',
   sort: 0,
+  mapKind: 'image',
   mapAssetId: null,
   gridType: 'square',
   gridSize: 100,
@@ -69,10 +70,15 @@ const snapshot = (overrides: Partial<Snapshot> = {}): Snapshot => ({
   recentRolls: [],
   recentChat: [],
   state: { combat: null, handout: null },
+  drawing: null,
   ...overrides,
 })
 
-const put = (coll: 'tokens' | 'scene' | 'members', id: string, data: unknown): Patch => ({
+const put = (
+  coll: 'tokens' | 'scene' | 'members' | 'drawing',
+  id: string,
+  data: unknown,
+): Patch => ({
   rev: 5,
   ops: [{ op: 'put', coll, id, data }],
 })
@@ -128,6 +134,32 @@ describe('table store', () => {
     expect(state.scene?.name).toBe('Flooded Hall')
     expect(state.scene?.ambientLight).toBeCloseTo(0.4)
     expect(state.tokens.tok_1).toBeDefined()
+  })
+
+  it('keeps the floor of a drawn scene, whole or not at all', () => {
+    const drawing = {
+      sceneId: 'scn_1',
+      rings: [
+        [
+          [0, 0],
+          [100, 0],
+          [100, 100],
+        ],
+      ],
+      canUndo: true,
+      canRedo: false,
+      updatedAt: 2,
+    }
+    const { applySnapshot, applyPatch } = useTableStore.getState()
+    applySnapshot(snapshot())
+    expect(useTableStore.getState().drawing).toBeNull()
+    expect(applyPatch(put('drawing', 'scn_1', drawing))).toBe('ok')
+    expect(useTableStore.getState().drawing).toEqual(drawing)
+    const broken = { ...put('drawing', 'scn_1', { ...drawing, rings: [[[0, 0]]] }), rev: 6 }
+    expect(applyPatch(broken)).toBe('gap')
+    expect(useTableStore.getState().drawing).toEqual(drawing)
+    reset()
+    expect(useTableStore.getState().drawing).toBeNull()
   })
 
   it('deletes a token on a del op', () => {

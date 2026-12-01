@@ -46,6 +46,7 @@ export const scenes = sqliteTable(
       .references(() => campaigns.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
     sort: integer('sort').notNull().default(0),
+    mapKind: text('map_kind').notNull().default('image'),
     mapAssetId: text('map_asset_id').references(() => assets.id, { onDelete: 'set null' }),
     gridType: text('grid_type').notNull().default('square'),
     hexOrientation: text('hex_orientation').notNull().default('pointy'),
@@ -157,10 +158,21 @@ export const walls = sqliteTable(
     blocksLight: integer('blocks_light', { mode: 'boolean' }).notNull().default(true),
     blocksMove: integer('blocks_move', { mode: 'boolean' }).notNull().default(true),
     secret: integer('secret', { mode: 'boolean' }).notNull().default(false),
+    /** `drawing` walls are derived from the scene's floor. */
+    source: text('source').notNull().default('manual'),
     createdAt: integer('created_at').notNull().$defaultFn(now),
   },
   (t) => [index('walls_scene_idx').on(t.sceneId)],
 )
+
+/** The floor of a drawn scene; no row means nothing is carved yet. */
+export const drawings = sqliteTable('drawings', {
+  sceneId: text('scene_id')
+    .primaryKey()
+    .references(() => scenes.id, { onDelete: 'cascade' }),
+  rings: text('rings', { mode: 'json' }).$type<[number, number][][]>().notNull().default([]),
+  updatedAt: integer('updated_at').notNull().$defaultFn(now),
+})
 
 export const lights = sqliteTable(
   'lights',

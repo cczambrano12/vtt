@@ -36,8 +36,19 @@ import {
   walls as wallsTable,
 } from '../db/schema'
 import { toRoll, type StoredRoll } from '../db/mappers'
+import { applyStroke, floorFits, type Floor } from '../mapping/floor'
+import {
+  canvasOf,
+  derivedWallOps,
+  DRAW_HISTORY_LIMIT,
+  drawingOp,
+  drawnSceneProblem,
+  makeDrawing,
+  resizeCanvasOps,
+  withDerivedWalls,
+} from './drawing'
 import { IntentError } from './errors'
-import type { SessionRoom } from './room'
+import type { DrawHistory, SessionRoom } from './room'
 import { publish } from './visibility'
 import type { SocketIdentity } from './identity'
 import type { VttIoServer, VttSocket } from './types'
@@ -68,6 +79,9 @@ function bucket(limit: number, windowMs: number): () => boolean {
     return used <= limit
   }
 }
+
+/** A patch carries at most this many ops (`Patch` in events.ts). */
+const MAX_PATCH_OPS = 1000
 
 // What a player may change on a token they own: its look, its light, and its
 // stats (HP and the rest of their own character).
@@ -304,11 +318,28 @@ export function registerIntents(ctx: IntentContext): void {
 
   /* -------------------------- walls and lights -------------------------- */
 
+  /** Derived walls follow the drawing; an edit would be lost on the next stroke. */
+  function assertManual(wall: Wall | undefined): void {
+    if (wall?.source === 'drawing') {
+      throw new IntentError('invalid', 'That wall belongs to the drawing.')
+    }
+  }
+
+  /** Wall changes, with the drawing's contour re-cut around doors and windows. */
+  function emitWalls(ops: PatchOp[]): void {
+    const all = withDerivedWalls(room, ops)
+    if (all.length > MAX_PATCH_OPS) {
+      throw new IntentError('invalid', 'That changes too many walls at once.')
+    }
+    emitPatch(all)
+  }
+
   function buildWall(input: WallInput, claimed: Set<string>): Wall {
     const id = input.id ?? newId('wal')
     if (claimed.has(id)) throw new IntentError('invalid', 'The same wall appears twice.')
     claimed.add(id)
     const existing = room.walls.get(id)
+    assertManual(existing)
     if (input.id) assertFreshId(id, existing !== undefined, wallsTable)
     return {
       id,
@@ -320,6 +351,7 @@ export function registerIntents(ctx: IntentContext): void {
       blocksMove: input.blocksMove,
       // Only a door can be secret.
       secret: input.kind === 'door' && input.secret,
+      source: 'manual',
       createdAt: existing?.createdAt ?? Date.now(),
     }
   }
@@ -327,7 +359,7 @@ export function registerIntents(ctx: IntentContext): void {
   on('wall:save', (payload) => {
     requireGm()
     const wall = buildWall(payload.wall, new Set())
-    emitPatch([{ op: 'put', coll: 'walls', id: wall.id, data: wall }])
+    emitWalls([{ op: 'put', coll: 'walls', id: wall.id, data: wall }])
   })
 
   on('walls:batch', (payload) => {
@@ -335,6 +367,7 @@ export function registerIntents(ctx: IntentContext): void {
     const ops: PatchOp[] = []
     const claimed = new Set<string>()
     for (const id of new Set(payload.del)) {
+      assertManual(room.walls.get(id))
       // Already gone is fine: undo/redo must be idempotent.
       if (room.walls.has(id)) ops.push({ op: 'del', coll: 'walls', id })
     }
@@ -342,7 +375,7 @@ export function registerIntents(ctx: IntentContext): void {
       const wall = buildWall(input, claimed)
       ops.push({ op: 'put', coll: 'walls', id: wall.id, data: wall })
     }
-    if (ops.length > 0) emitPatch(ops)
+    if (ops.length > 0) emitWalls(ops)
   })
 
   on('wall:remove', (payload) => {
@@ -350,7 +383,8 @@ export function registerIntents(ctx: IntentContext): void {
     if (!room.walls.has(payload.id)) {
       throw new IntentError('not_found', 'That wall no longer exists.')
     }
-    emitPatch([{ op: 'del', coll: 'walls', id: payload.id }])
+    assertManual(room.walls.get(payload.id))
+    emitWalls([{ op: 'del', coll: 'walls', id: payload.id }])
   })
 
   on('door:toggle', (payload) => {
@@ -406,8 +440,82 @@ export function registerIntents(ctx: IntentContext): void {
       createdAt: room.scene.createdAt,
       updatedAt: Date.now(),
     }
+    const problem = drawnSceneProblem(room.scene, next, room.drawing?.rings ?? [])
+    if (problem) throw new IntentError('invalid', problem)
     if (recalibrated(room.scene, next)) next.revealedHexes = []
-    emitPatch([{ op: 'put', coll: 'scene', id: next.id, data: next }])
+    const ops: PatchOp[] = [{ op: 'put', coll: 'scene', id: next.id, data: next }]
+    const resized = room.scene.width !== next.width || room.scene.height !== next.height
+    if (room.drawing && resized) {
+      ops.push(
+        ...resizeCanvasOps(next, {
+          floor: room.drawing.rings,
+          walls: room.walls.values(),
+          tokens: room.tokens.values(),
+          lights: room.lights.values(),
+        }),
+      )
+      if (ops.length > MAX_PATCH_OPS) {
+        throw new IntentError('invalid', 'That changes too many walls at once.')
+      }
+    }
+    emitPatch(ops)
+    // Earlier floors may reach outside the new canvas.
+    if (room.drawing && resized) room.drawHistory = { undo: [], redo: [] }
+  })
+
+  /* ------------------------------- drawing ------------------------------- */
+
+  function requireDrawing(): Floor {
+    requireGm()
+    if (!room.drawing) throw new IntentError('invalid', 'This scene is not a drawn map.')
+    return room.drawing.rings
+  }
+
+  /** Commits a floor and the walls that follow from it as one revision. */
+  function setFloor(floor: Floor, history: DrawHistory): void {
+    if (!floorFits(floor)) {
+      throw new IntentError('invalid', 'This map is too detailed to add more.')
+    }
+    const ops = [
+      drawingOp(makeDrawing(room.scene.id, floor, history)),
+      ...derivedWallOps(room.scene, floor, room.walls.values()),
+    ]
+    if (ops.length > MAX_PATCH_OPS) {
+      throw new IntentError('invalid', 'That changes too many walls at once.')
+    }
+    emitPatch(ops)
+    room.drawHistory = history
+  }
+
+  const remember = (floor: Floor): DrawHistory => ({
+    undo: [...room.drawHistory.undo, floor].slice(-DRAW_HISTORY_LIMIT),
+    redo: [],
+  })
+
+  on('map:draw', (payload) => {
+    const floor = requireDrawing()
+    const next = applyStroke(floor, payload.mode, payload.shape, canvasOf(room.scene))
+    if (next) setFloor(next, remember(floor))
+    socket.emit('map:done', { requestId: payload.requestId, changed: next !== null })
+  })
+
+  on('map:undo', () => {
+    const floor = requireDrawing()
+    const { undo, redo } = room.drawHistory
+    const previous = undo[undo.length - 1]
+    if (previous) setFloor(previous, { undo: undo.slice(0, -1), redo: [...redo, floor] })
+  })
+
+  on('map:redo', () => {
+    const floor = requireDrawing()
+    const { undo, redo } = room.drawHistory
+    const next = redo[redo.length - 1]
+    if (next) setFloor(next, { undo: [...undo, floor], redo: redo.slice(0, -1) })
+  })
+
+  on('map:clear', () => {
+    const floor = requireDrawing()
+    if (floor.length > 0) setFloor([], remember(floor))
   })
 
   on('fog:hex', (payload) => {

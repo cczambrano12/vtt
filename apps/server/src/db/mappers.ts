@@ -84,6 +84,7 @@ export function toScene(row: SceneRow): Scene {
     campaignId: row.campaignId,
     name: row.name,
     sort: row.sort,
+    mapKind: row.mapKind === 'drawn' ? 'drawn' : 'image',
     mapAssetId: row.mapAssetId,
     gridType: row.gridType as Scene['gridType'],
     hexOrientation: row.hexOrientation === 'flat' ? 'flat' : 'pointy',
@@ -171,6 +172,7 @@ export function toWall(row: WallRow): Wall {
     blocksLight: row.blocksLight,
     blocksMove: row.blocksMove,
     secret: row.secret,
+    source: row.source === 'drawing' ? 'drawing' : 'manual',
     createdAt: row.createdAt,
   }
 }

@@ -1,5 +1,6 @@
 import {
   ChatMessage,
+  Drawing,
   Light,
   Member,
   Patch,
@@ -28,6 +29,8 @@ export type TableState = Collections & {
   status: ConnectionStatus
   rev: number
   scene: Scene | null
+  /** The floor of a drawn scene; null when the scene shows an image. */
+  drawing: Drawing | null
   online: string[]
   isGm: boolean
   selfMemberId: string | null
@@ -75,6 +78,7 @@ export const useTableStore = create<TableState>()((set, get) => ({
   status: 'connecting',
   rev: 0,
   scene: null,
+  drawing: null,
   online: [],
   isGm: false,
   selfMemberId: null,
@@ -92,6 +96,7 @@ export const useTableStore = create<TableState>()((set, get) => ({
       status: 'connecting',
       rev: 0,
       scene: null,
+      drawing: null,
       online: [],
       isGm: false,
       selfMemberId: null,
@@ -134,6 +139,7 @@ export const useTableStore = create<TableState>()((set, get) => ({
       rolls: parsed.recentRolls,
       chat: parsed.recentChat,
       sessionState: parsed.state,
+      drawing: parsed.drawing,
     })
   },
 
@@ -151,6 +157,7 @@ export const useTableStore = create<TableState>()((set, get) => ({
     const members = touched.has('members') ? { ...current.members } : current.members
     let scene = current.scene
     let sessionState = current.sessionState
+    let drawing = current.drawing
 
     try {
       for (const op of patch.ops) {
@@ -161,6 +168,7 @@ export const useTableStore = create<TableState>()((set, get) => ({
           else if (op.coll === 'members') members[op.id] = Member.parse(op.data)
           else if (op.coll === 'scene') scene = Scene.parse(op.data)
           else if (op.coll === 'session') sessionState = SessionState.parse(op.data)
+          else if (op.coll === 'drawing') drawing = Drawing.parse(op.data)
         } else if (op.coll === 'tokens') {
           delete tokens[op.id]
         } else if (op.coll === 'walls') {
@@ -183,6 +191,7 @@ export const useTableStore = create<TableState>()((set, get) => ({
       lights,
       members,
       scene,
+      drawing,
       sessionState,
       selectedTokenIds: touched.has('tokens')
         ? current.selectedTokenIds.filter((id) => tokens[id] !== undefined)

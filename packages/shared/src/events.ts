@@ -16,6 +16,7 @@ import {
   Wall,
   WallCreate,
 } from './entities'
+import { Drawing, DrawMode, DrawShape } from './draw'
 
 /**
  * Event contracts. Every payload is validated on both ends.
@@ -24,7 +25,15 @@ import {
  * Ephemeral events (drag previews, cursors) carry no `rev` and are never persisted.
  */
 
-export const PatchCollection = z.enum(['tokens', 'walls', 'lights', 'members', 'scene', 'session'])
+export const PatchCollection = z.enum([
+  'tokens',
+  'walls',
+  'lights',
+  'members',
+  'scene',
+  'session',
+  'drawing',
+])
 export type PatchCollection = z.infer<typeof PatchCollection>
 
 export const PatchOp = z.discriminatedUnion('op', [
@@ -60,6 +69,8 @@ export const Snapshot = z.object({
   recentRolls: z.array(RollResult).max(50).default([]),
   recentChat: z.array(ChatMessage).max(100).default([]),
   state: SessionState.default({ combat: null, handout: null }),
+  /** The floor of a drawn scene; null when the scene shows an image. */
+  drawing: Drawing.nullable().default(null),
 })
 export type Snapshot = z.infer<typeof Snapshot>
 
@@ -118,6 +129,18 @@ export const IntentPayloads = {
   'light:save': z.object({ light: LightCreate }),
   'light:remove': z.object({ id: z.string() }),
   'scene:update': z.object({ patch: ScenePatch }),
+  /**
+   * One stroke on a drawn scene. The server works out the new floor and walls
+   * and answers with `map:done` once the patch (if any) is out.
+   */
+  'map:draw': z.object({
+    requestId: z.string().min(1).max(64),
+    mode: DrawMode,
+    shape: DrawShape,
+  }),
+  'map:undo': z.object({}),
+  'map:redo': z.object({}),
+  'map:clear': z.object({}),
   /** GM reveals (or hides again) one hex cell of the current scene. */
   'fog:hex': z.object({
     col: z.number().int().min(-100000).max(100000),
@@ -188,6 +211,8 @@ export const ServerEventPayloads = {
   'share:viewer-left': z.object({ socketId: z.string() }),
   'rtc:signal': z.object({ from: z.string(), data: RtcSignal }),
   'host:status': z.object({ online: z.boolean() }),
+  /** To the GM who drew: the stroke was handled. `changed` is false when it made no difference. */
+  'map:done': z.object({ requestId: z.string(), changed: z.boolean() }),
   kicked: z.object({ reason: z.string() }),
   error: z.object({ code: z.string(), message: z.string() }),
   // Ephemeral relays.

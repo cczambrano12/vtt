@@ -23,6 +23,7 @@ function harness() {
           ...input,
           id: input.id!,
           sceneId: 'scn_test',
+          source: 'manual',
           createdAt: existing?.createdAt ?? 1,
         })
       }

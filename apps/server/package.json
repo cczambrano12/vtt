@@ -19,6 +19,7 @@
     "@fastify/static": "^10.1.12",
     "@vtt/shared": "workspace:*",
     "better-sqlite3": "^13.2.0",
+    "clipper2-ts": "2.0.1-20",
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.8",
     "sharp": "^0.35.5",

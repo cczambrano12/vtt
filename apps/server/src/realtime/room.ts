@@ -1,6 +1,7 @@
 import {
   SessionState,
   type ChatMessage,
+  type Drawing,
   type Light,
   type Member,
   type PatchOp,
@@ -13,11 +14,14 @@ import {
 import { newId } from '@vtt/shared'
 import { and, desc, eq, isNull } from 'drizzle-orm'
 import { db } from '../db/client'
+import type { Floor } from '../mapping/floor'
+import { loadDrawing } from './drawing'
 import { VisibilityTracker } from './visibility'
 import { toChat, toLight, toMember, toRoll, toScene, toToken, toWall } from '../db/mappers'
 import {
   campaigns as campaignsTable,
   chatMessages as chatTable,
+  drawings as drawingsTable,
   lights as lightsTable,
   rolls as rollsTable,
   members as membersTable,
@@ -26,6 +30,8 @@ import {
   tokens as tokensTable,
   walls as wallsTable,
 } from '../db/schema'
+
+export type DrawHistory = { undo: Floor[]; redo: Floor[] }
 
 type SocketSeat = {
   memberId: string
@@ -54,6 +60,10 @@ export class SessionRoom {
   sharer: string | null = null
   /** Combat tracker and shown handout, persisted on `sessions.state`. */
   state: SessionState = { combat: null, handout: null }
+  /** The floor of a drawn scene; null when the scene shows an image. */
+  drawing: Drawing | null = null
+  /** Earlier and undone floors of this drawing. Not persisted. */
+  drawHistory: DrawHistory = { undo: [], redo: [] }
   /** Bumped by every wall change; visibility caches key on it. */
   wallsVersion = 0
   /** What each player is allowed to see, and what they were last sent. */
@@ -127,6 +137,7 @@ export class SessionRoom {
       wallRows.map(toWall),
       lightRows.map(toLight),
     )
+    if (room.scene.mapKind === 'drawn') room.drawing = loadDrawing(room.scene.id)
     const parsed = SessionState.safeParse(session.state ?? {})
     room.state = parsed.success ? parsed.data : { combat: null, handout: null }
     return room
@@ -200,6 +211,7 @@ export class SessionRoom {
       recentRolls: this.recentRolls(selfMemberId, isGm),
       recentChat: this.recentChat(selfMemberId, isGm),
       state: this.state,
+      drawing: this.drawing,
     }
   }
 
@@ -255,7 +267,8 @@ export class SessionRoom {
           else if (op.coll === 'scene') {
             this.writeScene(tx, op.data as Scene)
             sceneWritten = true
-          } else if (op.coll === 'session') {
+          } else if (op.coll === 'drawing') this.writeDrawing(tx, op.data as Drawing)
+          else if (op.coll === 'session') {
             tx.update(sessionsTable)
               .set({ state: op.data })
               .where(eq(sessionsTable.id, this.sessionId))
@@ -286,6 +299,7 @@ export class SessionRoom {
         else if (op.coll === 'lights') this.lights.set(op.id, op.data as Light)
         else if (op.coll === 'scene') this.scene = op.data as Scene
         else if (op.coll === 'session') this.state = op.data as SessionState
+        else if (op.coll === 'drawing') this.drawing = op.data as Drawing
       } else if (op.coll === 'tokens') {
         this.tokens.delete(op.id)
       } else if (op.coll === 'walls') {
@@ -332,6 +346,7 @@ export class SessionRoom {
       blocksLight: wall.blocksLight,
       blocksMove: wall.blocksMove,
       secret: wall.secret,
+      source: wall.source,
     }
     tx.insert(wallsTable)
       .values({ id: wall.id, sceneId: wall.sceneId, createdAt: wall.createdAt, ...shared })
@@ -354,11 +369,20 @@ export class SessionRoom {
       .run()
   }
 
+  private writeDrawing(tx: DbTx, drawing: Drawing): void {
+    const shared = { rings: drawing.rings, updatedAt: drawing.updatedAt }
+    tx.insert(drawingsTable)
+      .values({ sceneId: drawing.sceneId, ...shared })
+      .onConflictDoUpdate({ target: drawingsTable.sceneId, set: shared })
+      .run()
+  }
+
   private writeScene(tx: DbTx, scene: Scene): void {
     tx.update(scenesTable)
       .set({
         name: scene.name,
         sort: scene.sort,
+        mapKind: scene.mapKind,
         mapAssetId: scene.mapAssetId,
         gridType: scene.gridType,
         hexOrientation: scene.hexOrientation,

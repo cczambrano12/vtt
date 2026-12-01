@@ -1,5 +1,14 @@
 import { z } from 'zod'
-import { Asset, Campaign, GridType, HexOrientation, Member, Scene, Session } from './entities'
+import {
+  Asset,
+  Campaign,
+  GridType,
+  HexOrientation,
+  MapKind,
+  Member,
+  Scene,
+  Session,
+} from './entities'
 
 /**
  * HTTP request/response contracts. These mirror `docs/03-data-model.md` and are
@@ -49,8 +58,14 @@ export type CampaignSummary = z.infer<typeof CampaignSummary>
 
 export const SceneInput = z.object({
   name: z.string().min(1).max(120),
+  mapKind: MapKind.default('image'),
+  /** Drawn scenes only (always a square grid): pixels per cell, and the canvas in cells. */
+  gridSize: z.number().int().min(20).max(300).default(100),
+  cols: z.number().int().min(1).max(200).default(40),
+  rows: z.number().int().min(1).max(200).default(30),
 })
-export type SceneInput = z.infer<typeof SceneInput>
+/** Every field but the name has a default. */
+export type SceneInput = z.input<typeof SceneInput>
 
 export const SceneUpdateInput = z.object({
   name: z.string().min(1).max(120).optional(),
@@ -64,6 +79,8 @@ export const SceneUpdateInput = z.object({
   height: z.number().positive().max(100_000).optional(),
   ambientLight: z.number().min(0).max(1).optional(),
   mapAssetId: z.string().nullable().optional(),
+  /** Turns a scene that has no map image into a drawn one; there is no way back. */
+  mapKind: z.literal('drawn').optional(),
 })
 export type SceneUpdateInput = z.infer<typeof SceneUpdateInput>
 
