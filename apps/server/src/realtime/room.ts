@@ -279,13 +279,13 @@ export class SessionRoom {
     })
 
     for (const op of ops) {
+      if (op.coll === 'walls') this.wallsVersion += 1
       if (op.op === 'put') {
         if (op.coll === 'tokens') this.tokens.set(op.id, op.data as Token)
         else if (op.coll === 'walls') this.walls.set(op.id, op.data as Wall)
         else if (op.coll === 'lights') this.lights.set(op.id, op.data as Light)
         else if (op.coll === 'scene') this.scene = op.data as Scene
         else if (op.coll === 'session') this.state = op.data as SessionState
-        if (op.coll === 'walls') this.wallsVersion += 1
       } else if (op.coll === 'tokens') {
         this.tokens.delete(op.id)
       } else if (op.coll === 'walls') {

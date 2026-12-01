@@ -15,3 +15,4 @@ test-results/
 deploy/generated/
 logs/
 data.before-restore-*/
+.codegraph/

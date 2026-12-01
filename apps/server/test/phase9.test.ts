@@ -184,6 +184,56 @@ describe('Phase 9: server-side fog, combat, chat, handouts, recap', () => {
       expect(patch.ops.some((op) => op.coll === 'tokens' && op.id === hero.id)).toBe(true)
     })
 
+    it('reveals what a wall hid when the GM deletes the wall', async () => {
+      const gm = await open({ cookie })
+      const ara = await open({ token: tokens[0] })
+      const wallId = 'wal_00000000000000000f09'
+      const walled = patchWhere(gm.socket, (p) =>
+        p.ops.some((op) => op.coll === 'walls' && op.op === 'put'),
+      )
+      gm.socket.emit('wall:save', {
+        wall: {
+          id: wallId,
+          points: [
+            [1800, 0],
+            [1800, 2000],
+          ],
+          kind: 'wall',
+          open: false,
+          blocksLight: true,
+          blocksMove: true,
+          secret: false,
+        },
+      })
+      await walled
+      const hero = await add(gm.socket, {
+        name: 'Ara by the wall',
+        kind: 'pc',
+        x: 1600,
+        y: 1700,
+        ownerMemberId: memberIds[0]!,
+        light: { enabled: true, radius: 600, color: '#ffb35c', intensity: 1 },
+      })
+      const ghoul = await add(gm.socket, { name: 'Ghoul', x: 2000, y: 1700 })
+      const before = once<Snapshot>(ara.socket, 'snapshot')
+      ara.socket.emit('session:join', { code: sessionId })
+      expect((await before).tokens.map((token) => token.id)).not.toContain(ghoul.id)
+
+      // The deletion alone must bring the ghoul into view, in the same revision.
+      const revealed = patchWhere(ara.socket, (p) =>
+        p.ops.some((op) => op.coll === 'tokens' && op.id === ghoul.id && op.op === 'put'),
+      )
+      gm.socket.emit('wall:remove', { id: wallId })
+      const patch = await revealed
+      expect(patch.ops.some((op) => op.coll === 'walls' && op.op === 'del')).toBe(true)
+
+      for (const id of [hero.id, ghoul.id]) {
+        const gone = patchWhere(gm.socket, (p) => p.ops.some((op) => op.id === id))
+        gm.socket.emit('token:remove', { id })
+        await gone
+      }
+    })
+
     it('keeps every client on the same revision even when a patch is invisible to them', async () => {
       const gm = await open({ cookie })
       const ara = await open({ token: tokens[0] })
@@ -293,7 +343,10 @@ describe('Phase 9: server-side fog, combat, chat, handouts, recap', () => {
       ])
       expect(visible.size).toBe(count)
       // Back to dark for the rest of the suite.
-      const dark = patchWhere(gm.socket, (p) => p.ops.some((op) => op.coll === 'scene'))
+      // (the GM may still have the "lit" patch in flight, so match the value).
+      const dark = patchWhere(gm.socket, (p) =>
+        p.ops.some((op) => op.coll === 'scene' && sceneOf(p).ambientLight === 0),
+      )
       gm.socket.emit('scene:update', { patch: { ambientLight: 0 } })
       await dark
     })
@@ -424,9 +477,11 @@ describe('Phase 9: server-side fog, combat, chat, handouts, recap', () => {
       const ara = await open({ token: tokens[0] })
       const bram = await open({ token: tokens[1] })
 
+      const gmHeard = once<{ message: ChatMessage }>(gm.socket, 'chat:message')
       const everyone = once<{ message: ChatMessage }>(bram.socket, 'chat:message')
       ara.socket.emit('chat:send', { body: '  I check the door for traps.  ', whisper: false })
       expect((await everyone).message.body).toBe('I check the door for traps.')
+      await gmHeard
 
       const toGm = once<{ message: ChatMessage }>(gm.socket, 'chat:message')
       const bramQuiet = noEvent(bram.socket, 'chat:message', 250)
