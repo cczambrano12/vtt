@@ -174,6 +174,15 @@ export const drawings = sqliteTable('drawings', {
   updatedAt: integer('updated_at').notNull().$defaultFn(now),
 })
 
+/** Where the GM erased a scene's darkness; no row means nowhere. */
+export const fogs = sqliteTable('fogs', {
+  sceneId: text('scene_id')
+    .primaryKey()
+    .references(() => scenes.id, { onDelete: 'cascade' }),
+  rings: text('rings', { mode: 'json' }).$type<[number, number][][]>().notNull().default([]),
+  updatedAt: integer('updated_at').notNull().$defaultFn(now),
+})
+
 export const lights = sqliteTable(
   'lights',
   {

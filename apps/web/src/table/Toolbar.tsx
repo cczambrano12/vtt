@@ -97,6 +97,18 @@ export function Toolbar({
       {isGm && (
         <button
           type="button"
+          className={`tool-btn${tool === 'fog' ? ' active' : ''}`}
+          aria-pressed={tool === 'fog'}
+          title={t('tool.fog')}
+          data-testid="tool-fog"
+          onClick={() => onTool(tool === 'fog' ? 'select' : 'fog')}
+        >
+          ◐
+        </button>
+      )}
+      {isGm && (
+        <button
+          type="button"
           className={`tool-btn${combatActive ? ' active' : ''}`}
           aria-pressed={combatActive}
           disabled={combatActive}

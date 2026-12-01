@@ -5,6 +5,7 @@ import {
   rangeBand,
   snapPoint,
   type Drawing,
+  type Fog,
   type GridSpec,
   type IntentPayloadMap,
   type Light,
@@ -13,7 +14,7 @@ import {
   type Wall,
   type WallCreate,
 } from '@vtt/shared'
-import { Application, Container } from 'pixi.js'
+import { Application, Container, Graphics } from 'pixi.js'
 // The production CSP forbids eval (no 'unsafe-eval'); this swaps Pixi's
 // generated shader/uniform code for precompiled functions.
 import 'pixi.js/unsafe-eval'
@@ -52,7 +53,7 @@ import { WallEditor, type WallEditorState, type WallHit } from './walls/editor'
 
 export type { MeasureReadout } from './hud'
 
-export type Tool = 'select' | 'measure' | 'wall' | 'light' | 'draw'
+export type Tool = 'select' | 'measure' | 'wall' | 'light' | 'draw' | 'fog'
 
 export type StageContextTarget = {
   tokenId: string | null
@@ -92,6 +93,10 @@ export type StageOptions = {
   onDrawEditor?: (state: DrawEditorState) => void
   /** Ctrl/⌘ Z in the draw tool; the server keeps that history. */
   onDrawHistory?: (step: 'undo' | 'redo') => void
+  /** The same three for the darkness eraser. */
+  onFogStroke?: (stroke: IntentPayloadMap['fog:draw']) => boolean
+  onFogEditor?: (state: DrawEditorState) => void
+  onFogHistory?: (step: 'undo' | 'redo') => void
   /** Light tool: a tap on empty map asks for a new light here. */
   onLightPlace?: (world: Vec2) => void
   onLightMove?: (id: string, x: number, y: number) => void
@@ -189,6 +194,10 @@ export class TableStage {
   readonly walls: WallEditor
   /** The GM's map drawing tool; Table drives its panel through this. */
   readonly draw: DrawEditor
+  /** The GM's darkness eraser: the same strokes, on any scene. */
+  readonly fog: DrawEditor
+  /** The edge of the erased area, shown while the eraser is in use. */
+  private readonly fogOutline = new Graphics()
 
   private scene: Scene | null = null
   private selection: string[] = []
@@ -268,6 +277,16 @@ export class TableStage {
         this.requestRender()
       },
     })
+    this.fog = new DrawEditor({
+      tool: 'circle',
+      send: (stroke) => this.options.onFogStroke?.(stroke) ?? false,
+      center: () => screenToWorld({ x: this.width / 2, y: this.height / 2 }, this.camera),
+      onChange: () => {
+        this.publishFogState()
+        this.requestRender()
+      },
+    })
+    this.fogOutline.visible = false
     this.walls.handleScale = coarsePointer() ? 1.35 : 1
     this.wallLayer.setVisibility(this.isGm)
   }
@@ -295,6 +314,7 @@ export class TableStage {
   }
 
   private drawStateKey = ''
+  private fogStateKey = ''
 
   /** Like `publishWallState`: hovering must not re-render the panel. */
   private publishDrawState(): void {
@@ -303,6 +323,21 @@ export class TableStage {
     if (key === this.drawStateKey) return
     this.drawStateKey = key
     this.options.onDrawEditor?.(state)
+  }
+
+  private publishFogState(): void {
+    const state = this.fog.state()
+    const key = `${state.mode}|${state.tool}|${state.radius}`
+    if (key === this.fogStateKey) return
+    this.fogStateKey = key
+    this.options.onFogEditor?.(state)
+  }
+
+  /** The editor behind the current tool, when that tool paints strokes. */
+  private strokeEditor(): DrawEditor | null {
+    if (!this.isGm) return null
+    if (this.tool === 'draw') return this.draw
+    return this.tool === 'fog' ? this.fog : null
   }
 
   /* ------------------------------- lifecycle ------------------------------ */
@@ -354,7 +389,7 @@ export class TableStage {
       this.wallLayer.container,
       this.tokens.container,
     )
-    this.overlayWorld.addChild(this.grid.calibration)
+    this.overlayWorld.addChild(this.fogOutline, this.grid.calibration)
     app.stage.addChild(this.world, this.lighting.overlay, this.overlayWorld, this.hud.container)
 
     this.detachInput = this.attachInput(app.canvas)
@@ -389,6 +424,7 @@ export class TableStage {
     }
 
     this.draw.destroy()
+    this.fog.destroy()
     this.map.dispose()
     this.tokens.destroy()
     this.lighting.destroy()
@@ -432,6 +468,7 @@ export class TableStage {
     this.map.setScene(this.mapScene(scene))
     this.walls.setGrid(this.gridSpec())
     this.draw.setScene(this.gridSpec(), scene.width, scene.height)
+    this.fog.setScene(this.gridSpec(), scene.width, scene.height)
     this.syncDrawing()
     if (this.tool === 'draw' && scene.mapKind !== 'drawn') this.changeTool('select')
     this.grid.update(scene, this.camera.scale)
@@ -450,10 +487,21 @@ export class TableStage {
     this.requestRender()
   }
 
+  setFog(fog: Fog | null): void {
+    const rings = fog?.rings ?? []
+    this.lighting.setFog(rings)
+    this.fogOutline.clear()
+    for (const ring of rings) this.fogOutline.poly(ring.flatMap(([x, y]) => [x, y]))
+    if (rings.length > 0) this.fogOutline.stroke({ color: 0xf0e2a8, alpha: 0.8, pixelLine: true })
+    this.requestRender()
+  }
+
   /** The server answered a stroke, or (null) every preview is void. */
   strokeSettled(requestId: string | null): void {
-    if (requestId === null) this.draw.settleAll()
-    else this.draw.settle(requestId)
+    for (const editor of [this.draw, this.fog]) {
+      if (requestId === null) editor.settleAll()
+      else editor.settle(requestId)
+    }
   }
 
   /** Grid lines on bare rock would show players how far the map goes. */
@@ -511,19 +559,19 @@ export class TableStage {
   }
 
   setTool(tool: Tool): void {
-    if ((tool === 'wall' || tool === 'light' || tool === 'draw') && !this.isGm) return
+    if (!this.isGm && tool !== 'select' && tool !== 'measure') return
     if (tool === 'draw' && this.scene?.mapKind !== 'drawn') return
     if (this.tool === tool) return
-    if (this.tool === 'draw') {
-      this.draw.cancel()
-      this.draw.setHover(null)
-    }
+    const strokes = this.strokeEditor()
+    strokes?.cancel()
+    strokes?.setHover(null)
     if (this.tool === 'light') this.selectLight(null)
     if (this.tool === 'wall') {
       this.walls.cancel()
       this.walls.setHover(null, this.camera.scale)
     }
     this.tool = tool
+    this.fogOutline.visible = tool === 'fog'
     if (tool !== 'measure') this.clearMeasure()
     this.setCursor(this.idleCursor())
     this.requestRender()
@@ -564,7 +612,8 @@ export class TableStage {
 
   /** Floor rings painted and strokes in flight, for the debug bridge. */
   drawStats(): { rings: number; ghosts: ReturnType<DrawEditor['ghosts']> } {
-    return { rings: this.drawingLayer.ringCount, ghosts: this.draw.ghosts() }
+    const editor = this.strokeEditor() ?? this.draw
+    return { rings: this.drawingLayer.ringCount, ghosts: editor.ghosts() }
   }
 
   /** Lighting numbers for the debug bridge and the E2E bench. */
@@ -857,7 +906,7 @@ export class TableStage {
 
     this.hud.draw({
       camera: this.camera,
-      strokes: this.tool === 'draw' && this.isGm ? this.draw.ghosts() : [],
+      strokes: this.strokeEditor()?.ghosts() ?? [],
       width: this.width,
       height: this.height,
       marquee: this.marquee,
@@ -1038,7 +1087,7 @@ export class TableStage {
       this.cancelLongPress()
       this.cancelDrag()
       this.walls.cancelVertexDrag()
-      this.draw.cancel()
+      this.strokeEditor()?.cancel()
       this.press = null
       const [a, b] = [...this.pointer.values()]
       if (!a || !b) return
@@ -1078,13 +1127,14 @@ export class TableStage {
       panCamera: { ...this.camera },
     }
 
-    if (this.tool === 'draw' && this.isGm) {
+    const strokes = this.strokeEditor()
+    if (strokes) {
       const pan = this.spaceHeld || event.button === 1
       this.press = { ...base, mode: pan ? 'pan' : 'draw' }
       if (pan) return
-      this.draw.setHover(null)
-      this.draw.setModifiers({ free: event.altKey, invert: event.shiftKey })
-      this.draw.begin(world)
+      strokes.setHover(null)
+      strokes.setModifiers({ free: event.altKey, invert: event.shiftKey })
+      strokes.begin(world)
       return
     }
 
@@ -1193,8 +1243,9 @@ export class TableStage {
 
     if (press.mode === 'draw') {
       press.moved = true
-      this.draw.setModifiers({ free: event.altKey, invert: event.shiftKey })
-      this.draw.move(this.cursorWorld)
+      const strokes = this.strokeEditor()
+      strokes?.setModifiers({ free: event.altKey, invert: event.shiftKey })
+      strokes?.move(this.cursorWorld)
       return
     }
 
@@ -1292,10 +1343,12 @@ export class TableStage {
     }
 
     switch (press.mode) {
-      case 'draw':
-        this.draw.setModifiers({ free: event.altKey, invert: event.shiftKey })
-        this.draw.commit()
+      case 'draw': {
+        const strokes = this.strokeEditor()
+        strokes?.setModifiers({ free: event.altKey, invert: event.shiftKey })
+        strokes?.commit()
         break
+      }
       case 'vertex':
         if (press.moved) this.walls.endVertexDrag()
         break
@@ -1394,7 +1447,7 @@ export class TableStage {
     this.cancelLongPress()
     this.cancelDrag()
     this.walls.cancelVertexDrag()
-    this.draw.cancel()
+    this.strokeEditor()?.cancel()
     if (this.pointer.size < 2) this.pinch = null
     this.press = null
     this.marquee = null
@@ -1410,7 +1463,7 @@ export class TableStage {
       this.requestRender()
     }
     if (this.tool === 'wall') this.walls.setHover(null, this.camera.scale)
-    if (this.tool === 'draw') this.draw.setHover(null)
+    this.strokeEditor()?.setHover(null)
     this.setCursor(this.idleCursor())
   }
 
@@ -1461,6 +1514,7 @@ export class TableStage {
       event.preventDefault()
       const redo = key === 'y' || key === 'Y' || event.shiftKey
       if (this.tool === 'draw') this.options.onDrawHistory?.(redo ? 'redo' : 'undo')
+      else if (this.tool === 'fog') this.options.onFogHistory?.(redo ? 'redo' : 'undo')
       else if (redo) this.walls.redo()
       else this.walls.undo()
       return
@@ -1468,18 +1522,19 @@ export class TableStage {
     if (command) return
 
     if (this.tool === 'wall' && this.isGm && this.onWallKey(event)) return
-    if (this.tool === 'draw' && this.isGm) {
-      this.draw.setModifiers({ free: this.altHeld, invert: this.shiftHeld })
+    const strokes = this.strokeEditor()
+    if (strokes) {
+      strokes.setModifiers({ free: this.altHeld, invert: this.shiftHeld })
       if (key === 'Alt') {
         // Alt alone would focus the browser's menu bar on some systems.
         event.preventDefault()
         return
       }
-      if ((key === '[' || key === ']') && this.draw.tool === 'circle') {
-        this.draw.stepRadius(key === ']' ? 1 : -1)
+      if ((key === '[' || key === ']') && strokes.tool === 'circle') {
+        strokes.stepRadius(key === ']' ? 1 : -1)
         return
       }
-      if (key === 'Escape' && this.draw.cancel()) {
+      if (key === 'Escape' && strokes.cancel()) {
         this.press = null
         return
       }
@@ -1522,6 +1577,10 @@ export class TableStage {
     }
     if ((key === 'd' || key === 'D') && this.isGm) {
       this.changeTool(this.tool === 'draw' ? 'select' : 'draw')
+      return
+    }
+    if ((key === 'e' || key === 'E') && this.isGm) {
+      this.changeTool(this.tool === 'fog' ? 'select' : 'fog')
       return
     }
     if (key === 't' || key === 'T' || key === 'v' || key === 'V') {
@@ -1594,9 +1653,7 @@ export class TableStage {
       this.setCursor(this.idleCursor())
     }
     if (event.key === 'Alt' && this.tool === 'wall') this.refreshWallHover()
-    if (this.tool === 'draw') {
-      this.draw.setModifiers({ free: this.altHeld, invert: this.shiftHeld })
-    }
+    this.strokeEditor()?.setModifiers({ free: this.altHeld, invert: this.shiftHeld })
   }
 
   private changeTool(tool: Tool): void {
@@ -1624,9 +1681,10 @@ export class TableStage {
       return
     }
 
-    if (this.tool === 'draw' && this.isGm) {
-      this.draw.setModifiers({ free: this.altHeld, invert: this.shiftHeld })
-      this.draw.setHover(world)
+    const strokes = this.strokeEditor()
+    if (strokes) {
+      strokes.setModifiers({ free: this.altHeld, invert: this.shiftHeld })
+      strokes.setHover(world)
       this.setCursor(this.spaceHeld ? 'grab' : 'crosshair')
       this.emitReadout(false)
       return

@@ -49,6 +49,17 @@ import {
   withDerivedWalls,
 } from './drawing'
 import { IntentError } from './errors'
+import {
+  applyFogHex,
+  applyFogStroke,
+  emptyFogHistory,
+  FOG_HISTORY_LIMIT,
+  fogOp,
+  makeFog,
+  recalibrateFogOps,
+  type FogHistory,
+  type FogState,
+} from './fog'
 import type { DrawHistory, SessionRoom } from './room'
 import { publish } from './visibility'
 import type { SocketIdentity } from './identity'
@@ -440,7 +451,8 @@ export function registerIntents(ctx: IntentContext): void {
     }
     const problem = drawnSceneProblem(room.scene, next, room.drawing?.rings ?? [])
     if (problem) throw new IntentError('invalid', problem)
-    if (recalibrated(room.scene, next)) next.revealedHexes = []
+    const regridded = recalibrated(room.scene, next)
+    if (regridded) next.revealedHexes = []
     const ops: PatchOp[] = [{ op: 'put', coll: 'scene', id: next.id, data: next }]
     const resized = room.scene.width !== next.width || room.scene.height !== next.height
     if (room.drawing && resized) {
@@ -456,7 +468,9 @@ export function registerIntents(ctx: IntentContext): void {
         throw new IntentError('invalid', 'That changes too many walls at once.')
       }
     }
+    if (regridded) ops.push(...recalibrateFogOps(room, next, { x: 1, y: 1 }))
     emitPatch(ops)
+    if (regridded) room.fogHistory = emptyFogHistory()
     // Earlier floors may reach outside the new canvas.
     if (room.drawing && resized) room.drawHistory = { undo: [], redo: [] }
   })
@@ -516,23 +530,68 @@ export function registerIntents(ctx: IntentContext): void {
     if (floor.length > 0) setFloor([], remember(floor))
   })
 
+  /* --------------------------------- fog --------------------------------- */
+
+  const fogState = (): FogState => ({ rings: room.fog.rings, hexes: room.scene.revealedHexes })
+
+  function setFog(next: FogState, history: FogHistory): void {
+    if (!floorFits(next.rings)) {
+      throw new IntentError('invalid', 'The erased area is too detailed to add more.')
+    }
+    if (next.hexes.length > 20000) {
+      throw new IntentError('invalid', 'Too many revealed cells.')
+    }
+    const ops: PatchOp[] = [fogOp(makeFog(room.scene.id, next.rings, history))]
+    if (next.hexes !== room.scene.revealedHexes) {
+      const scene: Scene = { ...room.scene, revealedHexes: next.hexes, updatedAt: Date.now() }
+      ops.push({ op: 'put', coll: 'scene', id: scene.id, data: scene })
+    }
+    emitPatch(ops)
+    room.fogHistory = history
+  }
+
+  const rememberFog = (state: FogState): FogHistory => ({
+    undo: [...room.fogHistory.undo, state].slice(-FOG_HISTORY_LIMIT),
+    redo: [],
+  })
+
+  on('fog:draw', (payload) => {
+    requireGm()
+    const state = fogState()
+    const next = applyFogStroke(state, payload.mode, payload.shape, room.scene)
+    if (next) setFog(next, rememberFog(state))
+    socket.emit('map:done', { requestId: payload.requestId, changed: next !== null })
+  })
+
+  on('fog:undo', () => {
+    requireGm()
+    const { undo, redo } = room.fogHistory
+    const previous = undo[undo.length - 1]
+    if (previous) setFog(previous, { undo: undo.slice(0, -1), redo: [...redo, fogState()] })
+  })
+
+  on('fog:redo', () => {
+    requireGm()
+    const { undo, redo } = room.fogHistory
+    const next = redo[redo.length - 1]
+    if (next) setFog(next, { undo: [...undo, fogState()], redo: redo.slice(0, -1) })
+  })
+
+  on('fog:clear', () => {
+    requireGm()
+    const state = fogState()
+    if (state.rings.length === 0 && state.hexes.length === 0) return
+    setFog({ rings: [], hexes: [] }, rememberFog(state))
+  })
+
   on('fog:hex', (payload) => {
     requireGm()
     if (room.scene.gridType !== 'hex') {
       throw new IntentError('invalid', 'Only hex grids can reveal cells.')
     }
-    const { col, row, revealed } = payload
-    const current = room.scene.revealedHexes
-    const has = current.some(([c, r]) => c === col && r === row)
-    if (has === revealed) return
-    const revealedHexes: [number, number][] = revealed
-      ? [...current, [col, row]]
-      : current.filter(([c, r]) => c !== col || r !== row)
-    if (revealedHexes.length > 20000) {
-      throw new IntentError('invalid', 'Too many revealed cells.')
-    }
-    const next: Scene = { ...room.scene, revealedHexes, updatedAt: Date.now() }
-    emitPatch([{ op: 'put', coll: 'scene', id: next.id, data: next }])
+    const state = fogState()
+    const next = applyFogHex(state, payload.col, payload.row, payload.revealed, room.scene)
+    if (next) setFog(next, rememberFog(state))
   })
 
   /* --------------------------------- dice --------------------------------- */

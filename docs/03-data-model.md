@@ -130,6 +130,18 @@ The floor of a drawn scene; everything else is rock. Rings are stored in canonic
 0.01 px, at most 2000 rings and 20 000 points. It is its own table because scenes are re-sent on
 every ambient-light change. Undo history is kept in the room's memory and is not persisted.
 
+### fogs
+| Column | Type | Notes |
+|---|---|---|
+| scene_id | text PK, FK | cascade; no row means nothing is erased |
+| rings | text JSON | like `drawings.rings` |
+| updated_at | integer | |
+
+Where the GM erased the darkness, in world pixels, on any kind of scene and grid. It stretches with a
+map image and is cropped with a drawn canvas. Single hexes revealed from the context menu stay in
+`scenes.revealed_hexes`; a hex the GM paints darkness over moves into `rings` first, so it can be
+half dark. Undo history covers both, lives in the room's memory and is not persisted.
+
 ### lights
 | Column | Type | Notes |
 |---|---|---|
@@ -257,7 +269,7 @@ Enforced server-side, in one place (`realtime/intents.ts`):
    persisted on `sessions.rev` so restarts never regress it.
 6. Every persisted mutation also bumps `scenes.updated_at`, in the same transaction as the rows
    and `sessions.rev`.
-7. Deleting a scene cascades tokens/walls/lights/drawing; assets are never deleted implicitly.
+7. Deleting a scene cascades tokens/walls/lights/drawing/fog; assets are never deleted implicitly.
 8. On a drawn scene the `drawing` walls always equal the floor's contour minus the stretches cut by
    doors, windows and one-way walls. Floor and walls change in the same revision.
 9. A drawn scene has a square grid and no map image. Its cell size and offset are fixed while
@@ -289,6 +301,8 @@ sharer's socket. Everything crossing the boundary is validated on **both** sides
 | `scene:update` | `{ patch }` | GM |
 | `map:draw` | `{ requestId, mode: carve \| fill, shape: rect \| brush }` | GM, drawn scenes; one patch |
 | `map:undo` / `map:redo` / `map:clear` | `{}` | GM, drawn scenes |
+| `fog:draw` | `{ requestId, mode: carve \| fill, shape: rect \| brush }` | GM, any scene; carve erases darkness, fill paints it back; answered with `map:done` |
+| `fog:undo` / `fog:redo` / `fog:clear` | `{}` | GM |
 | `member:kick` | `{ memberId }` | GM |
 | `roll:request` | `{ requestId, formula, secret?, label? }` | any; own rate budget |
 | `member:update` | `{ diceTheme }` | self |
@@ -307,7 +321,7 @@ sharer's socket. Everything crossing the boundary is validated on **both** sides
 
 | Event | Payload |
 |---|---|
-| `snapshot` | `{ rev, scene, tokens, walls, lights, members, isGm, selfMemberId, recentRolls, recentChat, state, drawing }` |
+| `snapshot` | `{ rev, scene, tokens, walls, lights, members, isGm, selfMemberId, recentRolls, recentChat, state, drawing, fog }` |
 | `patch` | `{ rev, ops: PatchOp[] }` |
 | `presence` | `{ members }` |
 | `roll:result` | `{ roll }` (an event, outside `rev`; secret rolls to GM + roller only) |
@@ -329,7 +343,7 @@ the member token and fetches map images as authenticated blobs.
 
 ```ts
 type PatchOp =
-  | { op: 'put'; coll: 'tokens' | 'walls' | 'lights' | 'members' | 'scene' | 'session' | 'drawing'; id: string; data: unknown }
+  | { op: 'put'; coll: 'tokens' | 'walls' | 'lights' | 'members' | 'scene' | 'session' | 'drawing' | 'fog'; id: string; data: unknown }
   | { op: 'del'; coll: 'tokens' | 'walls' | 'lights' | 'members'; id: string }
 ```
 
@@ -390,7 +404,8 @@ additions only; destructive changes ship as a new table + copy.
 ```
 campaign.json                       { format: 'vtt-campaign', version: 1, exportedAt,
                                       campaign, assets[], scenes[], tokens[], walls[], lights[],
-                                      drawings[] (absent in archives made before map drawing) }
+                                      drawings[] (absent in archives made before map drawing),
+                                      fogs[] (absent in archives made before the eraser) }
 files/uploads/<sha256>.webp         original (its name is its hash: verified on import)
 files/uploads/<sha256>.preview.webp 2048 px preview, when the original is larger
 files/thumbs/<sha256>.webp          256 px thumbnail

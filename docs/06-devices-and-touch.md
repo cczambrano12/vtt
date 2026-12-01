@@ -90,6 +90,7 @@ nothing is moving, dice canvas only mounted while rolling.
 | `L` | See what players see (GM lighting preview) |
 | `I` | Light tool (GM): tap to place, drag to move, `Del` to delete the selected light |
 | `W` | Wall tool (GM) |
+| `E` | Darkness eraser (GM) |
 | `T` / `V` | Select-and-move tool |
 | `Enter` | Finish the wall stroke |
 | `Backspace` (wall tool) | Remove the last draft point, or delete the selected stroke |

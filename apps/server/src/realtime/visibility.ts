@@ -3,6 +3,7 @@ import {
   computeVisibility,
   hexKey,
   inRevealedHex,
+  inRings,
   pointInPolygon,
   queryOccluders,
   tokenRadius,
@@ -23,8 +24,8 @@ import type { VttIoServer } from './types'
  * shared geometry: a point is visible in ambient light ≥ 0.08, or well inside
  * (90 % of the radius) a light's visibility polygon; a player always sees
  * their own tokens. Light sources are static lights, token lights, and the
- * faint glow every player's own token has. Hex cells the GM revealed are
- * always visible.
+ * faint glow every player's own token has. Hex cells the GM revealed and the
+ * area whose darkness they erased are always visible.
  *
  * Every client still receives every revision in order; a player's copy of a
  * patch just has token operations filtered, and tokens entering or leaving
@@ -92,6 +93,7 @@ export class VisibilityTracker {
       if (
         token.ownerMemberId === memberId ||
         inRevealedHex(token, revealed, grid) ||
+        inRings(room.fog.rings, token.x, token.y) ||
         this.lit(token, lights)
       ) {
         visible.add(token.id)

@@ -1,5 +1,6 @@
 import {
   brushShape,
+  cellPitch,
   cellRect,
   clamp,
   distance,
@@ -46,6 +47,8 @@ export type DrawEditorOptions = {
   send: (payload: IntentPayloadMap['map:draw']) => boolean
   /** The middle of the view, where a new brush size is shown when no pointer is. */
   center?: () => Point
+  /** The shape to start with. */
+  tool?: DrawTool
   /** Something visible changed. */
   onChange: () => void
 }
@@ -79,7 +82,9 @@ export class DrawEditor {
   private hover: Point | null = null
   private readonly pending = new Map<string, Stroke & { timer: ReturnType<typeof setTimeout> }>()
 
-  constructor(private readonly options: DrawEditorOptions) {}
+  constructor(private readonly options: DrawEditorOptions) {
+    if (options.tool) this.tool = options.tool
+  }
 
   /* -------------------------------- inputs -------------------------------- */
 
@@ -224,6 +229,11 @@ export class DrawEditor {
     return ghosts
   }
 
+  /** Only square grids have cells a rectangle can snap to. */
+  private free(): boolean {
+    return this.modifiers.free || this.grid.type !== 'square'
+  }
+
   private current(): Stroke | null {
     if (!this.stroke) return null
     if (this.tool === 'circle') {
@@ -231,7 +241,7 @@ export class DrawEditor {
       return this.reaches(shape) ? { mode: this.effectiveMode(), shape } : null
     }
     const { from, to } = this.stroke
-    const rect = this.modifiers.free ? freeRect(from, to) : cellRect(from, to, this.grid)
+    const rect = this.free() ? freeRect(from, to) : cellRect(from, to, this.grid)
     const shape = rect && this.clip(rect)
     return shape ? { mode: this.effectiveMode(), shape } : null
   }
@@ -241,14 +251,14 @@ export class DrawEditor {
       const at = this.hover ?? this.sizePreview?.at
       return at ? brushShape([at], this.pixels()) : null
     }
-    if (!this.hover || this.modifiers.free) return null
+    if (!this.hover || this.free()) return null
     return this.clip(cellRect(this.hover, this.hover, this.grid))
   }
 
   /* --------------------------------- brush --------------------------------- */
 
   private pixels(): number {
-    return this.radius * this.grid.size
+    return this.radius * cellPitch(this.grid)
   }
 
   private extend(stroke: { from: Point; path: Point[]; swept: boolean }, at: Point): void {

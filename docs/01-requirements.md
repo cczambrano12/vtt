@@ -83,6 +83,10 @@ low opacity so they can still see everything.
 _Acceptance:_ shadows are identical for all players; toggling a door updates visibility; player
 view never reveals unexplored geometry through a wall.
 
+The GM can also erase the darkness for good with a brush or a rectangle, on any scene, and paint it
+back. Erased areas are always lit for everyone, are stored with the scene, and reveal what stands in
+them. Painting back restores the darkness only where it was erased; lights still shine there.
+
 ### FR-10 — Drawing maps in the app
 A scene can be drawn instead of uploaded: the canvas starts as solid black rock with a square grid,
 and the GM carves rooms with a grid-snapped square tool and a free circle brush of adjustable

@@ -7,37 +7,39 @@ import { RADIUS, type DrawEditor, type DrawEditorState, type DrawTool } from './
 const MODES: DrawMode[] = ['carve', 'fill']
 const TOOLS: DrawTool[] = ['square', 'circle']
 
-export type DrawPanelProps = {
+type StrokeControlsProps = {
+  tool: 'draw' | 'fog'
   editor: DrawEditor | null
   state: DrawEditorState
-  drawing: Drawing | null
+  history: { canUndo: boolean; canRedo: boolean } | null
+  onHistory: (step: 'undo' | 'redo') => void
 }
 
-/** The drawing tool's controls; undo and redo are the server's (they cover walls too). */
-export function DrawPanel({ editor, state, drawing }: DrawPanelProps) {
+/** Title, undo/redo, shape, mode and size: what every stroke tool has. */
+export function StrokeControls({ tool, editor, state, history, onHistory }: StrokeControlsProps) {
   const t = useT()
   return (
-    <section className="sidebar-section" data-testid="draw-panel">
+    <>
       <div className="row">
-        <p className="sidebar-title grow">{t('draw.title')}</p>
+        <p className="sidebar-title grow">{t(`${tool}.title`)}</p>
         <div className="row">
           <button
             type="button"
             className="btn btn-ghost btn-sm"
-            disabled={!drawing?.canUndo}
-            onClick={() => sendIntent('map:undo', {})}
+            disabled={!history?.canUndo}
+            onClick={() => onHistory('undo')}
             title={t('walls.undoTitle')}
-            data-testid="draw-undo"
+            data-testid={`${tool}-undo`}
           >
             {t('ctx.undo')}
           </button>
           <button
             type="button"
             className="btn btn-ghost btn-sm"
-            disabled={!drawing?.canRedo}
-            onClick={() => sendIntent('map:redo', {})}
+            disabled={!history?.canRedo}
+            onClick={() => onHistory('redo')}
             title={t('walls.redoTitle')}
-            data-testid="draw-redo"
+            data-testid={`${tool}-redo`}
           >
             {t('ctx.redo')}
           </button>
@@ -45,17 +47,17 @@ export function DrawPanel({ editor, state, drawing }: DrawPanelProps) {
       </div>
 
       <div className="chip-row" role="radiogroup" aria-label={t('draw.tool')}>
-        {TOOLS.map((tool) => (
+        {TOOLS.map((shape) => (
           <button
-            key={tool}
+            key={shape}
             type="button"
             role="radio"
-            aria-checked={state.tool === tool}
-            className={`chip${state.tool === tool ? ' active' : ''}`}
-            data-testid={`draw-tool-${tool}`}
-            onClick={() => editor?.setTool(tool)}
+            aria-checked={state.tool === shape}
+            className={`chip${state.tool === shape ? ' active' : ''}`}
+            data-testid={`${tool}-tool-${shape}`}
+            onClick={() => editor?.setTool(shape)}
           >
-            {t(`draw.tool.${tool}`)}
+            {t(`draw.tool.${shape}`)}
           </button>
         ))}
       </div>
@@ -68,11 +70,11 @@ export function DrawPanel({ editor, state, drawing }: DrawPanelProps) {
             role="radio"
             aria-checked={state.mode === mode}
             className={`chip${state.mode === mode ? ' active' : ''}`}
-            title={t(`draw.hint.${mode}`)}
-            data-testid={`draw-mode-${mode}`}
+            title={t(`${tool}.hint.${mode}`)}
+            data-testid={`${tool}-mode-${mode}`}
             onClick={() => editor?.setMode(mode)}
           >
-            {t(`draw.mode.${mode}`)}
+            {t(`${tool}.mode.${mode}`)}
           </button>
         ))}
       </div>
@@ -81,7 +83,7 @@ export function DrawPanel({ editor, state, drawing }: DrawPanelProps) {
         <label className="range-field">
           <span className="row">
             <span className="grow">{t('draw.radius')}</span>
-            <output data-testid="draw-radius-value">
+            <output data-testid={`${tool}-radius-value`}>
               {t('draw.radiusValue', {
                 cells: state.radius,
                 ft: Math.round(state.radius * FEET_PER_CELL * 100) / 100,
@@ -95,10 +97,32 @@ export function DrawPanel({ editor, state, drawing }: DrawPanelProps) {
             step={RADIUS.step}
             value={state.radius}
             onChange={(event) => editor?.setRadius(Number(event.target.value))}
-            data-testid="draw-radius"
+            data-testid={`${tool}-radius`}
           />
         </label>
       )}
+    </>
+  )
+}
+
+export type DrawPanelProps = {
+  editor: DrawEditor | null
+  state: DrawEditorState
+  drawing: Drawing | null
+}
+
+/** The drawing tool's controls; undo and redo are the server's (they cover walls too). */
+export function DrawPanel({ editor, state, drawing }: DrawPanelProps) {
+  const t = useT()
+  return (
+    <section className="sidebar-section" data-testid="draw-panel">
+      <StrokeControls
+        tool="draw"
+        editor={editor}
+        state={state}
+        history={drawing}
+        onHistory={(step) => sendIntent(step === 'undo' ? 'map:undo' : 'map:redo', {})}
+      />
 
       <p className="muted small">{t(state.tool === 'circle' ? 'draw.helpCircle' : 'draw.help')}</p>
 

@@ -7,6 +7,7 @@ import { toScene } from '../db/mappers'
 import { assets, campaigns, scenes } from '../db/schema'
 import { floorSvg } from '../mapping/svg'
 import { drawnSceneProblem, loadDrawing, resizeStoredCanvas } from '../realtime/drawing'
+import { refitStoredFog } from '../realtime/fog'
 import { closeRoomsForScene, publishSceneUpdate } from '../realtime/registry'
 import { gridScale, rescaleStoredScene } from '../realtime/rescale'
 import { AppError } from './errors'
@@ -106,8 +107,9 @@ export const sceneRoutes: FastifyPluginAsync = async (app) => {
     const live = publishSceneUpdate(after, scale)
     if (!live) {
       rescaleStoredScene(id, scale)
-      if (drawn && (before.width !== after.width || before.height !== after.height)) {
-        resizeStoredCanvas(after)
+      if (before.width !== after.width || before.height !== after.height) {
+        refitStoredFog(after, scale)
+        if (drawn) resizeStoredCanvas(after)
       }
     }
     return { scene: after }

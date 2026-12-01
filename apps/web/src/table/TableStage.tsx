@@ -1,4 +1,13 @@
-import type { Drawing, IntentPayloadMap, Light, Scene, Token, Wall, WallCreate } from '@vtt/shared'
+import type {
+  Drawing,
+  Fog,
+  IntentPayloadMap,
+  Light,
+  Scene,
+  Token,
+  Wall,
+  WallCreate,
+} from '@vtt/shared'
 import { useEffect, useRef, useState } from 'react'
 import { onStrokeSettled } from './draw/bus'
 import type { DrawEditorState } from './draw/editor'
@@ -24,6 +33,8 @@ export type TableStageProps = {
   lights: Light[]
   /** The floor of a drawn scene. */
   drawing: Drawing | null
+  /** Where the GM erased the darkness. */
+  fog: Fog | null
   playerPreview?: boolean
   /** Token whose turn it is in combat (ringed on the map). */
   currentTurn?: string | null
@@ -50,6 +61,9 @@ export type TableStageProps = {
   onStroke?: (stroke: IntentPayloadMap['map:draw']) => boolean
   onDrawEditor?: (state: DrawEditorState) => void
   onDrawHistory?: (step: 'undo' | 'redo') => void
+  onFogStroke?: (stroke: IntentPayloadMap['fog:draw']) => boolean
+  onFogEditor?: (state: DrawEditorState) => void
+  onFogHistory?: (step: 'undo' | 'redo') => void
   onLightPlace?: (world: { x: number; y: number }) => void
   onLightMove?: (id: string, x: number, y: number) => void
   onLightSelect?: (id: string | null) => void
@@ -97,6 +111,9 @@ export function TableStage(props: TableStageProps) {
       onStroke: (stroke) => latest.current.onStroke?.(stroke) ?? false,
       onDrawEditor: (state) => latest.current.onDrawEditor?.(state),
       onDrawHistory: (step) => latest.current.onDrawHistory?.(step),
+      onFogStroke: (stroke) => latest.current.onFogStroke?.(stroke) ?? false,
+      onFogEditor: (state) => latest.current.onFogEditor?.(state),
+      onFogHistory: (step) => latest.current.onFogHistory?.(step),
       onLightPlace: (world) => latest.current.onLightPlace?.(world),
       onLightMove: (id, x, y) => latest.current.onLightMove?.(id, x, y),
       onLightSelect: (id) => latest.current.onLightSelect?.(id),
@@ -124,6 +141,7 @@ export function TableStage(props: TableStageProps) {
         stage.setWalls(latest.current.walls)
         stage.setLights(latest.current.lights)
         stage.setDrawing(latest.current.drawing)
+        stage.setFog(latest.current.fog)
         stage.setSelection(latest.current.selectedIds)
         stage.setPermissions(latest.current.isGm, latest.current.selfMemberId)
         stage.setTool(latest.current.tool)
@@ -134,6 +152,7 @@ export function TableStage(props: TableStageProps) {
         stage.setWalls(latest.current.walls)
         stage.setLights(latest.current.lights)
         stage.setDrawing(latest.current.drawing)
+        stage.setFog(latest.current.fog)
         stage.setPlayerPreview(latest.current.playerPreview ?? false)
         stage.setCurrentTurn(latest.current.currentTurn ?? null)
         stage.setGridPreview(latest.current.gridPreview ?? null)
@@ -175,6 +194,10 @@ export function TableStage(props: TableStageProps) {
   useEffect(() => {
     stageRef.current?.setDrawing(props.drawing)
   }, [props.drawing])
+
+  useEffect(() => {
+    stageRef.current?.setFog(props.fog)
+  }, [props.fog])
 
   useEffect(() => {
     stageRef.current?.setWallDebug(props.wallDebug ?? false)

@@ -143,4 +143,36 @@ export const Drawing = z.object({
 })
 export type Drawing = z.infer<typeof Drawing>
 
+/**
+ * Where the GM erased the darkness of a scene for good: always fully lit,
+ * whatever the lights say. Same geometry as a floor, on any kind of map.
+ */
+export const Fog = z.object({
+  sceneId: z.string(),
+  rings: FloorRings,
+  canUndo: z.boolean(),
+  canRedo: z.boolean(),
+  updatedAt: z.number().int(),
+})
+export type Fog = z.infer<typeof Fog>
+
+/** Even-odd over all rings: holes and islands come out right at any depth. */
+export function inRings(
+  rings: readonly (readonly (readonly [number, number])[])[],
+  x: number,
+  y: number,
+): boolean {
+  let inside = false
+  for (const ring of rings) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const a = ring[i]!
+      const b = ring[j]!
+      if (a[1] > y !== b[1] > y && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0]) {
+        inside = !inside
+      }
+    }
+  }
+  return inside
+}
+
 const round = (value: number) => Math.round(value * 100) / 100

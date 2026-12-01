@@ -1,4 +1,10 @@
-import { FLOOR_MAX_POINTS, FLOOR_MAX_RINGS, type DrawMode, type DrawShape } from '@vtt/shared'
+import {
+  FLOOR_MAX_POINTS,
+  FLOOR_MAX_RINGS,
+  inRings,
+  type DrawMode,
+  type DrawShape,
+} from '@vtt/shared'
 import {
   differenceRings,
   intersectRings,
@@ -30,7 +36,16 @@ export function applyStroke(
   shape: DrawShape,
   canvas: Canvas,
 ): Floor | null {
-  const rings = shapeRings(shape)
+  return applyRings(floor, mode, shapeRings(shape), canvas)
+}
+
+/** The same for any area, given as rings. */
+export function applyRings(
+  floor: Floor,
+  mode: DrawMode,
+  rings: Ring[],
+  canvas: Canvas,
+): Floor | null {
   const next =
     mode === 'carve'
       ? unionRings(floor, intersectRings(rings, [canvasRing(canvas)]))
@@ -51,20 +66,7 @@ export function floorFits(floor: Floor): boolean {
 export const pointCount = (floor: Floor): number =>
   floor.reduce((sum, ring) => sum + ring.length, 0)
 
-/** Even-odd over all rings: holes and islands come out right at any depth. */
-export function onFloor(floor: Floor, x: number, y: number): boolean {
-  let inside = false
-  for (const ring of floor) {
-    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-      const a = ring[i]!
-      const b = ring[j]!
-      if (a[1] > y !== b[1] > y && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0]) {
-        inside = !inside
-      }
-    }
-  }
-  return inside
-}
+export const onFloor = (floor: Floor, x: number, y: number): boolean => inRings(floor, x, y)
 
 /** Signed area: positive for floor outlines, negative for holes. */
 export function ringArea(ring: readonly Pair[]): number {

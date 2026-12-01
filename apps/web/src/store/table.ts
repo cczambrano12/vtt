@@ -1,6 +1,7 @@
 import {
   ChatMessage,
   Drawing,
+  Fog,
   Light,
   Member,
   Patch,
@@ -31,6 +32,8 @@ export type TableState = Collections & {
   scene: Scene | null
   /** The floor of a drawn scene; null when the scene shows an image. */
   drawing: Drawing | null
+  /** Where the GM erased the darkness. */
+  fog: Fog | null
   online: string[]
   isGm: boolean
   selfMemberId: string | null
@@ -79,6 +82,7 @@ export const useTableStore = create<TableState>()((set, get) => ({
   rev: 0,
   scene: null,
   drawing: null,
+  fog: null,
   online: [],
   isGm: false,
   selfMemberId: null,
@@ -97,6 +101,7 @@ export const useTableStore = create<TableState>()((set, get) => ({
       rev: 0,
       scene: null,
       drawing: null,
+      fog: null,
       online: [],
       isGm: false,
       selfMemberId: null,
@@ -140,6 +145,7 @@ export const useTableStore = create<TableState>()((set, get) => ({
       chat: parsed.recentChat,
       sessionState: parsed.state,
       drawing: parsed.drawing,
+      fog: parsed.fog,
     })
   },
 
@@ -158,6 +164,7 @@ export const useTableStore = create<TableState>()((set, get) => ({
     let scene = current.scene
     let sessionState = current.sessionState
     let drawing = current.drawing
+    let fog = current.fog
 
     try {
       for (const op of patch.ops) {
@@ -169,6 +176,7 @@ export const useTableStore = create<TableState>()((set, get) => ({
           else if (op.coll === 'scene') scene = Scene.parse(op.data)
           else if (op.coll === 'session') sessionState = SessionState.parse(op.data)
           else if (op.coll === 'drawing') drawing = Drawing.parse(op.data)
+          else if (op.coll === 'fog') fog = Fog.parse(op.data)
         } else if (op.coll === 'tokens') {
           delete tokens[op.id]
         } else if (op.coll === 'walls') {
@@ -192,6 +200,7 @@ export const useTableStore = create<TableState>()((set, get) => ({
       members,
       scene,
       drawing,
+      fog,
       sessionState,
       selectedTokenIds: touched.has('tokens')
         ? current.selectedTokenIds.filter((id) => tokens[id] !== undefined)

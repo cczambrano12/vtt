@@ -2,6 +2,7 @@ import {
   SessionState,
   type ChatMessage,
   type Drawing,
+  type Fog,
   type Light,
   type Member,
   type PatchOp,
@@ -16,12 +17,14 @@ import { and, desc, eq, isNull } from 'drizzle-orm'
 import { db } from '../db/client'
 import type { Floor } from '../mapping/floor'
 import { loadDrawing } from './drawing'
+import { emptyFogHistory, loadFog, makeFog, type FogHistory } from './fog'
 import { VisibilityTracker } from './visibility'
 import { toChat, toLight, toMember, toRoll, toScene, toToken, toWall } from '../db/mappers'
 import {
   campaigns as campaignsTable,
   chatMessages as chatTable,
   drawings as drawingsTable,
+  fogs as fogsTable,
   lights as lightsTable,
   rolls as rollsTable,
   members as membersTable,
@@ -64,6 +67,10 @@ export class SessionRoom {
   drawing: Drawing | null = null
   /** Earlier and undone floors of this drawing. Not persisted. */
   drawHistory: DrawHistory = { undo: [], redo: [] }
+  /** Where the GM erased the darkness. */
+  fog: Fog
+  /** Earlier and undone states of the erased darkness. Not persisted. */
+  fogHistory: FogHistory = emptyFogHistory()
   /** Bumped by every wall change; visibility caches key on it. */
   wallsVersion = 0
   /** What each player is allowed to see, and what they were last sent. */
@@ -85,6 +92,7 @@ export class SessionRoom {
     this.systemId = systemId
     this.rev = rev
     this.scene = scene
+    this.fog = makeFog(scene.id, [])
     for (const member of members) this.members.set(member.id, member)
     for (const token of tokens) this.tokens.set(token.id, token)
     for (const wall of walls) this.walls.set(wall.id, wall)
@@ -138,6 +146,7 @@ export class SessionRoom {
       lightRows.map(toLight),
     )
     if (room.scene.mapKind === 'drawn') room.drawing = loadDrawing(room.scene.id)
+    room.fog = loadFog(room.scene.id)
     const parsed = SessionState.safeParse(session.state ?? {})
     room.state = parsed.success ? parsed.data : { combat: null, handout: null }
     return room
@@ -212,6 +221,7 @@ export class SessionRoom {
       recentChat: this.recentChat(selfMemberId, isGm),
       state: this.state,
       drawing: this.drawing,
+      fog: this.fog,
     }
   }
 
@@ -268,6 +278,7 @@ export class SessionRoom {
             this.writeScene(tx, op.data as Scene)
             sceneWritten = true
           } else if (op.coll === 'drawing') this.writeDrawing(tx, op.data as Drawing)
+          else if (op.coll === 'fog') this.writeFog(tx, op.data as Fog)
           else if (op.coll === 'session') {
             tx.update(sessionsTable)
               .set({ state: op.data })
@@ -300,6 +311,7 @@ export class SessionRoom {
         else if (op.coll === 'scene') this.scene = op.data as Scene
         else if (op.coll === 'session') this.state = op.data as SessionState
         else if (op.coll === 'drawing') this.drawing = op.data as Drawing
+        else if (op.coll === 'fog') this.fog = op.data as Fog
       } else if (op.coll === 'tokens') {
         this.tokens.delete(op.id)
       } else if (op.coll === 'walls') {
@@ -374,6 +386,14 @@ export class SessionRoom {
     tx.insert(drawingsTable)
       .values({ sceneId: drawing.sceneId, ...shared })
       .onConflictDoUpdate({ target: drawingsTable.sceneId, set: shared })
+      .run()
+  }
+
+  private writeFog(tx: DbTx, fog: Fog): void {
+    const shared = { rings: fog.rings, updatedAt: fog.updatedAt }
+    tx.insert(fogsTable)
+      .values({ sceneId: fog.sceneId, ...shared })
+      .onConflictDoUpdate({ target: fogsTable.sceneId, set: shared })
       .run()
   }
 

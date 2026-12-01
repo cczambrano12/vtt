@@ -16,7 +16,7 @@ import {
   Wall,
   WallCreate,
 } from './entities'
-import { Drawing, DrawMode, DrawShape } from './draw'
+import { Drawing, DrawMode, DrawShape, Fog } from './draw'
 
 /**
  * Event contracts. Every payload is validated on both ends.
@@ -33,6 +33,7 @@ export const PatchCollection = z.enum([
   'scene',
   'session',
   'drawing',
+  'fog',
 ])
 export type PatchCollection = z.infer<typeof PatchCollection>
 
@@ -77,6 +78,8 @@ export const Snapshot = z.object({
   state: SessionState.default({ combat: null, handout: null }),
   /** The floor of a drawn scene; null when the scene shows an image. */
   drawing: Drawing.nullable().default(null),
+  /** Where the GM erased the darkness. */
+  fog: Fog.nullable().default(null),
 })
 export type Snapshot = z.infer<typeof Snapshot>
 
@@ -147,6 +150,20 @@ export const IntentPayloads = {
   'map:undo': z.object({}),
   'map:redo': z.object({}),
   'map:clear': z.object({}),
+  /**
+   * One stroke of the GM's darkness eraser, on any scene: `carve` removes the
+   * darkness for good, `fill` paints it back (over revealed hexes too).
+   * Answered with `map:done`, like `map:draw`.
+   */
+  'fog:draw': z.object({
+    requestId: z.string().min(1).max(64),
+    mode: DrawMode,
+    shape: DrawShape,
+  }),
+  'fog:undo': z.object({}),
+  'fog:redo': z.object({}),
+  /** Brings all the darkness back. */
+  'fog:clear': z.object({}),
   /** GM reveals (or hides again) one hex cell of the current scene. */
   'fog:hex': z.object({
     col: z.number().int().min(-100000).max(100000),

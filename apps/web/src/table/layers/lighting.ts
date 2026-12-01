@@ -5,10 +5,12 @@ import {
   hexCorners,
   hexKey,
   inRevealedHex,
+  inRings,
   pointInPolygon,
   queryOccluders,
   type GridSpec,
   type HexCell,
+  type Fog,
   type Point,
   type SegmentIndex,
   type Wall,
@@ -25,6 +27,7 @@ import {
   type Renderer,
 } from 'pixi.js'
 import type { Camera } from '../../canvas/coords'
+import { paintOrder } from '../draw/geometry'
 import { safeDestroy } from '../images'
 
 /**
@@ -38,7 +41,8 @@ import { safeDestroy } from '../images'
  * gets at least 0.45, the "dimmed but legible" view.
  *
  * Polygons are cached per light and only recomputed when the light moves or a
- * wall near it changes. Hex cells the GM revealed are drawn fully lit on top.
+ * wall near it changes. Hex cells the GM revealed, and the area whose darkness
+ * they erased, are drawn fully lit.
  * A frame only re-renders the lightmap, which is a dozen
  * meshes and a blur, so panning a lit map stays cheap.
  */
@@ -119,6 +123,13 @@ export class LightingLayer {
   private revealedCells: readonly HexCell[] | null = null
   private revealedGrid = ''
   private grid: GridSpec | null = null
+  /**
+   * Erased darkness, painted under the lights: white for the area, the ambient
+   * level again for its holes. Lights then add to both as usual.
+   */
+  private readonly fogGraphics = new Graphics()
+  private fog: Fog['rings'] = []
+  private fogKey: { rings: Fog['rings']; level: number } | null = null
   private readonly blur = new BlurFilter({ strength: 4, quality: 2 })
   private target: RenderTexture | null = null
   private radial: Texture | null = null
@@ -140,7 +151,7 @@ export class LightingLayer {
     this.overlay.visible = false
     this.revealedGraphics.blendMode = 'add'
     this.lightWorld.addChild(this.revealedGraphics)
-    this.root.addChild(this.background, this.lightWorld)
+    this.root.addChild(this.background, this.fogGraphics, this.lightWorld)
     this.root.filters = [this.blur]
   }
 
@@ -211,6 +222,21 @@ export class LightingLayer {
       // A hair larger than the cell so neighbouring cells leave no seam.
       const corners = hexCorners(hexCenter(col, row, grid), grid.size + 0.5, grid.orientation)
       graphics.poly(corners.flatMap((point) => [point.x, point.y])).fill({ color: 0xffffff })
+    }
+  }
+
+  /** Where the darkness was erased; the area is always fully lit. */
+  setFog(rings: Fog['rings']): void {
+    this.fog = rings
+  }
+
+  private paintFog(level: number): void {
+    if (this.fogKey?.rings === this.fog && this.fogKey.level === level) return
+    this.fogKey = { rings: this.fog, level }
+    this.fogGraphics.clear()
+    const dark = (level << 16) | (level << 8) | level
+    for (const ring of paintOrder(this.fog)) {
+      this.fogGraphics.poly(ring.points).fill({ color: ring.floor ? 0xffffff : dark })
     }
   }
 
@@ -293,8 +319,11 @@ export class LightingLayer {
     this.background
       .rect(-BLUR_MARGIN, -BLUR_MARGIN, width + BLUR_MARGIN * 2, height + BLUR_MARGIN * 2)
       .fill({ color: (level << 16) | (level << 8) | level })
-    this.lightWorld.position.set(camera.x, camera.y)
-    this.lightWorld.scale.set(camera.scale)
+    this.paintFog(level)
+    for (const layer of [this.fogGraphics, this.lightWorld]) {
+      layer.position.set(camera.x, camera.y)
+      layer.scale.set(camera.scale)
+    }
 
     renderer.render({ container: this.root, target: this.target, clear: true })
     this.overlay.position.set(0, 0)
@@ -309,6 +338,7 @@ export class LightingLayer {
   isLit(point: Point): boolean {
     if (!this.active || this.floor >= VISIBLE_AMBIENT) return true
     if (this.grid && inRevealedHex(point, this.revealed, this.grid)) return true
+    if (inRings(this.fog, point.x, point.y)) return true
     for (const entry of this.cache.values()) {
       const { x, y, radius, intensity } = entry.light
       if (intensity <= 0.05) continue

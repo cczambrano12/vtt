@@ -71,6 +71,7 @@ const snapshot = (overrides: Partial<Snapshot> = {}): Snapshot => ({
   recentChat: [],
   state: { combat: null, handout: null },
   drawing: null,
+  fog: null,
   ...overrides,
 })
 

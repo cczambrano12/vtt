@@ -123,7 +123,7 @@ Rules:
 
 ```
 { rev, scene, tokens[], walls[], lights[], members[], isGm, selfMemberId,
-  recentRolls[], recentChat[], state: { combat, handout }, drawing: Drawing | null }
+  recentRolls[], recentChat[], state: { combat, handout }, drawing: Drawing | null, fog: Fog | null }
 ```
 
 At v1 scale (≤ 500 tokens, ≤ 2000 segments) a snapshot is a few hundred KB worst case, so

@@ -1,5 +1,6 @@
-import type { PatchOp, Scene } from '@vtt/shared'
+import { recalibrated, type PatchOp, type Scene } from '@vtt/shared'
 import { makeDrawing, drawingOp, resizeCanvasOps } from './drawing'
+import { emptyFogHistory, recalibrateFogOps } from './fog'
 import { NO_SCALE, rescaleOps, type GridScale } from './rescale'
 import { SessionRoom } from './room'
 import { publish } from './visibility'
@@ -76,6 +77,10 @@ export function publishSceneUpdate(scene: Scene, gridScale: GridScale = NO_SCALE
         // Earlier floors may reach outside the new canvas.
         room.drawHistory = { undo: [], redo: [] }
       }
+    }
+    if (recalibrated(room.scene, scene)) {
+      ops.push(...recalibrateFogOps(room, scene, gridScale))
+      room.fogHistory = emptyFogHistory()
     }
     // A large dungeon's walls go in consecutive, smaller revisions, the new
     // calibration first.

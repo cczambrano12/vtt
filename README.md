@@ -57,6 +57,8 @@ dynamic shadows, and no cloud dependency.
   snap to the grid, circles are a free brush with a radius slider (`[` `]`), and Fill puts rock back
   for columns and walls (Shift for one stroke). Shapes that touch merge, and their contour is walls
   straight away. Undo/redo, touch, live for the players. Square grids only.
+- **Erase darkness** — GM tool (`E`): wipe the darkness off any part of a map with a brush or a
+  rectangle, and paint it back (`Shift`). Saved with the scene.
 - **Walls and doors** — GM wall tool (`W`): tap to chain points, snapped to the grid and to
   existing walls (Alt for free placement); finish with double-tap, Enter or the panel; tap the
   first point to close a room. Select a stroke to drag its vertices, insert points, split it,

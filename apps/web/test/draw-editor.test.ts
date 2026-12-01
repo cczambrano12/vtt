@@ -66,6 +66,15 @@ describe('DrawEditor', () => {
     expect(h.sent[0]!.requestId).not.toBe(h.sent[1]!.requestId)
   })
 
+  it('does not snap squares on a hex grid, and sizes the brush in hexes', () => {
+    h.editor.setScene({ ...grid, type: 'hex' }, 1000, 800)
+    h.stroke([110, 220], [160, 300])
+    expect(h.sent[0]!.shape).toEqual(rect(110, 220, 50, 80))
+    h.editor.setTool('circle')
+    h.stroke([500, 400])
+    expect(h.sent[1]!.shape).toMatchObject({ type: 'brush', radius: 100 * Math.sqrt(3) })
+  })
+
   it('ignores the grid while Alt is held', () => {
     h.editor.setModifiers({ free: true, invert: false })
     h.stroke([10, 20], [37, 95])

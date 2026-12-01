@@ -85,6 +85,7 @@ export const table = {
   'tool.walls': m('Draw walls and doors (W)', 'Dibujar muros y puertas (W)'),
   'tool.draw': m('Draw the map (D)', 'Dibujar el mapa (D)'),
   'tool.lights': m('Place lights (I)', 'Colocar luces (I)'),
+  'tool.fog': m('Erase or paint darkness (E)', 'Borrar o pintar oscuridad (E)'),
   'tool.dice': m('Dice (R)', 'Dados (R)'),
   'tool.combatRunning': m('Combat is running', 'Hay un combate en curso'),
   'tool.combatStart': m(
@@ -128,6 +129,28 @@ export const table = {
     'Haz clic para estampar un círculo, o arrastra para pintar con él; no se ajusta a la cuadrícula. [ y ] cambian el radio. Mantén Mayús para rellenar en vez de excavar (o al revés). Espacio + arrastrar o dos dedos mueven el mapa.',
   ),
   'draw.clear': m('Clear the drawing', 'Borrar el dibujo'),
+
+  'fog.title': m('Darkness', 'Oscuridad'),
+  'fog.mode.carve': m('Erase', 'Borrar'),
+  'fog.mode.fill': m('Paint back', 'Volver a pintar'),
+  'fog.hint.carve': m(
+    'Remove the darkness for good: always lit, for everyone',
+    'Quita la oscuridad para siempre: siempre iluminado, para todos',
+  ),
+  'fog.hint.fill': m(
+    'Put the darkness back where it was erased',
+    'Devuelve la oscuridad donde se borró',
+  ),
+  'fog.help': m(
+    'Drag to erase the darkness: what you uncover stays lit for everyone and is saved with the scene. Paint back puts the darkness back where it was erased; lights still shine there. Hold Shift to do the opposite. [ and ] change the radius. Squares snap to square grids (Alt to ignore). Space + drag or two fingers move the map.',
+    'Arrastra para borrar la oscuridad: lo que descubras queda iluminado para todos y se guarda con la escena. Volver a pintar devuelve la oscuridad donde se borró; las luces siguen iluminando ahí. Mantén Mayús para hacer lo contrario. [ y ] cambian el radio. Los cuadrados se ajustan a las cuadrículas cuadradas (Alt para ignorarla). Espacio + arrastrar o dos dedos mueven el mapa.',
+  ),
+  'fog.daylight': m(
+    'This scene is in daylight, so there is no darkness to see. Lower the ambient light to use this tool.',
+    'Esta escena está a plena luz, así que no hay oscuridad que ver. Baja la luz ambiental para usar esta herramienta.',
+  ),
+  'fog.eraseAll': m('Erase all the darkness', 'Borrar toda la oscuridad'),
+  'fog.clear': m('Bring all the darkness back', 'Devolver toda la oscuridad'),
 
   'walls.title': m('Walls', 'Muros'),
   'walls.undoTitle': m('Undo (Ctrl/⌘ Z)', 'Deshacer (Ctrl/⌘ Z)'),

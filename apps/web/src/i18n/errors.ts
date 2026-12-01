@@ -196,6 +196,10 @@ export const serverErrors = {
     'Only hex grids can reveal cells.',
     'Solo las cuadrículas hexagonales pueden revelar celdas.',
   ),
+  'The erased area is too detailed to add more.': m(
+    'The erased area is too detailed to add more.',
+    'La zona borrada es demasiado detallada para añadir más.',
+  ),
   'Too many revealed cells.': m('Too many revealed cells.', 'Demasiadas celdas reveladas.'),
   'That image does not belong to this campaign.': m(
     'That image does not belong to this campaign.',

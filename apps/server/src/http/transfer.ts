@@ -8,7 +8,7 @@ import { z } from 'zod'
 import { requireGm } from '../auth/session'
 import { db } from '../db/client'
 import { toCampaign, toLight, toScene, toToken, toWall } from '../db/mappers'
-import { assets, campaigns, drawings, lights, scenes, tokens, walls } from '../db/schema'
+import { assets, campaigns, drawings, fogs, lights, scenes, tokens, walls } from '../db/schema'
 import { env } from '../env'
 import { readZip, writeZip, ZipError, type ZipEntry } from '../lib/zip'
 import {
@@ -75,6 +75,11 @@ const CampaignFile = z.object({
     .array(z.object({ sceneId: z.string(), rings: FloorRings }))
     .max(500)
     .default([]),
+  /** Erased darkness; archives made before the eraser have none. */
+  fogs: z
+    .array(z.object({ sceneId: z.string(), rings: FloorRings }))
+    .max(500)
+    .default([]),
 })
 type CampaignFile = z.infer<typeof CampaignFile>
 
@@ -118,6 +123,7 @@ export function exportCampaign(campaignId: string): { name: string; archive: Buf
       sceneId,
       rings,
     })),
+    fogs: inScenes(db.select().from(fogs).all()).map(({ sceneId, rings }) => ({ sceneId, rings })),
   }
 
   const entries: ZipEntry[] = [{ name: 'campaign.json', data: Buffer.from(JSON.stringify(data)) }]
@@ -257,6 +263,10 @@ export function importCampaign(archive: Buffer): { campaignId: string; name: str
       const sceneId = sceneIds.get(drawing.sceneId)
       if (!sceneId) continue
       tx.insert(drawings).values({ sceneId, rings: drawing.rings, updatedAt: now }).run()
+    }
+    for (const fog of parsed.fogs) {
+      const sceneId = sceneIds.get(fog.sceneId)
+      if (sceneId) tx.insert(fogs).values({ sceneId, rings: fog.rings, updatedAt: now }).run()
     }
     for (const token of parsed.tokens) {
       const sceneId = sceneIds.get(token.sceneId)

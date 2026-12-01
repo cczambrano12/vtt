@@ -21,7 +21,8 @@ import { fileURLToPath } from 'node:url'
 import { crc32, deflateSync, inflateSync } from 'node:zlib'
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core'
 import { io as connectSocket } from 'socket.io-client'
-import { readDrawnMap, runDrawing } from './lib/e2e-drawing'
+import { readDrawnMap, runDrawing, type DrawingDeps } from './lib/e2e-drawing'
+import { runFog } from './lib/e2e-fog'
 import { base32Decode, totp } from '../apps/server/src/lib/totp'
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
@@ -2594,7 +2595,7 @@ async function main(): Promise<void> {
 
     /* ------------------------------ map drawing --------------------------- */
 
-    const drawn = await runDrawing({
+    const sectionDeps: DrawingDeps = {
       browser,
       base,
       gmContext,
@@ -2605,7 +2606,9 @@ async function main(): Promise<void> {
       assert,
       perf: !quick && !skipPerf,
       screenshots: process.env.E2E_SCREENSHOTS === '0' ? null : path.join(repoRoot, 'docs/assets'),
-    })
+    }
+    const drawn = await runDrawing(sectionDeps)
+    await runFog({ ...sectionDeps, screenshots: null })
 
     /* ------------------------------ console check ------------------------ */
 

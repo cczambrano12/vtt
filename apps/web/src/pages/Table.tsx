@@ -2,7 +2,10 @@ import { useQuery } from '@tanstack/react-query'
 import {
   LIGHT_PRESETS,
   feetToPixels,
+  hexCenter,
+  inRings,
   worldToHex,
+  type Fog,
   type LightPreset,
   type Member,
   type Scene,
@@ -26,6 +29,7 @@ import { Toolbar } from '../table/Toolbar'
 import { useDice } from '../dice/state'
 import { DrawPanel } from '../table/DrawPanel'
 import type { DrawEditorState } from '../table/draw/editor'
+import { FogPanel } from '../table/FogPanel'
 import { DiceButton } from '../table/DiceButton'
 import { DiceCards } from '../table/DiceCards'
 import { DiceTray } from '../table/DiceTray'
@@ -126,6 +130,7 @@ function TableScreen({
   const walls = useTableStore((state) => state.walls)
   const lights = useTableStore((state) => state.lights)
   const drawing = useTableStore((state) => state.drawing)
+  const fog = useTableStore((state) => state.fog)
   const rolls = useTableStore((state) => state.rolls)
   const chat = useTableStore((state) => state.chat)
   const sessionState = useTableStore((state) => state.sessionState)
@@ -181,11 +186,16 @@ function TableScreen({
     tool: 'square',
     radius: 1,
   })
+  const [fogState, setFogState] = useState<DrawEditorState>({
+    mode: 'carve',
+    tool: 'circle',
+    radius: 1,
+  })
 
   // The wall tool's controls live in the panel; on a tablet that is the only
   // way to finish a stroke, so opening the tool opens the panel.
   useEffect(() => {
-    if (tool === 'wall' || tool === 'light' || tool === 'draw') setSidebarOpen(true)
+    if (tool !== 'select' && tool !== 'measure') setSidebarOpen(true)
   }, [tool])
   const [context, setContext] = useState<{
     target: StageContextTarget
@@ -262,6 +272,7 @@ function TableScreen({
           isGm,
           selfMemberId,
           scene,
+          fog,
           tokens: tokenList,
           selectTokens,
           clearSelection,
@@ -328,6 +339,7 @@ function TableScreen({
           walls={wallList}
           lights={lightList}
           drawing={drawing}
+          fog={fog}
           playerPreview={playerPreview}
           currentTurn={combat?.entries[combat.turn]?.tokenId ?? null}
           gridPreview={isGm ? gridPreview : null}
@@ -352,6 +364,9 @@ function TableScreen({
           onStroke={(stroke) => sendIntent('map:draw', stroke)}
           onDrawEditor={setDrawState}
           onDrawHistory={(step) => sendIntent(step === 'undo' ? 'map:undo' : 'map:redo', {})}
+          onFogStroke={(stroke) => sendIntent('fog:draw', stroke)}
+          onFogEditor={setFogState}
+          onFogHistory={(step) => sendIntent(step === 'undo' ? 'fog:undo' : 'fog:redo', {})}
           onLightPlace={(world) =>
             sendIntent('light:save', {
               light: {
@@ -466,6 +481,13 @@ function TableScreen({
                   state={drawState}
                   drawing={drawing}
                 />
+              ) : tool === 'fog' && isGm ? (
+                <FogPanel
+                  editor={stageRef.current?.fog ?? null}
+                  state={fogState}
+                  scene={scene}
+                  fog={fog}
+                />
               ) : tool === 'light' && isGm ? (
                 <LightPanel
                   scene={scene}
@@ -487,7 +509,7 @@ function TableScreen({
           />
         )}
 
-        {tokenList.length === 0 && status === 'live' && tool !== 'draw' && (
+        {tokenList.length === 0 && status === 'live' && tool !== 'draw' && tool !== 'fog' && (
           <div className="table-overlay">
             <p className="eyebrow">{isGm ? t('tbl.gmView') : t('tbl.waiting')}</p>
             <h2>{isGm ? t('tbl.placeFirst') : t('tbl.isSet')}</h2>
@@ -572,6 +594,7 @@ function buildContextActions(
     isGm: boolean
     selfMemberId: string | null
     scene: Scene
+    fog: Fog | null
     tokens: Token[]
     selectTokens: (ids: string[]) => void
     clearSelection: () => void
@@ -586,6 +609,7 @@ function buildContextActions(
     isGm,
     selfMemberId,
     scene,
+    fog,
     tokens,
     selectTokens,
     clearSelection,
@@ -597,7 +621,7 @@ function buildContextActions(
   const maxZ = tokens.reduce((highest, entry) => Math.max(highest, entry.z), 0)
   const minZ = tokens.reduce((lowest, entry) => Math.min(lowest, entry.z), 0)
 
-  const hexAction = isGm ? revealHexAction(scene, world) : null
+  const hexAction = isGm ? revealHexAction(scene, fog, world) : null
 
   if (!token) {
     return [
@@ -668,11 +692,19 @@ function buildContextActions(
 }
 
 /** Reveal (or hide again) the hex cell under the pointer; hex grids only. */
-function revealHexAction(scene: Scene, world: { x: number; y: number }): ContextAction | null {
+function revealHexAction(
+  scene: Scene,
+  fog: Fog | null,
+  world: { x: number; y: number },
+): ContextAction | null {
   if (scene.gridType !== 'hex') return null
   if (world.x < 0 || world.y < 0 || world.x > scene.width || world.y > scene.height) return null
   const { col, row } = worldToHex(world, gridSpecOf(scene))
-  const revealed = scene.revealedHexes.some(([c, r]) => c === col && r === row)
+  const center = hexCenter(col, row, gridSpecOf(scene))
+  // The eraser may have opened the cell instead.
+  const revealed =
+    scene.revealedHexes.some(([c, r]) => c === col && r === row) ||
+    inRings(fog?.rings ?? [], center.x, center.y)
   return {
     label: tr(revealed ? 'ctx.hideHex' : 'ctx.revealHex'),
     onSelect: () => sendIntent('fog:hex', { col, row, revealed: !revealed }),
