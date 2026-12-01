@@ -49,7 +49,7 @@ export class MapLayer {
     if (!scene?.mapAssetId) {
       this.dispose()
       this.assetId = null
-      this.placeholder.visible = true
+      this.placeholder.visible = scene?.mapKind !== 'drawn'
       this.onChange()
       return
     }
@@ -112,6 +112,6 @@ export class MapLayer {
       g.moveTo(x, 0).lineTo(x + height, height)
     }
     g.stroke({ width: 2, color: 0xffffff, alpha: 0.015 })
-    this.placeholder.visible = !this.texture
+    this.placeholder.visible = !this.texture && this.scene?.mapKind !== 'drawn'
   }
 }

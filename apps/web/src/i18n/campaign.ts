@@ -13,6 +13,19 @@ export const campaign = {
   'cmp.delete': m('Delete campaign', 'Borrar campaña'),
   'cmp.scenes': m('Scenes', 'Escenas'),
   'cmp.newScene': m('New scene name', 'Nombre de la nueva escena'),
+  'cmp.newKind': m('Kind of map', 'Tipo de mapa'),
+  'cmp.kind.image': m('Image map', 'Mapa de imagen'),
+  'cmp.kind.drawn': m('Drawn map', 'Mapa dibujado'),
+  'cmp.cols': m('Columns', 'Columnas'),
+  'cmp.rows': m('Rows', 'Filas'),
+  'cmp.cellPx': m('Cell px', 'Celda px'),
+  'cmp.drawHere': m('Draw this map', 'Dibujar este mapa'),
+  'cmp.confirmDraw': m(
+    (p: { name: string }) =>
+      `Turn “${p.name}” into a drawn map? It starts as solid rock and can no longer use a map image.`,
+    (p) =>
+      `¿Convertir «${p.name}» en un mapa dibujado? Empieza como roca sólida y ya no podrá usar una imagen de mapa.`,
+  ),
   'cmp.add': m('Add', 'Añadir'),
   'cmp.sceneName': m('Scene name', 'Nombre de la escena'),
   'cmp.selectScene': m('Select scene', 'Seleccionar escena'),

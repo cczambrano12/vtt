@@ -12,6 +12,7 @@ import { useDice } from '../dice/state'
 import { attachShare, detachShare } from '../share/session'
 import { io, type Socket } from 'socket.io-client'
 import { useTableStore } from '../store/table'
+import { emitStrokeSettled } from '../table/draw/bus'
 import { emitDragPreview } from '../table/preview'
 
 export type TableSocket = Socket<ServerToClientEvents, ClientToServerEvents>
@@ -95,6 +96,7 @@ export function connectTable(sessionId: string, memberToken?: string): TableSock
 
   socket.on('disconnect', (reason) => {
     // A local disconnect is intentional (unmount or session end).
+    emitStrokeSettled(null)
     if (reason === 'io client disconnect') return
     useTableStore.getState().setStatus('reconnecting', null)
   })
@@ -162,11 +164,14 @@ export function connectTable(sessionId: string, memberToken?: string): TableSock
     emitDragPreview({ id, x, y })
   })
 
+  socket.on('map:done', ({ requestId }) => emitStrokeSettled(requestId))
+
   socket.on('host:status', ({ online }) => {
     useTableStore.getState().setHostOnline(online)
   })
 
   socket.on('error', ({ code, message }) => {
+    emitStrokeSettled(null)
     useTableStore.getState().noteProblem(localizeServerMessage(message, code))
     // A rejected intent may have raced an optimistic move; snap back to truth.
     // The resync guard keeps this to one request in flight, so a rate-limited

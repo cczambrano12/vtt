@@ -288,11 +288,21 @@ textarea {
 
 .inline-form {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
 .inline-form input {
   min-width: 150px;
+}
+
+.inline-form .inline-field {
+  flex: 0 0 auto;
+}
+
+.inline-form .inline-field input {
+  width: 72px;
+  min-width: 72px;
 }
 
 /* ------------------------------ fields -------------------------------- */

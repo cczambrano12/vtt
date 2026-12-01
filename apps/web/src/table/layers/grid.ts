@@ -1,4 +1,11 @@
-import { hexCenter, hexCorners, HEX_WIDTH, type GridSpec, type Point, type Scene } from '@vtt/shared'
+import {
+  hexCenter,
+  hexCorners,
+  HEX_WIDTH,
+  type GridSpec,
+  type Point,
+  type Scene,
+} from '@vtt/shared'
 import { Graphics } from 'pixi.js'
 
 export function gridSpecOf(scene: Scene | null): GridSpec {
@@ -29,6 +36,13 @@ const PLAY: Style = {
   minSpacing: 5,
   minor: { color: 0xffffff, alpha: 0.07, width: 1 },
   major: { color: 0xffffff, alpha: 0.14, width: 1.3 },
+}
+
+// On the black of a drawn map (GM only) the same lines would all but vanish.
+const ROCK: Style = {
+  minSpacing: 5,
+  minor: { color: 0xffffff, alpha: 0.13, width: 1 },
+  major: { color: 0xffffff, alpha: 0.24, width: 1.3 },
 }
 
 // Calibration: cyan reads on parchment, stone and black alike; drawn above the
@@ -65,6 +79,7 @@ export class GridLayer {
     const preview = this.preview
     const signature = [
       scene?.id ?? '',
+      scene?.mapKind ?? '',
       scene?.width ?? 0,
       scene?.height ?? 0,
       spec.type,
@@ -88,7 +103,8 @@ export class GridLayer {
       return
     }
     if (!this.visible || !scene) return
-    drawGrid(this.graphics, spec, scene.width, scene.height, scale, PLAY)
+    const style = scene.mapKind === 'drawn' ? ROCK : PLAY
+    drawGrid(this.graphics, spec, scene.width, scene.height, scale, style)
   }
 }
 

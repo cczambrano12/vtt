@@ -1,5 +1,7 @@
 import { wallSegments, type Light, type Point, type RangeBand, type Wall } from '@vtt/shared'
 import { Container, Graphics, Text } from 'pixi.js'
+import type { Ghost } from './draw/editor'
+import { drawGhosts } from './draw/ghost'
 import { worldToScreen, type Camera, type Vec2 } from '../canvas/coords'
 import type { TokenView } from './layers/tokens'
 import { SECRET_DOOR_COLOR, WALL_STYLE } from './layers/walls'
@@ -45,6 +47,8 @@ export type HudLightState = {
 
 export type HudFrame = {
   camera: Camera
+  /** Draw tool: strokes that are not on the map yet. */
+  strokes: Ghost[]
   width: number
   height: number
   marquee: { from: Vec2; to: Vec2 } | null
@@ -111,6 +115,7 @@ export class Hud {
     this.measureBg.clear()
     this.measureText.visible = false
 
+    drawGhosts(g, frame.strokes, frame.camera)
     this.drawWalls(frame)
     this.drawLights(frame)
 

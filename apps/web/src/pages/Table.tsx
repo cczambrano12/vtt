@@ -24,6 +24,8 @@ import { LightingPanel, Sidebar } from '../table/Sidebar'
 import { TableStage } from '../table/TableStage'
 import { Toolbar } from '../table/Toolbar'
 import { useDice } from '../dice/state'
+import { DrawPanel } from '../table/DrawPanel'
+import type { DrawEditorState } from '../table/draw/editor'
 import { DiceButton } from '../table/DiceButton'
 import { DiceCards } from '../table/DiceCards'
 import { DiceTray } from '../table/DiceTray'
@@ -123,6 +125,7 @@ function TableScreen({
   const tokens = useTableStore((state) => state.tokens)
   const walls = useTableStore((state) => state.walls)
   const lights = useTableStore((state) => state.lights)
+  const drawing = useTableStore((state) => state.drawing)
   const rolls = useTableStore((state) => state.rolls)
   const chat = useTableStore((state) => state.chat)
   const sessionState = useTableStore((state) => state.sessionState)
@@ -173,10 +176,12 @@ function TableScreen({
     canRedo: false,
   })
 
+  const [drawState, setDrawState] = useState<DrawEditorState>({ mode: 'carve' })
+
   // The wall tool's controls live in the panel; on a tablet that is the only
   // way to finish a stroke, so opening the tool opens the panel.
   useEffect(() => {
-    if (tool === 'wall' || tool === 'light') setSidebarOpen(true)
+    if (tool === 'wall' || tool === 'light' || tool === 'draw') setSidebarOpen(true)
   }, [tool])
   const [context, setContext] = useState<{
     target: StageContextTarget
@@ -318,6 +323,7 @@ function TableScreen({
           tokens={tokenList}
           walls={wallList}
           lights={lightList}
+          drawing={drawing}
           playerPreview={playerPreview}
           currentTurn={combat?.entries[combat.turn]?.tokenId ?? null}
           gridPreview={isGm ? gridPreview : null}
@@ -339,6 +345,9 @@ function TableScreen({
           onDoorToggle={(id, open) => sendIntent('door:toggle', { id, open })}
           onWallBatch={(batch) => sendIntent('walls:batch', batch)}
           onWallEditor={setWallState}
+          onStroke={(stroke) => sendIntent('map:draw', stroke)}
+          onDrawEditor={setDrawState}
+          onDrawHistory={(step) => sendIntent(step === 'undo' ? 'map:undo' : 'map:redo', {})}
           onLightPlace={(world) =>
             sendIntent('light:save', {
               light: {
@@ -369,6 +378,7 @@ function TableScreen({
         <Toolbar
           tool={tool}
           isGm={isGm}
+          canDraw={isGm && scene.mapKind === 'drawn'}
           combatActive={combat !== null}
           onCombat={() =>
             sendIntent('combat:start', {
@@ -446,7 +456,13 @@ function TableScreen({
               ) : undefined
             }
             toolPanel={
-              tool === 'light' && isGm ? (
+              tool === 'draw' && isGm ? (
+                <DrawPanel
+                  editor={stageRef.current?.draw ?? null}
+                  state={drawState}
+                  drawing={drawing}
+                />
+              ) : tool === 'light' && isGm ? (
                 <LightPanel
                   scene={scene}
                   preset={lightPreset}
@@ -466,7 +482,7 @@ function TableScreen({
           />
         )}
 
-        {tokenList.length === 0 && status === 'live' && (
+        {tokenList.length === 0 && status === 'live' && tool !== 'draw' && (
           <div className="table-overlay">
             <p className="eyebrow">{isGm ? t('tbl.gmView') : t('tbl.waiting')}</p>
             <h2>{isGm ? t('tbl.placeFirst') : t('tbl.isSet')}</h2>

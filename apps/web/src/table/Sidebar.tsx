@@ -570,14 +570,20 @@ function GridPanel({
     scene.height,
   ])
 
+  const drawn = scene.mapKind === 'drawn'
+  const locked = useTableStore((state) => drawn && (state.drawing?.rings.length ?? 0) > 0)
+
   const save = useMutation({
     mutationFn: () =>
       updateScene(scene.id, {
-        gridType,
-        hexOrientation: orientation,
-        gridSize: Number(gridSize),
-        offsetX: Number(offsetX),
-        offsetY: Number(offsetY),
+        ...(drawn ? {} : { gridType, hexOrientation: orientation }),
+        ...(locked
+          ? {}
+          : {
+              gridSize: Number(gridSize),
+              offsetX: Number(offsetX),
+              offsetY: Number(offsetY),
+            }),
         width: Number(width),
         height: Number(height),
       }),
@@ -664,8 +670,7 @@ function GridPanel({
   }
   // Horizontal distance between neighbouring columns: pointy-top hexes sit
   // side by side, flat-top columns interlock at three quarters of a hex.
-  const pitch =
-    gridType !== 'hex' ? cell : orientation === 'flat' ? cell * 1.5 : cell * HEX_WIDTH
+  const pitch = gridType !== 'hex' ? cell : orientation === 'flat' ? cell * 1.5 : cell * HEX_WIDTH
   const fitCells = () => {
     const count = Number(cellsAcross)
     if (!natural || !(count > 0)) return
@@ -714,54 +719,62 @@ function GridPanel({
           {t('grid.done')}
         </button>
       </div>
-      <p className="muted small">{t('grid.help')}</p>
-      <div className="row">
-        <select
-          value={gridType}
-          onChange={(event) => setGridType(event.target.value as Scene['gridType'])}
-          aria-label={t('grid.type')}
-          data-testid="grid-type"
-        >
-          <option value="square">{t('grid.opt.square')}</option>
-          <option value="hex">{t('grid.opt.hex')}</option>
-          <option value="none">{t('grid.opt.none')}</option>
-        </select>
-        {gridType === 'hex' && (
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => setOrientation(orientation === 'flat' ? 'pointy' : 'flat')}
-            title={t('grid.rotateHint')}
-            data-testid="grid-rotate"
+      <p className="muted small">
+        {t(locked ? 'grid.drawnLocked' : drawn ? 'grid.drawnHelp' : 'grid.help')}
+      </p>
+      {!drawn && (
+        <div className="row">
+          <select
+            value={gridType}
+            onChange={(event) => setGridType(event.target.value as Scene['gridType'])}
+            aria-label={t('grid.type')}
+            data-testid="grid-type"
           >
-            {t('grid.rotate')} · {t(`grid.orient.${orientation}`)}
-          </button>
-        )}
-      </div>
-      <NudgeField
-        label={t('grid.cell')}
-        aria={t('grid.cellLabel')}
-        value={gridSize}
-        onChange={setGridSize}
-        onNudge={(delta) => nudge(gridSize, setGridSize, delta, 1)}
-        testId="grid-size"
-      />
-      <NudgeField
-        label={t('grid.offsetX')}
-        aria={t('grid.offsetXLabel')}
-        value={offsetX}
-        onChange={setOffsetX}
-        onNudge={(delta) => nudge(offsetX, setOffsetX, delta)}
-        testId="grid-offset-x"
-      />
-      <NudgeField
-        label={t('grid.offsetY')}
-        aria={t('grid.offsetYLabel')}
-        value={offsetY}
-        onChange={setOffsetY}
-        onNudge={(delta) => nudge(offsetY, setOffsetY, delta)}
-        testId="grid-offset-y"
-      />
+            <option value="square">{t('grid.opt.square')}</option>
+            <option value="hex">{t('grid.opt.hex')}</option>
+            <option value="none">{t('grid.opt.none')}</option>
+          </select>
+          {gridType === 'hex' && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => setOrientation(orientation === 'flat' ? 'pointy' : 'flat')}
+              title={t('grid.rotateHint')}
+              data-testid="grid-rotate"
+            >
+              {t('grid.rotate')} · {t(`grid.orient.${orientation}`)}
+            </button>
+          )}
+        </div>
+      )}
+      {!locked && (
+        <>
+          <NudgeField
+            label={t('grid.cell')}
+            aria={t('grid.cellLabel')}
+            value={gridSize}
+            onChange={setGridSize}
+            onNudge={(delta) => nudge(gridSize, setGridSize, delta, 1)}
+            testId="grid-size"
+          />
+          <NudgeField
+            label={t('grid.offsetX')}
+            aria={t('grid.offsetXLabel')}
+            value={offsetX}
+            onChange={setOffsetX}
+            onNudge={(delta) => nudge(offsetX, setOffsetX, delta)}
+            testId="grid-offset-x"
+          />
+          <NudgeField
+            label={t('grid.offsetY')}
+            aria={t('grid.offsetYLabel')}
+            value={offsetY}
+            onChange={setOffsetY}
+            onNudge={(delta) => nudge(offsetY, setOffsetY, delta)}
+            testId="grid-offset-y"
+          />
+        </>
+      )}
       {natural && (
         <>
           <NudgeField
@@ -839,16 +852,18 @@ function GridPanel({
         >
           {save.isPending ? t('grid.saving') : t('grid.apply')}
         </button>
-        <button
-          className="btn btn-ghost btn-sm"
-          type="button"
-          onClick={() => {
-            setOffsetX('0')
-            setOffsetY('0')
-          }}
-        >
-          {t('grid.zero')}
-        </button>
+        {!locked && (
+          <button
+            className="btn btn-ghost btn-sm"
+            type="button"
+            onClick={() => {
+              setOffsetX('0')
+              setOffsetY('0')
+            }}
+          >
+            {t('grid.zero')}
+          </button>
+        )}
       </div>
       <ErrorNote error={save.error} />
     </section>

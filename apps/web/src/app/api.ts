@@ -9,6 +9,7 @@ import type {
   InvitePreview,
   JoinResult,
   Scene,
+  SceneInput,
   Session,
   SessionCreated,
   SessionDetail,
@@ -120,10 +121,10 @@ export const deleteCampaign = (id: string) =>
 
 /* ------------------------------- scenes --------------------------------- */
 
-export const createScene = (campaignId: string, name: string) =>
+export const createScene = (campaignId: string, input: SceneInput) =>
   request<{ scene: Scene }>(`/api/campaigns/${campaignId}/scenes`, {
     method: 'POST',
-    ...json({ name }),
+    ...json(input),
   })
 
 export const updateScene = (
@@ -140,6 +141,7 @@ export const updateScene = (
     height: number
     ambientLight: number
     mapAssetId: string | null
+    mapKind: 'drawn'
   }>,
 ) => request<{ scene: Scene }>(`/api/scenes/${id}`, { method: 'PATCH', ...json(patch) })
 

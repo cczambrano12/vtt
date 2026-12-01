@@ -83,6 +83,7 @@ export const table = {
   'tool.select': m('Select and move (V)', 'Seleccionar y mover (V)'),
   'tool.measure': m('Measure (M)', 'Medir (M)'),
   'tool.walls': m('Draw walls and doors (W)', 'Dibujar muros y puertas (W)'),
+  'tool.draw': m('Draw the map (D)', 'Dibujar el mapa (D)'),
   'tool.lights': m('Place lights (I)', 'Colocar luces (I)'),
   'tool.dice': m('Dice (R)', 'Dados (R)'),
   'tool.combatRunning': m('Combat is running', 'Hay un combate en curso'),
@@ -102,6 +103,18 @@ export const table = {
   'tool.zoomOut': m('Zoom out (-)', 'Alejar (-)'),
   'tool.zoomIn': m('Zoom in (+)', 'Acercar (+)'),
   'tool.fit': m('Fit the map (0)', 'Ajustar el mapa (0)'),
+
+  'draw.title': m('Draw map', 'Dibujar mapa'),
+  'draw.mode': m('What a stroke does', 'Qué hace un trazo'),
+  'draw.mode.carve': m('Carve', 'Excavar'),
+  'draw.mode.fill': m('Fill', 'Rellenar'),
+  'draw.hint.carve': m('Remove rock: rooms and corridors', 'Quita roca: salas y pasillos'),
+  'draw.hint.fill': m('Put rock back: columns and walls', 'Vuelve a poner roca: columnas y muros'),
+  'draw.help': m(
+    'Drag to draw whole cells; click for one. Rooms that touch join up, and their walls follow. Hold Shift to fill instead of carve (or the other way round), Alt to ignore the grid. Space + drag or two fingers move the map.',
+    'Arrastra para dibujar celdas enteras; un clic dibuja una. Las salas que se tocan se unen y sus muros las siguen. Mantén Mayús para rellenar en vez de excavar (o al revés), Alt para ignorar la cuadrícula. Espacio + arrastrar o dos dedos mueven el mapa.',
+  ),
+  'draw.clear': m('Clear the drawing', 'Borrar el dibujo'),
 
   'walls.title': m('Walls', 'Muros'),
   'walls.undoTitle': m('Undo (Ctrl/⌘ Z)', 'Deshacer (Ctrl/⌘ Z)'),

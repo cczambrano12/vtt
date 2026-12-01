@@ -4,7 +4,9 @@ import {
   HEX_WIDTH,
   rangeBand,
   snapPoint,
+  type Drawing,
   type GridSpec,
+  type IntentPayloadMap,
   type Light,
   type Scene,
   type Token,
@@ -26,7 +28,9 @@ import {
   type Camera,
   type Vec2,
 } from '../canvas/coords'
+import { DrawEditor, type DrawEditorState } from './draw/editor'
 import { doorHandlePoint, DOOR_HANDLE_PX, Hud, type MeasureReadout } from './hud'
+import { DrawingLayer } from './layers/drawing'
 import { GridLayer, gridSpecOf, type GridPreview } from './layers/grid'
 import { GM_AMBIENT_FLOOR, hexToNumber, LightingLayer, type StageLight } from './layers/lighting'
 import { MapLayer } from './layers/map'
@@ -48,7 +52,7 @@ import { WallEditor, type WallEditorState, type WallHit } from './walls/editor'
 
 export type { MeasureReadout } from './hud'
 
-export type Tool = 'select' | 'measure' | 'wall' | 'light'
+export type Tool = 'select' | 'measure' | 'wall' | 'light' | 'draw'
 
 export type StageContextTarget = {
   tokenId: string | null
@@ -83,6 +87,11 @@ export type StageOptions = {
   onDoorToggle?: (id: string, open: boolean) => void
   onWallBatch?: (batch: { put: WallCreate[]; del: string[] }) => void
   onWallEditor?: (state: WallEditorState) => void
+  /** Draw tool: sends a finished stroke; false when offline. */
+  onStroke?: (stroke: IntentPayloadMap['map:draw']) => boolean
+  onDrawEditor?: (state: DrawEditorState) => void
+  /** Ctrl/⌘ Z in the draw tool; the server keeps that history. */
+  onDrawHistory?: (step: 'undo' | 'redo') => void
   /** Light tool: a tap on empty map asks for a new light here. */
   onLightPlace?: (world: Vec2) => void
   onLightMove?: (id: string, x: number, y: number) => void
@@ -110,7 +119,7 @@ type DragState = {
  * the selected stroke; `door` is the GM's door toggle handle.
  */
 type PressMode =
-  'tap' | 'pan' | 'token' | 'marquee' | 'wall' | 'vertex' | 'door' | 'light' | 'lightPlace'
+  'tap' | 'pan' | 'token' | 'marquee' | 'wall' | 'vertex' | 'door' | 'light' | 'lightPlace' | 'draw'
 
 type Press = {
   screen: Vec2
@@ -172,11 +181,14 @@ export class TableStage {
   private readonly hud = new Hud()
   private readonly map: MapLayer
   private readonly grid = new GridLayer()
+  private readonly drawingLayer = new DrawingLayer()
   private readonly wallLayer = new WallLayer()
   private readonly tokens: TokenLayer
   private readonly lighting = new LightingLayer()
   /** The GM's wall editor; Table drives its panel through this. */
   readonly walls: WallEditor
+  /** The GM's map drawing tool; Table drives its panel through this. */
+  readonly draw: DrawEditor
 
   private scene: Scene | null = null
   private selection: string[] = []
@@ -248,6 +260,13 @@ export class TableStage {
         this.publishWallState()
       },
     })
+    this.draw = new DrawEditor({
+      send: (stroke) => this.options.onStroke?.(stroke) ?? false,
+      onChange: () => {
+        this.publishDrawState()
+        this.requestRender()
+      },
+    })
     this.walls.handleScale = coarsePointer() ? 1.35 : 1
     this.wallLayer.setVisibility(this.isGm)
   }
@@ -272,6 +291,17 @@ export class TableStage {
     this.wallStateKey = key
     this.wallStateSelected = state.selected
     this.options.onWallEditor?.(state)
+  }
+
+  private drawStateKey = ''
+
+  /** Like `publishWallState`: hovering must not re-render the panel. */
+  private publishDrawState(): void {
+    const state = this.draw.state()
+    const key = state.mode
+    if (key === this.drawStateKey) return
+    this.drawStateKey = key
+    this.options.onDrawEditor?.(state)
   }
 
   /* ------------------------------- lifecycle ------------------------------ */
@@ -317,7 +347,9 @@ export class TableStage {
 
     this.world.addChild(
       this.map.container,
+      this.drawingLayer.rock,
       this.grid.graphics,
+      this.drawingLayer.floor,
       this.wallLayer.container,
       this.tokens.container,
     )
@@ -355,6 +387,7 @@ export class TableStage {
       this.app.canvas.removeEventListener('webglcontextrestored', this.onContextRestored)
     }
 
+    this.draw.destroy()
     this.map.dispose()
     this.tokens.destroy()
     this.lighting.destroy()
@@ -374,7 +407,10 @@ export class TableStage {
     this.grid.update(this.scene, this.camera.scale)
     // The draft world size stretches the map image, so the GM sees the
     // picture move under the grid while scaling it.
-    if (this.scene) this.map.setScene(this.mapScene(this.scene))
+    if (this.scene) {
+      this.map.setScene(this.mapScene(this.scene))
+      this.syncDrawing()
+    }
     this.requestRender()
   }
 
@@ -394,6 +430,9 @@ export class TableStage {
 
     this.map.setScene(this.mapScene(scene))
     this.walls.setGrid(this.gridSpec())
+    this.draw.setScene(this.gridSpec(), scene.width, scene.height)
+    this.syncDrawing()
+    if (this.tool === 'draw' && scene.mapKind !== 'drawn') this.changeTool('select')
     this.grid.update(scene, this.camera.scale)
 
     // A new map or a recalibrated world size gets a fresh fit; a grid-only
@@ -402,6 +441,26 @@ export class TableStage {
     else if (!this.hasFitted && this.width > 1 && this.height > 1) this.fit()
     else this.applyCamera()
     this.requestRender()
+  }
+
+  setDrawing(drawing: Drawing | null): void {
+    this.drawingLayer.setDrawing(drawing)
+    this.requestRender()
+  }
+
+  /** The server answered a stroke, or (null) every preview is void. */
+  strokeSettled(requestId: string | null): void {
+    if (requestId === null) this.draw.settleAll()
+    else this.draw.settle(requestId)
+  }
+
+  /** Grid lines on bare rock would show players how far the map goes. */
+  private syncDrawing(): void {
+    const scene = this.scene
+    if (!scene) return
+    const { width, height } = this.mapScene(scene)
+    this.drawingLayer.setScene(scene, this.gridSpec(), width, height)
+    this.grid.graphics.visible = scene.mapKind !== 'drawn' || this.isGm
   }
 
   setTokens(tokens: Token[]): void {
@@ -428,6 +487,7 @@ export class TableStage {
     this.isGm = isGm
     this.selfMemberId = selfMemberId
     this.wallLayer.setVisibility(isGm)
+    this.syncDrawing()
     this.tokens.setHpRule((token) => this.showsHp(token))
     this.syncWalls()
   }
@@ -449,8 +509,13 @@ export class TableStage {
   }
 
   setTool(tool: Tool): void {
-    if ((tool === 'wall' || tool === 'light') && !this.isGm) return
+    if ((tool === 'wall' || tool === 'light' || tool === 'draw') && !this.isGm) return
+    if (tool === 'draw' && this.scene?.mapKind !== 'drawn') return
     if (this.tool === tool) return
+    if (this.tool === 'draw') {
+      this.draw.cancel()
+      this.draw.setHover(null)
+    }
     if (this.tool === 'light') this.selectLight(null)
     if (this.tool === 'wall') {
       this.walls.cancel()
@@ -493,6 +558,11 @@ export class TableStage {
     this.selectedLightId = id
     this.options.onLightSelect?.(id)
     this.requestRender()
+  }
+
+  /** Floor rings painted and strokes in flight, for the debug bridge. */
+  drawStats(): { rings: number; ghosts: ReturnType<DrawEditor['ghosts']> } {
+    return { rings: this.drawingLayer.ringCount, ghosts: this.draw.ghosts() }
   }
 
   /** Lighting numbers for the debug bridge and the E2E bench. */
@@ -672,7 +742,9 @@ export class TableStage {
     if (!this.app) return
     const ambient = this.scene?.ambientLight ?? 1
     const asPlayer = !this.isGm || this.playerPreview
-    this.lighting.setAmbient(asPlayer ? ambient : Math.max(ambient, GM_AMBIENT_FLOOR))
+    // Drawing in the dark would be guesswork; only the GM's own view lights up.
+    if (this.tool === 'draw' && this.isGm) this.lighting.setAmbient(1)
+    else this.lighting.setAmbient(asPlayer ? ambient : Math.max(ambient, GM_AMBIENT_FLOOR))
     if (!this.lighting.enabled) return
     this.lighting.setRevealed(this.scene?.revealedHexes ?? [], this.gridSpec())
     this.lighting.setWalls(this.walls.walls.values(), this.walls.revision)
@@ -734,6 +806,7 @@ export class TableStage {
     this.world.scale.set(this.camera.scale)
     this.overlayWorld.position.set(this.camera.x, this.camera.y)
     this.overlayWorld.scale.set(this.camera.scale)
+    this.drawingLayer.setScale(this.camera.scale)
     this.grid.update(this.scene, this.camera.scale)
     this.wallLayer.update(this.walls.walls.values(), this.walls.revision, this.camera.scale)
     this.requestRender()
@@ -782,6 +855,7 @@ export class TableStage {
 
     this.hud.draw({
       camera: this.camera,
+      strokes: this.tool === 'draw' && this.isGm ? this.draw.ghosts() : [],
       width: this.width,
       height: this.height,
       marquee: this.marquee,
@@ -962,6 +1036,7 @@ export class TableStage {
       this.cancelLongPress()
       this.cancelDrag()
       this.walls.cancelVertexDrag()
+      this.draw.cancel()
       this.press = null
       const [a, b] = [...this.pointer.values()]
       if (!a || !b) return
@@ -999,6 +1074,16 @@ export class TableStage {
       free: event.altKey,
       moved: false,
       panCamera: { ...this.camera },
+    }
+
+    if (this.tool === 'draw' && this.isGm) {
+      const pan = this.spaceHeld || event.button === 1
+      this.press = { ...base, mode: pan ? 'pan' : 'draw' }
+      if (pan) return
+      this.draw.setHover(null)
+      this.draw.setModifiers({ free: event.altKey, invert: event.shiftKey })
+      this.draw.begin(world)
+      return
     }
 
     if (this.tool === 'light' && this.isGm) {
@@ -1104,6 +1189,13 @@ export class TableStage {
       return
     }
 
+    if (press.mode === 'draw') {
+      press.moved = true
+      this.draw.setModifiers({ free: event.altKey, invert: event.shiftKey })
+      this.draw.move(this.cursorWorld)
+      return
+    }
+
     if (!press.moved && pointerDistance(point, press.screen) > DRAG_THRESHOLD) {
       press.moved = true
       this.cancelLongPress()
@@ -1198,6 +1290,10 @@ export class TableStage {
     }
 
     switch (press.mode) {
+      case 'draw':
+        this.draw.setModifiers({ free: event.altKey, invert: event.shiftKey })
+        this.draw.commit()
+        break
       case 'vertex':
         if (press.moved) this.walls.endVertexDrag()
         break
@@ -1296,6 +1392,7 @@ export class TableStage {
     this.cancelLongPress()
     this.cancelDrag()
     this.walls.cancelVertexDrag()
+    this.draw.cancel()
     if (this.pointer.size < 2) this.pinch = null
     this.press = null
     this.marquee = null
@@ -1311,6 +1408,7 @@ export class TableStage {
       this.requestRender()
     }
     if (this.tool === 'wall') this.walls.setHover(null, this.camera.scale)
+    if (this.tool === 'draw') this.draw.setHover(null)
     this.setCursor(this.idleCursor())
   }
 
@@ -1360,13 +1458,26 @@ export class TableStage {
     if (this.isGm && command && (key === 'z' || key === 'Z' || key === 'y' || key === 'Y')) {
       event.preventDefault()
       const redo = key === 'y' || key === 'Y' || event.shiftKey
-      if (redo) this.walls.redo()
+      if (this.tool === 'draw') this.options.onDrawHistory?.(redo ? 'redo' : 'undo')
+      else if (redo) this.walls.redo()
       else this.walls.undo()
       return
     }
     if (command) return
 
     if (this.tool === 'wall' && this.isGm && this.onWallKey(event)) return
+    if (this.tool === 'draw' && this.isGm) {
+      this.draw.setModifiers({ free: this.altHeld, invert: this.shiftHeld })
+      if (key === 'Alt') {
+        // Alt alone would focus the browser's menu bar on some systems.
+        event.preventDefault()
+        return
+      }
+      if (key === 'Escape' && this.draw.cancel()) {
+        this.press = null
+        return
+      }
+    }
     if (this.tool === 'light' && this.isGm && this.selectedLightId) {
       if (key === 'Delete' || key === 'Backspace') {
         event.preventDefault()
@@ -1403,6 +1514,10 @@ export class TableStage {
       this.changeTool(this.tool === 'wall' ? 'select' : 'wall')
       return
     }
+    if ((key === 'd' || key === 'D') && this.isGm) {
+      this.changeTool(this.tool === 'draw' ? 'select' : 'draw')
+      return
+    }
     if (key === 't' || key === 'T' || key === 'v' || key === 'V') {
       this.changeTool('select')
       return
@@ -1424,6 +1539,7 @@ export class TableStage {
     if (key === 'g' || key === 'G') {
       this.grid.visible = !this.grid.visible
       this.grid.update(this.scene, this.camera.scale)
+      this.drawingLayer.setGridVisible(this.grid.visible)
       this.requestRender()
       return
     }
@@ -1472,6 +1588,9 @@ export class TableStage {
       this.setCursor(this.idleCursor())
     }
     if (event.key === 'Alt' && this.tool === 'wall') this.refreshWallHover()
+    if (this.tool === 'draw') {
+      this.draw.setModifiers({ free: this.altHeld, invert: this.shiftHeld })
+    }
   }
 
   private changeTool(tool: Tool): void {
@@ -1499,6 +1618,14 @@ export class TableStage {
       return
     }
 
+    if (this.tool === 'draw' && this.isGm) {
+      this.draw.setModifiers({ free: this.altHeld, invert: this.shiftHeld })
+      this.draw.setHover(world)
+      this.setCursor(this.spaceHeld ? 'grab' : 'crosshair')
+      this.emitReadout(false)
+      return
+    }
+
     const hit = this.tokenAt(world)
     const door = hit ? null : this.doorAt(point)
     const next = hit?.token.id ?? null
@@ -1515,8 +1642,7 @@ export class TableStage {
   }
 
   private idleCursor(): string {
-    if (this.tool === 'measure' || this.tool === 'wall' || this.tool === 'light') return 'crosshair'
-    return 'grab'
+    return this.tool === 'select' ? 'grab' : 'crosshair'
   }
 
   private emitReadout(force: boolean): void {

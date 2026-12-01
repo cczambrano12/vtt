@@ -103,6 +103,14 @@ export const sidebar = {
   ),
   'grid.calibrate': m('Calibrate', 'Calibrar'),
   'grid.done': m('Done', 'Listo'),
+  'grid.drawnLocked': m(
+    'The grid is fixed while something is drawn; clear the drawing to change it. The canvas can still grow or be cropped.',
+    'La cuadrícula queda fija mientras haya algo dibujado; borra el dibujo para cambiarla. El lienzo aún puede ampliarse o recortarse.',
+  ),
+  'grid.drawnHelp': m(
+    'Set the cell size before drawing. Resizing the canvas adds rock or crops the map; nothing is stretched.',
+    'Elige el tamaño de celda antes de dibujar. Cambiar el lienzo añade roca o recorta el mapa; nada se estira.',
+  ),
   'grid.help': m(
     'The cyan lines are your draft, drawn over the map as you type. Line the gold cell up with a square on the map, then match the cell size. If the printed squares are not a whole number of pixels, keep a round cell size and nudge the map scale instead, or count the squares across and press Fit. Apply saves it for everyone.',
     'Las líneas cian son tu borrador, dibujado sobre el mapa mientras escribes. Alinea la celda dorada con una casilla del mapa y ajusta el tamaño de celda. Si las casillas impresas no miden un número entero de píxeles, deja un tamaño de celda redondo y ajusta la escala del mapa, o cuenta las casillas a lo ancho y pulsa Ajustar. Aplicar lo guarda para todos.',

@@ -28,6 +28,7 @@ export type VttDebug = {
   worldClient: (x: number, y: number) => { x: number; y: number }
   wallState: () => ReturnType<TableStage['walls']['state']>
   editorWalls: () => number
+  drawing: () => ReturnType<TableStage['drawStats']>
   lighting: () => ReturnType<TableStage['lightingStats']>
   lightPolygons: () => Record<string, [number, number][]>
   canSee: (x: number, y: number) => boolean
@@ -97,6 +98,7 @@ export function installDebug(stage: TableStage): () => void {
     },
     wallState: () => stage.walls.state(),
     editorWalls: () => stage.walls.walls.size,
+    drawing: () => stage.drawStats(),
     lighting: () => stage.lightingStats(),
     lightPolygons: () => stage.lightPolygons(),
     canSee: (x, y) => stage.canSee({ x, y }),

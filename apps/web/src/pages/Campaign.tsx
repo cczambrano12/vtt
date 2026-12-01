@@ -131,8 +131,19 @@ function ScenesPanel({
 }) {
   const t = useT()
   const [name, setName] = useState('')
+  const [kind, setKind] = useState<Scene['mapKind']>('image')
+  const [cols, setCols] = useState('40')
+  const [rows, setRows] = useState('30')
+  const [cell, setCell] = useState('100')
   const add = useMutation({
-    mutationFn: () => createScene(campaignId, name.trim()),
+    mutationFn: () =>
+      createScene(campaignId, {
+        name: name.trim(),
+        mapKind: kind,
+        ...(kind === 'drawn'
+          ? { cols: Number(cols), rows: Number(rows), gridSize: Number(cell) }
+          : {}),
+      }),
     onSuccess: () => {
       setName('')
       onChanged()
@@ -156,6 +167,37 @@ function ScenesPanel({
             maxLength={120}
             required
           />
+          <select
+            value={kind}
+            onChange={(event) => setKind(event.target.value as Scene['mapKind'])}
+            aria-label={t('cmp.newKind')}
+            data-testid="scene-kind"
+          >
+            <option value="image">{t('cmp.kind.image')}</option>
+            <option value="drawn">{t('cmp.kind.drawn')}</option>
+          </select>
+          {kind === 'drawn' &&
+            (
+              [
+                ['cols', cols, setCols, 1, 200],
+                ['rows', rows, setRows, 1, 200],
+                ['cellPx', cell, setCell, 20, 300],
+              ] as const
+            ).map(([key, value, set, min, max]) => (
+              <label key={key} className="inline-field">
+                <span>{t(`cmp.${key}`)}</span>
+                <input
+                  type="number"
+                  min={min}
+                  max={max}
+                  step={1}
+                  required
+                  value={value}
+                  onChange={(event) => set(event.target.value)}
+                  data-testid={`scene-${key}`}
+                />
+              </label>
+            ))}
           <button className="btn btn-sm" type="submit" disabled={add.isPending}>
             {t('cmp.add')}
           </button>
@@ -212,6 +254,17 @@ function SceneCard({
     onError: setError,
   })
 
+  const convert = useMutation({
+    mutationFn: async () => {
+      if (!window.confirm(t('cmp.confirmDraw', { name: scene.name }))) return
+      await updateScene(scene.id, { mapKind: 'drawn' })
+    },
+    onSuccess: onChanged,
+    onError: setError,
+  })
+
+  const drawn = scene.mapKind === 'drawn'
+
   const attach = useMutation({
     mutationFn: async (file: File) => {
       const { asset } = await uploadAsset(scene.campaignId, file, 'map')
@@ -236,7 +289,7 @@ function SceneCard({
         {mapAsset ? (
           <img src={assetThumbUrl(mapAsset.id)} alt="" />
         ) : (
-          <span className="muted">{t('cmp.noMap')}</span>
+          <span className="muted">{t(drawn ? 'cmp.kind.drawn' : 'cmp.noMap')}</span>
         )}
       </button>
 
@@ -258,19 +311,31 @@ function SceneCard({
           <button className="btn btn-ghost btn-sm" type="button" onClick={() => rename.mutate()}>
             {t('cmp.rename')}
           </button>
-          <label className="btn btn-ghost btn-sm">
-            {mapAsset ? t('cmp.replaceMap') : t('cmp.uploadMap')}
-            <input
-              type="file"
-              accept="image/*"
-              hidden
-              onChange={(event) => {
-                const file = event.target.files?.[0]
-                event.target.value = ''
-                if (file) attach.mutate(file)
-              }}
-            />
-          </label>
+          {!drawn && (
+            <label className="btn btn-ghost btn-sm">
+              {mapAsset ? t('cmp.replaceMap') : t('cmp.uploadMap')}
+              <input
+                type="file"
+                accept="image/*"
+                hidden
+                onChange={(event) => {
+                  const file = event.target.files?.[0]
+                  event.target.value = ''
+                  if (file) attach.mutate(file)
+                }}
+              />
+            </label>
+          )}
+          {!drawn && !scene.mapAssetId && scene.gridType === 'square' && (
+            <button
+              className="btn btn-ghost btn-sm"
+              type="button"
+              onClick={() => convert.mutate()}
+              data-testid="scene-draw"
+            >
+              {t('cmp.drawHere')}
+            </button>
+          )}
           <button
             className="btn btn-ghost btn-sm"
             type="button"

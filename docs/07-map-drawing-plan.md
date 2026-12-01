@@ -226,7 +226,7 @@ test: after N random strokes, sampled points must agree with a reference replay 
 history (dropped when the last person leaves the table), `source` protection, recalibration rules, scene creation, export/import. Tests: permission
 matrix, non-square grids refused, one revision per stroke, undo/redo, limits, restart persistence.
 
-**Phase 3 · Render and draw squares.** Layer, editor, panel, scene creation UI, square tool with
+**Phase 3 · Render and draw squares (done).** Layer, editor, panel, scene creation UI, square tool with
 Carve/Fill and undo. *First usable milestone: requirements 1–3 for rectangles.*
 
 **Phase 4 · Circle brush.** Slider, hover outline, stamp and sweep, touch behaviour.

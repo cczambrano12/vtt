@@ -1,5 +1,7 @@
-import type { Light, Scene, Token, Wall, WallCreate } from '@vtt/shared'
+import type { Drawing, IntentPayloadMap, Light, Scene, Token, Wall, WallCreate } from '@vtt/shared'
 import { useEffect, useRef, useState } from 'react'
+import { onStrokeSettled } from './draw/bus'
+import type { DrawEditorState } from './draw/editor'
 import { onDragPreview } from './preview'
 import {
   TableStage as StageEngine,
@@ -20,6 +22,8 @@ export type TableStageProps = {
   tokens: Token[]
   walls: Wall[]
   lights: Light[]
+  /** The floor of a drawn scene. */
+  drawing: Drawing | null
   playerPreview?: boolean
   /** Token whose turn it is in combat (ringed on the map). */
   currentTurn?: string | null
@@ -43,6 +47,9 @@ export type TableStageProps = {
   onDoorToggle?: (id: string, open: boolean) => void
   onWallBatch?: (batch: { put: WallCreate[]; del: string[] }) => void
   onWallEditor?: (state: WallEditorState) => void
+  onStroke?: (stroke: IntentPayloadMap['map:draw']) => boolean
+  onDrawEditor?: (state: DrawEditorState) => void
+  onDrawHistory?: (step: 'undo' | 'redo') => void
   onLightPlace?: (world: { x: number; y: number }) => void
   onLightMove?: (id: string, x: number, y: number) => void
   onLightSelect?: (id: string | null) => void
@@ -87,6 +94,9 @@ export function TableStage(props: TableStageProps) {
       onDoorToggle: (id, open) => latest.current.onDoorToggle?.(id, open),
       onWallBatch: (batch) => latest.current.onWallBatch?.(batch),
       onWallEditor: (state) => latest.current.onWallEditor?.(state),
+      onStroke: (stroke) => latest.current.onStroke?.(stroke) ?? false,
+      onDrawEditor: (state) => latest.current.onDrawEditor?.(state),
+      onDrawHistory: (step) => latest.current.onDrawHistory?.(step),
       onLightPlace: (world) => latest.current.onLightPlace?.(world),
       onLightMove: (id, x, y) => latest.current.onLightMove?.(id, x, y),
       onLightSelect: (id) => latest.current.onLightSelect?.(id),
@@ -103,6 +113,8 @@ export function TableStage(props: TableStageProps) {
       stage.applyRemotePreview(preview.id, preview.x, preview.y)
     })
 
+    const offStrokes = onStrokeSettled((requestId) => stage.strokeSettled(requestId))
+
     const boot = async () => {
       try {
         // State can arrive before the renderer finishes booting; applying it
@@ -111,6 +123,7 @@ export function TableStage(props: TableStageProps) {
         stage.setTokens(latest.current.tokens)
         stage.setWalls(latest.current.walls)
         stage.setLights(latest.current.lights)
+        stage.setDrawing(latest.current.drawing)
         stage.setSelection(latest.current.selectedIds)
         stage.setPermissions(latest.current.isGm, latest.current.selfMemberId)
         stage.setTool(latest.current.tool)
@@ -120,6 +133,7 @@ export function TableStage(props: TableStageProps) {
         stage.setTokens(latest.current.tokens)
         stage.setWalls(latest.current.walls)
         stage.setLights(latest.current.lights)
+        stage.setDrawing(latest.current.drawing)
         stage.setPlayerPreview(latest.current.playerPreview ?? false)
         stage.setCurrentTurn(latest.current.currentTurn ?? null)
         stage.setGridPreview(latest.current.gridPreview ?? null)
@@ -139,6 +153,7 @@ export function TableStage(props: TableStageProps) {
     return () => {
       disposed = true
       offPreview()
+      offStrokes()
       latest.current.onStage?.(null)
       stageRef.current = null
       stage.destroy()
@@ -156,6 +171,10 @@ export function TableStage(props: TableStageProps) {
   useEffect(() => {
     stageRef.current?.setWalls(props.walls)
   }, [props.walls])
+
+  useEffect(() => {
+    stageRef.current?.setDrawing(props.drawing)
+  }, [props.drawing])
 
   useEffect(() => {
     stageRef.current?.setWallDebug(props.wallDebug ?? false)
