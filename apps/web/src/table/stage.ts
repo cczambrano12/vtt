@@ -1,6 +1,8 @@
 import {
+  cellPitch,
   distance,
   feetBetween,
+  firstBlockingWall,
   HEX_WIDTH,
   LIGHT_FADE_MS,
   lightFade,
@@ -1815,12 +1817,12 @@ export class TableStage {
     const deltaY = clamp(target.y, 0, scene?.height ?? Infinity) - primary.y
     if (Math.abs(deltaX) > 0.01 || Math.abs(deltaY) > 0.01) drag.moved = true
 
+    const origin = { x: primary.x, y: primary.y }
     for (const member of drag.members) {
       const view = this.tokens.views.get(member.id)
       if (!view) continue
-      const x = clamp(member.startX + deltaX, 0, scene?.width ?? Infinity)
-      const y = clamp(member.startY + deltaY, 0, scene?.height ?? Infinity)
-      view.root.position.set(x, y)
+      const at = this.stopAtWalls(member, origin, { x: deltaX, y: deltaY })
+      view.root.position.set(at.x, at.y)
     }
 
     const now = performance.now()
@@ -1832,6 +1834,42 @@ export class TableStage {
       }
     }
     this.requestRender()
+  }
+
+  /**
+   * Where a member of a player's drag may stand on its way to `delta`. The
+   * server refuses a move whose straight line from the start crosses a wall
+   * that blocks movement; checking the same rule live keeps the token (and the
+   * vision it carries) on its side of walls and closed doors for the whole
+   * drag, instead of only failing on release. The GM is never blocked.
+   */
+  private stopAtWalls(member: DragMember, origin: Vec2, delta: Vec2): Vec2 {
+    const scene = this.scene
+    const start = { x: member.startX, y: member.startY }
+    const at = (dx: number, dy: number): Vec2 => ({
+      x: clamp(start.x + dx, 0, scene?.width ?? Infinity),
+      y: clamp(start.y + dy, 0, scene?.height ?? Infinity),
+    })
+    const target = at(delta.x, delta.y)
+    const walls = this.walls.walls.values()
+    if (this.isGm || !firstBlockingWall(start, target, walls)) return target
+
+    // Walk the line in half-cell steps and stop at the last cell before the wall.
+    const grid = this.gridSpec()
+    const steps = Math.ceil(Math.hypot(delta.x, delta.y) / (cellPitch(grid) / 2))
+    let best = start
+    for (let step = 1; step < steps; step++) {
+      const t = step / steps
+      const snapped = snapPoint(
+        { x: origin.x + delta.x * t, y: origin.y + delta.y * t },
+        grid,
+        'cell',
+      )
+      const next = at(snapped.x - origin.x, snapped.y - origin.y)
+      if (firstBlockingWall(start, next, this.walls.walls.values())) break
+      best = next
+    }
+    return best
   }
 
   private finishDrag(): void {
