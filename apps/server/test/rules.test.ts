@@ -1,10 +1,20 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import type { RulesDoc, RulesIndex, RulesSearchResult } from '@vtt/shared'
+import type { RollResult, RulesDoc, RulesIndex, RulesSearchResult, Snapshot } from '@vtt/shared'
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { createTestApp, samplePng, sessionCookie, type TestContext } from './helpers'
+import {
+  createTestApp,
+  listen,
+  once,
+  openSocket,
+  samplePng,
+  sessionCookie,
+  waitConnected,
+  type ClientSocket,
+  type TestContext,
+} from './helpers'
 
 /**
  * A made-up vault in the shape of the real one (numbered folders, a GM-only
@@ -81,6 +91,24 @@ async function writeVault(root: string): Promise<void> {
       '  - <none>%%',
       '```',
     ].join('\n'),
+    '2) Gameplay/Loot Tables.md': [
+      '##### Trinket',
+      '| `dice: d4` | Item |',
+      '|:--:|---|',
+      '| 1-2 | [[Armor\\|Old armor]] |',
+      '| 3. | `dice: 2d4` coins |',
+      '| 4 | Nothing |',
+      '^Trinket',
+      '',
+      '## Weather',
+      '| `dice: 2d6` | Sky | Wind |',
+      '|---|---|---|',
+      '| 2-7 | Grey | Calm |',
+      '| 8-12 | **Clear** | Gusts |',
+    ].join('\n'),
+    '2) Gameplay/Gameplay.md': '# Gameplay\n',
+    '2) Gameplay/Loot.md': 'Roll `dice: [[Loot Tables]]^Trinket]]` per room.\n',
+    '6) Game Master/Hoard.md': '| `dice: d2` | Hoard |\n|---|---|\n| 1-2 | Gold |\n^Hoard\n',
     '6) Game Master/Templated.md': '# [[<% tp.file.title %>]]\n',
   }
   for (const [file, body] of Object.entries(files)) {
@@ -100,6 +128,8 @@ describe('Rules reference', () => {
   let campaignId = ''
   let otherCampaignId = ''
   let player = ''
+  let sessionId = ''
+  let url = ''
 
   const get = (url: string, as: { cookie?: string; token?: string } = { cookie }) =>
     app.inject({
@@ -144,6 +174,8 @@ describe('Rules reference', () => {
         maxUses: 5,
       })
     ).json()
+    sessionId = created.session.id
+    url = await listen(app)
     player = (
       await app.inject({
         method: 'POST',
@@ -240,6 +272,17 @@ describe('Rules reference', () => {
     expect(forPlayer.html).not.toContain('Game Master')
   })
 
+  it('lists the folder under a folder note that is only a title', async () => {
+    const { html } = await doc('2) Gameplay/Gameplay')
+    expect(html).toContain(
+      '<nav class="rule-folder"><ul><li>Gear<ul><li><a href="#" class="rule-link" data-rule-path="2) Gameplay/Gear/Armor">Armor</a></li></ul></li>',
+    )
+    expect(html).toContain('data-rule-path="2) Gameplay/Loot Tables"')
+    expect(html).not.toContain('data-rule-path="2) Gameplay/Gameplay"')
+    // A folder note with links of its own stays as written.
+    expect((await doc('1) Intro/Basics')).html).not.toContain('rule-folder')
+  })
+
   it('resolves colliding names to the nearest note', async () => {
     expect((await doc('2) Gameplay/Combat')).html).toContain(
       'data-rule-path="2) Gameplay/Gear/Armor"',
@@ -264,6 +307,81 @@ describe('Rules reference', () => {
     expect(html).toContain('<span><b>I</b> +4</span>')
     expect(html).toContain('<b>Mind Blast.</b> DC 15 INT or stunned.')
     expect(html).not.toContain('reactions')
+  })
+
+  it('turns dice-headed tables into roll tables, named by their block id', async () => {
+    const tables = await doc('2) Gameplay/Loot Tables')
+    expect(tables.html).toContain('data-dice="1d4" data-roll-table="Trinket">d4</span>')
+    expect(tables.html).toContain('data-dice="2d6" data-roll-table="t1">2d6</span>')
+    // A table roll elsewhere: a chip for the table, and a link to where it lives.
+    expect((await doc('2) Gameplay/Loot')).html).toContain(
+      'data-dice="1d4" data-roll-path="2) Gameplay/Loot Tables" data-roll-table="Trinket">Trinket</span>' +
+        ' <a href="#" class="rule-link" data-rule-path="2) Gameplay/Loot Tables" data-rule-heading="trinket">Loot Tables</a>',
+    )
+  })
+
+  describe('rolling on tables', () => {
+    const sockets: ClientSocket[] = []
+    let seq = 0
+    const open = async (auth: { cookie?: string; token?: string }) => {
+      const socket = openSocket(url, { ...auth, sessionId })
+      sockets.push(socket)
+      const snapshot = once<Snapshot>(socket, 'snapshot')
+      await waitConnected(socket)
+      await snapshot
+      return socket
+    }
+    const request = (table: { path: string; id: string }) => ({
+      requestId: `req_rules_${(seq++).toString().padStart(4, '0')}`,
+      formula: '1d100',
+      secret: false,
+      label: '',
+      table,
+    })
+
+    afterAll(() => {
+      for (const socket of sockets.splice(0)) socket.disconnect()
+    })
+
+    it('rolls the table dice and reports the row, inline dice rolled too', async () => {
+      const socket = await open({ token: player })
+      const seen = new Set<number>()
+      for (let i = 0; i < 40 && seen.size < 4; i++) {
+        const result = once<{ roll: RollResult }>(socket, 'roll:result')
+        socket.emit('roll:request', request({ path: '2) Gameplay/Loot Tables', id: 'Trinket' }))
+        const { roll } = await result
+        // The table's d4, whatever formula the client sent.
+        expect(roll).toMatchObject({ formula: '1d4', label: 'Trinket' })
+        seen.add(roll.total)
+        if (roll.total <= 2) expect(roll.outcome).toBe('Old armor')
+        if (roll.total === 3) expect(roll.outcome).toMatch(/^\d+ \(2d4\) coins$/)
+        if (roll.total === 4) expect(roll.outcome).toBe('Nothing')
+      }
+      expect(seen.size).toBeGreaterThan(1)
+
+      const weather = once<{ roll: RollResult }>(socket, 'roll:result')
+      socket.emit('roll:request', request({ path: '2) Gameplay/Loot Tables', id: 't1' }))
+      const { roll } = await weather
+      expect(roll.label).toBe('Weather')
+      expect(roll.outcome).toBe(
+        roll.total <= 7 ? 'Sky: Grey · Wind: Calm' : 'Sky: Clear · Wind: Gusts',
+      )
+    })
+
+    it('keeps GM-only tables from players', async () => {
+      const socket = await open({ token: player })
+      const error = once<{ code: string; message: string }>(socket, 'error')
+      socket.emit('roll:request', request({ path: '6) Game Master/Hoard', id: 'Hoard' }))
+      expect(await error).toMatchObject({
+        code: 'invalid',
+        message: 'That table is not in the rules.',
+      })
+
+      const gm = await open({ cookie })
+      const result = once<{ roll: RollResult }>(gm, 'roll:result')
+      gm.emit('roll:request', request({ path: '6) Game Master/Hoard', id: 'Hoard' }))
+      expect((await result).roll).toMatchObject({ formula: '1d2', outcome: 'Gold' })
+    })
   })
 
   it('finds documents by title first, and lands on the matching section', async () => {

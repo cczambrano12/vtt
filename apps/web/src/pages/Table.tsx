@@ -431,10 +431,10 @@ function TableScreen({
             memberToken={memberToken}
             variant="table"
             onClose={() => setRulesOpen(false)}
-            onRollDice={(formula, label) => {
+            onRollDice={(formula, label, table) => {
               // Same path as the tray (secret applies to the GM), and the tray
               // opens so the result is in view.
-              requestRoll({ formula, label, secret: isGm && useDice.getState().secret })
+              requestRoll({ formula, label, table, secret: isGm && useDice.getState().secret })
               useDice.getState().setTray(true)
             }}
           />

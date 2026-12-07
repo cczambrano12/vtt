@@ -8,7 +8,8 @@ import markdownIt, {
 import { renderDataview } from './dataview'
 import { escapeHtml } from './escape'
 import { renderStatblock } from './statblock'
-import { resolveDoc, resolveImage, type Vault, type VaultDoc } from './vault'
+import { collectRollTables, findRollTable, type RollTable } from './tables'
+import { displayName, resolveDoc, resolveImage, type Vault, type VaultDoc } from './vault'
 
 /**
  * Obsidian-flavoured Markdown → HTML for the rules panel. Raw HTML in the
@@ -23,6 +24,8 @@ export type RenderEnv = {
   isGm: boolean
   headings: RulesHeading[]
   md: MarkdownIt
+  /** Filled while parsing: the document's random tables. */
+  rollTables?: RollTable[]
 }
 
 /** Heading anchor shared by headings and `[[Note#Heading]]` links. */
@@ -65,16 +68,31 @@ export function imageTag(env: RenderEnv, target: string, alt: string, width?: st
   return `<img class="rule-image" data-rule-image="${attr(image.path)}" alt="${attr(alt)}"${size} loading="lazy">`
 }
 
+/** A chip that rolls on a random table (`path` only when the table is in another note). */
+function tableChip(table: RollTable, textHtml: string, path?: string): string {
+  return (
+    `<span class="rule-dice" data-dice="${attr(table.formula)}"` +
+    (path ? ` data-roll-path="${attr(path)}"` : '') +
+    ` data-roll-table="${attr(table.id)}">${textHtml}</span>`
+  )
+}
+
 /**
  * A dice chip. `data-dice` (the normalised formula) is set only when the table
  * can roll it, so the client never has to second-guess the server.
  */
 export function diceChip(env: RenderEnv, notation: string): string {
-  // Table rolls point at a note's block; until tables roll, link to the note.
-  const table = /^\[\[([^\]|#^]+)/.exec(notation)
-  if (table) {
-    const target = table[1]!.trim()
-    return docLink(env, resolveDoc(env.vault, target, env.doc.path), escapeHtml(target))
+  // `[[Weapon Tables]]^WeaponType]]`: a roll on a table in another note, next
+  // to a link to that note. A table that can't be found is just the link.
+  const ref = /^\[\[([^\]|#^]+)(?:\]\])?\^([A-Za-z0-9-]+)/.exec(notation)
+  const link = ref ?? /^\[\[([^\]|#^]+)/.exec(notation)
+  if (link) {
+    const target = link[1]!.trim()
+    const doc = resolveDoc(env.vault, target, env.doc.path)
+    const table = ref && visible(env, doc) ? findRollTable(env.vault, doc!, ref[2]!) : null
+    if (!table) return docLink(env, doc, escapeHtml(target))
+    const heading = table.title === doc!.title ? '' : table.title
+    return `${tableChip(table, escapeHtml(table.title), doc!.path)} ${docLink(env, doc, escapeHtml(target), heading)}`
   }
   const text = escapeHtml(notation)
   try {
@@ -219,6 +237,7 @@ function createMarkdown(): MarkdownIt {
   md.inline.ruler.push('rule_tag', tag)
   md.core.ruler.after('block', 'callouts', callouts)
   md.core.ruler.push('heading_anchors', headingAnchors)
+  md.core.ruler.push('roll_tables', collectRollTables)
 
   const rules = md.renderer.rules
 
@@ -261,7 +280,10 @@ function createMarkdown(): MarkdownIt {
   // Dice Roller plugin notation: `dice: 2d6`, or `dice: [[Note]]^table` (a table roll).
   const defaultCode = rules.code_inline!
   rules.code_inline = (tokens, idx, options, rawEnv, self) => {
-    const dice = /^dice:\s*(.+)$/i.exec(tokens[idx]!.content.trim())
+    const token = tokens[idx]!
+    const dice = /^dice:\s*(.+)$/i.exec(token.content.trim())
+    const table = (token.meta as { rollTable?: RollTable } | null)?.rollTable
+    if (dice && table) return tableChip(table, escapeHtml(dice[1]!.trim()))
     if (dice) return diceChip(rawEnv as RenderEnv, dice[1]!.trim())
     return defaultCode(tokens, idx, options, rawEnv, self)
   }
@@ -335,6 +357,14 @@ function createMarkdown(): MarkdownIt {
 
 let shared: MarkdownIt | null = null
 
+/** Parses without rendering (as the GM): what the core rules collect, in `env`. */
+export function parseDoc(vault: Vault, doc: VaultDoc): RenderEnv {
+  shared ??= createMarkdown()
+  const env: RenderEnv = { vault, doc, isGm: true, headings: [], md: shared }
+  shared.parse(doc.body, env)
+  return env
+}
+
 export function renderDoc(
   vault: Vault,
   doc: VaultDoc,
@@ -342,6 +372,42 @@ export function renderDoc(
 ): { html: string; headings: RulesHeading[] } {
   shared ??= createMarkdown()
   const env: RenderEnv = { vault, doc, isGm, headings: [], md: shared }
-  const html = shared.render(doc.body, env)
+  let html = shared.render(doc.body, env)
+  // A note that already links onward (its own list, a Dataview query) is left as written.
+  if (!html.includes('class="rule-link"')) html += folderListing(env)
   return { html, headings: env.headings }
+}
+
+/**
+ * A folder note (`Tables/Tables.md`) is the folder's landing page: Obsidian
+ * shows the folder beside it, so the note is often only a title. The panel
+ * lists the folder's documents below it instead.
+ */
+function folderListing(env: RenderEnv): string {
+  const parts = env.doc.path.split('/')
+  if (parts.length < 2 || displayName(parts.at(-1)!) !== displayName(parts.at(-2)!)) return ''
+  const folder = parts.slice(0, -1).join('/')
+
+  const list = (prefix: string): string => {
+    const docs: VaultDoc[] = []
+    const subfolders = new Set<string>()
+    for (const doc of env.vault.docs.values()) {
+      if (doc === env.doc || !doc.path.startsWith(`${prefix}/`) || !visible(env, doc)) continue
+      const rest = doc.path.slice(prefix.length + 1)
+      const slash = rest.indexOf('/')
+      if (slash < 0) docs.push(doc)
+      else subfolders.add(rest.slice(0, slash))
+    }
+    const items = [
+      ...[...subfolders].map((name) => {
+        const inner = list(`${prefix}/${name}`)
+        return inner ? `<li>${escapeHtml(displayName(name))}${inner}</li>` : ''
+      }),
+      ...docs.map((doc) => `<li>${docLink(env, doc, escapeHtml(doc.title))}</li>`),
+    ].filter(Boolean)
+    return items.length > 0 ? `<ul>${items.join('')}</ul>` : ''
+  }
+
+  const items = list(folder)
+  return items ? `<nav class="rule-folder">${items}</nav>\n` : ''
 }

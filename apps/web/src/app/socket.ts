@@ -204,6 +204,8 @@ export function requestRoll(input: {
   formula: string
   secret?: boolean
   label?: string
+  /** A rules table to roll on; the server uses the table's dice. */
+  table?: { path: string; id: string }
 }): { requestId: string } | { error: string } {
   try {
     parseFormula(input.formula)
@@ -217,6 +219,7 @@ export function requestRoll(input: {
     formula: input.formula,
     secret: input.secret ?? false,
     label: (input.label ?? '').slice(0, 60),
+    ...(input.table ? { table: input.table } : {}),
   }
   pendingRolls.set(request.requestId, { ...request, at: Date.now() })
   // Offline is fine: the request waits and goes out on reconnect.

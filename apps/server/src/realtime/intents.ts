@@ -37,6 +37,8 @@ import {
   walls as wallsTable,
 } from '../db/schema'
 import { toRoll, type StoredRoll } from '../db/mappers'
+import { findRollTable, outcomeOf, type RollTable } from '../rules/tables'
+import { getVault } from '../rules/vault'
 import { applyStroke, floorFits, type Floor } from '../mapping/floor'
 import {
   canvasOf,
@@ -623,14 +625,18 @@ export function registerIntents(ctx: IntentContext): void {
     label: string,
     secret: boolean,
     requestId: string = newId('req'),
+    table: RollTable | null = null,
   ): RollResult {
-    const result = evaluateFormula(parsed, (sides) => randomInt(1, sides + 1))
+    const die = (sides: number) => randomInt(1, sides + 1)
+    const result = evaluateFormula(parsed, die)
+    const outcome = table ? outcomeOf(table, result.total, die) : null
     const roll: RollResult = {
       id: newId('rol'),
       sessionId: room.sessionId,
       memberId,
       formula: parsed.text,
       label,
+      ...(outcome ? { outcome } : {}),
       dice: result.dice,
       modifier: result.modifier,
       total: result.total,
@@ -644,6 +650,7 @@ export function registerIntents(ctx: IntentContext): void {
       modifier: roll.modifier,
       label: roll.label,
       theme: roll.theme,
+      ...(roll.outcome ? { outcome: roll.outcome } : {}),
     }
     db.insert(rollsTable)
       .values({
@@ -659,6 +666,14 @@ export function registerIntents(ctx: IntentContext): void {
       })
       .run()
     return roll
+  }
+
+  function rulesTable(ref: { path: string; id: string }): RollTable {
+    const vault = getVault(room.systemId)
+    const doc = vault?.docs.get(ref.path)
+    const table = vault && doc && (isGm || !doc.gmOnly) ? findRollTable(vault, doc, ref.id) : null
+    if (!table) throw new IntentError('invalid', 'That table is not in the rules.')
+    return table
   }
 
   /** Public rolls go to the room; secret ones to the GM's sockets and the roller's. */
@@ -696,14 +711,17 @@ export function registerIntents(ctx: IntentContext): void {
         return
       }
 
+      // A table roll uses the table's dice, from a document the roller may read.
+      const table = payload.table ? rulesTable(payload.table) : null
       let parsed
       try {
-        parsed = parseFormula(payload.formula)
+        parsed = parseFormula(table ? table.formula : payload.formula)
       } catch (error) {
         if (error instanceof FormulaError) throw new IntentError('invalid', error.message)
         throw error
       }
-      deliverRoll(createRoll(self, parsed, payload.label.trim(), payload.secret, payload.requestId))
+      const label = payload.label.trim() || (table?.title.slice(0, 60) ?? '')
+      deliverRoll(createRoll(self, parsed, label, payload.secret, payload.requestId, table))
     },
     rollBudget,
   )

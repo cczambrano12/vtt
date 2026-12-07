@@ -193,6 +193,11 @@ export const IntentPayloads = {
     formula: z.string().min(1).max(120),
     secret: z.boolean().default(false),
     label: z.string().max(60).default(''),
+    /**
+     * Roll on a rules table instead: the server rolls the table's own dice and
+     * adds the row it lands on. `formula` is then only the client's guess.
+     */
+    table: z.object({ path: z.string().min(1).max(500), id: z.string().min(1).max(80) }).optional(),
   }),
   /** GM starts or stops sharing their screen (desktop only). */
   'share:start': z.object({}),

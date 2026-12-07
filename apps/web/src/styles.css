@@ -1816,6 +1816,20 @@ textarea:focus {
   font-family: var(--mono);
 }
 
+/* A roll on a rules table: the row it landed on, on its own line. */
+.roll-outcome {
+  flex-basis: 100%;
+  padding-left: 18px;
+  color: #f2d98a;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.roll-outcome::before {
+  content: '→ ';
+  color: var(--muted, #8a8aa0);
+}
+
 .dice-cards {
   position: absolute;
   left: 50%;
@@ -2475,6 +2489,22 @@ textarea:focus {
 
 .table-stage.rules-open .dice-cards {
   left: calc(50% + var(--rules-width) / 2);
+  /* Centred in what the panel leaves free, and no wider than it. */
+  width: min(440px, calc(100% - var(--rules-width) - 28px));
+}
+
+/* Rules panel and dice tray both open: cards sit between them (overlapping the
+   tray a little when the screen is too narrow for both). */
+@media (min-width: 901px) {
+  .table-stage.rules-open .dice-tray ~ .dice-cards {
+    left: calc(var(--rules-width) + 14px);
+    transform: none;
+    width: max(260px, min(440px, calc(100% - var(--rules-width) - 376px)));
+  }
+
+  .table-stage.rules-open .dice-tray.beside-panel ~ .dice-cards {
+    width: max(260px, min(440px, calc(100% - var(--rules-width) - 702px)));
+  }
 }
 
 .rules-head {
@@ -2817,6 +2847,12 @@ textarea:focus {
 .rules-doc ol,
 .rules-doc blockquote,
 .rules-doc pre,
+.rules-doc .rule-folder {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
 .rules-doc .rule-table {
   margin: 0 0 0.8em;
 }

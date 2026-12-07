@@ -44,7 +44,7 @@ export function buildRecap(sessionId: string): string {
         const secret = roll.secret ? ' _(GM only)_' : ''
         return {
           at: roll.at,
-          line: `🎲 **${who(roll.memberId)}**${label} ${roll.formula} → [${faces}]${modifier} = **${roll.total}**${secret}`,
+          line: `🎲 **${who(roll.memberId)}**${label} ${roll.formula} → [${faces}]${modifier} = **${roll.total}**${roll.outcome ? ` → ${roll.outcome}` : ''}${secret}`,
         }
       }),
     ...db

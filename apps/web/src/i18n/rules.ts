@@ -30,6 +30,10 @@ export const rules = {
     (p: { formula: string }) => `Roll ${p.formula} on the table`,
     (p) => `Tirar ${p.formula} en la mesa`,
   ),
+  'rules.rollTable': m(
+    (p: { formula: string }) => `Roll ${p.formula} on this table, for everyone at the table`,
+    (p) => `Tirar ${p.formula} en esta tabla, a la vista de la mesa`,
+  ),
   'rules.sections': m('Jump to section', 'Ir a la sección'),
   'rules.top': m('Top of the page', 'Inicio de la página'),
   'rules.loading': m('Loading…', 'Cargando…'),

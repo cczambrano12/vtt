@@ -31,6 +31,8 @@ export type VaultDoc = RulesDocSummary & {
   /** Lower-case, without `#`; frontmatter and inline tags. */
   tags: string[]
   sections: VaultSection[]
+  /** Line (in `body`) → id of a block-id line (`^WeaponType`) that stood there alone. */
+  blockIds: Map<number, string>
 }
 
 export type VaultImage = { path: string; file: string; gmOnly: boolean }
@@ -100,12 +102,29 @@ function titleFor(basename: string, aliases: string[]): string {
   return aliases.find((alias) => letters(alias) === letters(name)) ?? name
 }
 
-/** Obsidian comments, block ids and Templater leftovers never reach the reader. */
+const BLOCK_ID = /(^|[ \t])\^([A-Za-z0-9-]+)[ \t]*$/gm
+
+/**
+ * Obsidian comments and block ids never reach the reader. Line numbers are
+ * kept (a comment leaves its line breaks), so block ids can be found again.
+ */
 export function cleanMarkdown(body: string): string {
-  return body
-    .replace(/\r\n?/g, '\n')
-    .replace(/%%[\s\S]*?%%/g, '')
-    .replace(/(^|[ \t])\^[A-Za-z0-9-]+[ \t]*$/gm, '$1')
+  return stripComments(body).replace(BLOCK_ID, '$1')
+}
+
+const stripComments = (body: string) =>
+  body.replace(/\r\n?/g, '\n').replace(/%%[\s\S]*?%%/g, (comment) => comment.replace(/[^\n]/g, ''))
+
+/** Block ids on a line of their own (how Obsidian names a table), by line. */
+function blockIdLines(body: string): Map<number, string> {
+  const ids = new Map<number, string>()
+  stripComments(body)
+    .split('\n')
+    .forEach((line, index) => {
+      const match = /^[ \t]*\^([A-Za-z0-9-]+)[ \t]*$/.exec(line)
+      if (match) ids.set(index, match[1]!)
+    })
+  return ids
 }
 
 /** Rough Markdown → text for search; precise enough to find and quote. */
@@ -237,6 +256,7 @@ export function loadVault(systemId: string, root = rulesRoot(systemId)): Vault |
       frontmatter: data,
       tags,
       sections: sectionsOf(body),
+      blockIds: blockIdLines(raw),
     }
     vault.docs.set(docPath, doc)
     pushKey(vault.byKey, basename, doc)

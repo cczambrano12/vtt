@@ -31,13 +31,20 @@ export function useRulesIndex({ campaignId, memberToken }: Reader, enabled = tru
   })
 }
 
+export type RollDice = (
+  formula: string,
+  label: string,
+  table?: { path: string; id: string },
+) => void
+
 export type RulesPanelProps = Reader & {
   onClose: () => void
   /**
    * Rolls a dice chip (`2d6`) on the table, labelled with the document it came
-   * from. Without it (no live table) chips are display-only.
+   * from, or a random table (`table`; the server picks the label and the row).
+   * Without it (no live table) chips are display-only.
    */
-  onRollDice?: (formula: string, label: string) => void
+  onRollDice?: RollDice
   /** `table`: inside the table stage. `page`: fixed over a regular page. */
   variant: 'table' | 'page'
 }
@@ -447,7 +454,7 @@ function RulesDocView({
   reader: Reader
   tab: RulesTab
   hidden: boolean
-  onRollDice?: (formula: string, label: string) => void
+  onRollDice?: RollDice
 }) {
   const t = useT()
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -488,7 +495,9 @@ function RulesDocView({
       if (canRoll) {
         chip.setAttribute('role', 'button')
         chip.tabIndex = 0
-        chip.title = t('rules.roll', { formula: chip.dataset.dice! })
+        chip.title = chip.dataset.rollTable
+          ? t('rules.rollTable', { formula: chip.dataset.dice! })
+          : t('rules.roll', { formula: chip.dataset.dice! })
       } else {
         chip.removeAttribute('role')
         chip.removeAttribute('tabindex')
@@ -500,7 +509,12 @@ function RulesDocView({
   const rollChip = (target: EventTarget) => {
     const chip = (target as HTMLElement).closest<HTMLElement>('.rule-dice.rollable')
     if (!chip || !onRollDice || !doc.data) return false
-    onRollDice(chip.dataset.dice!, rollLabel(chip, doc.data.title))
+    const tableId = chip.dataset.rollTable
+    if (tableId) {
+      onRollDice(chip.dataset.dice!, '', { path: chip.dataset.rollPath ?? tab.path, id: tableId })
+    } else {
+      onRollDice(chip.dataset.dice!, rollLabel(chip, doc.data.title))
+    }
     chip.classList.remove('rolled')
     void chip.offsetWidth
     chip.classList.add('rolled')

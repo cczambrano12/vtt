@@ -224,6 +224,10 @@ export const serverErrors = {
     'Ese jugador no está sentado en esta mesa.',
   ),
   'That roll id is taken.': m('That roll id is taken.', 'Ese id de tirada ya existe.'),
+  'That table is not in the rules.': m(
+    'That table is not in the rules.',
+    'Esa tabla no está en las reglas.',
+  ),
   'The GM cannot be removed.': m('The GM cannot be removed.', 'No se puede expulsar al GM.'),
   'The same wall appears twice.': m(
     'The same wall appears twice.',
