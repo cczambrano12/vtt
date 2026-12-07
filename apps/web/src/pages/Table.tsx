@@ -14,10 +14,10 @@ import {
   type TokenPatch,
   type Wall,
 } from '@vtt/shared'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
 import { getSession, loadMember, rememberScene } from '../app/api'
 import { Link } from '../app/router'
-import { connectTable, disconnectTable, sendIntent } from '../app/socket'
+import { connectTable, disconnectTable, requestRoll, sendIntent } from '../app/socket'
 import { screenToWorld } from '../canvas/coords'
 import { useTableStore, type ConnectionStatus } from '../store/table'
 import { ContextMenu, type ContextAction } from '../table/ContextMenu'
@@ -52,6 +52,8 @@ import type {
 import { Loading, LanguageSwitch } from '../ui/common'
 import { t as tr, useT } from '../i18n'
 import { gridSpecOf, type GridPreview } from '../table/layers/grid'
+import { RulesPanel, useRulesIndex } from '../rules/RulesPanel'
+import { useRules } from '../rules/store'
 
 type Fallback = {
   campaign: { id: string; name: string }
@@ -166,6 +168,9 @@ function TableScreen({
   const [readout, setReadout] = useState<StageReadout>({ scale: 1, cursor: null })
   const [fps, setFps] = useState(0)
   const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [rulesOpen, setRulesOpen] = useState(false)
+  const rulesIndex = useRulesIndex({ campaignId: campaign.id, memberToken })
+  const rulesWidth = useRules((state) => state.width)
   const [wallDebug, setWallDebug] = useState(false)
   const [playerPreview, setPlayerPreview] = useState(false)
   const [calibrating, setCalibrating] = useState(false)
@@ -330,6 +335,18 @@ function TableScreen({
             )
           )}
           <LanguageSwitch />
+          {rulesIndex.data?.available && (
+            <button
+              type="button"
+              className={`btn btn-ghost btn-sm${rulesOpen ? ' active' : ''}`}
+              onClick={() => setRulesOpen((open) => !open)}
+              aria-pressed={rulesOpen}
+              title={t('rules.toggleTitle')}
+              data-testid="toggle-rules"
+            >
+              {t('rules.toggle')}
+            </button>
+          )}
           <button
             type="button"
             className={`btn btn-ghost btn-sm${sidebarOpen ? ' active' : ''}`}
@@ -343,7 +360,10 @@ function TableScreen({
         </div>
       </div>
 
-      <div className="table-stage">
+      <div
+        className={`table-stage${rulesOpen ? ' rules-open' : ''}`}
+        style={rulesOpen ? ({ '--rules-width': `${rulesWidth}px` } as CSSProperties) : undefined}
+      >
         <TableStage
           scene={scene}
           tokens={tokenList}
@@ -404,6 +424,21 @@ function TableScreen({
           onPreviewChange={setPlayerPreview}
           onRollShortcut={() => useDice.getState().openForTyping()}
         />
+
+        {rulesOpen && (
+          <RulesPanel
+            campaignId={campaign.id}
+            memberToken={memberToken}
+            variant="table"
+            onClose={() => setRulesOpen(false)}
+            onRollDice={(formula, label) => {
+              // Same path as the tray (secret applies to the GM), and the tray
+              // opens so the result is in view.
+              requestRoll({ formula, label, secret: isGm && useDice.getState().secret })
+              useDice.getState().setTray(true)
+            }}
+          />
+        )}
 
         <Toolbar
           tool={tool}

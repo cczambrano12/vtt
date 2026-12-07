@@ -8,6 +8,7 @@ import type { SystemDefinition } from '../system'
 export const shadowdark: SystemDefinition = {
   id: 'shadowdark',
   name: 'Shadowdark RPG',
+  rules: { gmOnlyFolders: ['Game Master', 'Monsters', 'Treasure'] },
   stats: [
     { key: 'level', label: 'Level', type: 'number', group: 'meta', min: 1, max: 10, default: 1 },
     { key: 'xp', label: 'XP', type: 'number', group: 'meta', min: 0, default: 0 },

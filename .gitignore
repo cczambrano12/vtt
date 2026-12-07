@@ -16,3 +16,5 @@ deploy/generated/
 logs/
 data.before-restore-*/
 .codegraph/
+# Licensed rules content (Obsidian vaults at content/systems/<id>/rules): local only, never committed
+content/

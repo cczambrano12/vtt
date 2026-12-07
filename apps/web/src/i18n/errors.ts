@@ -6,6 +6,20 @@ import { m } from './core'
  * Unknown messages fall back to the error code, then to the server's text.
  */
 export const serverErrors = {
+  'Join the table to read the rules.': m(
+    'Join the table to read the rules.',
+    'Únete a la mesa para leer las reglas.',
+  ),
+  'You have no seat in this campaign.': m(
+    'You have no seat in this campaign.',
+    'No tienes asiento en esta campaña.',
+  ),
+  'No rules are installed for this system.': m(
+    'No rules are installed for this system.',
+    'No hay reglas instaladas para este sistema.',
+  ),
+  'No such rules document.': m('No such rules document.', 'Ese documento de reglas no existe.'),
+  'No such image.': m('No such image.', 'Esa imagen no existe.'),
   'The GM removed you from this table.': m(
     'The GM removed you from this table.',
     'El GM te expulsó de esta mesa.',

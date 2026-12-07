@@ -8,6 +8,7 @@ export * from './entities'
 export * from './events'
 export * from './dto'
 export * from './system'
+export * from './rules'
 export * from './systems/shadowdark'
 
 import { shadowdark } from './systems/shadowdark'
