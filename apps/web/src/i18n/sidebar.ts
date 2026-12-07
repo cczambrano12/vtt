@@ -5,12 +5,12 @@ export const sidebar = {
   'sb.table': m('Table', 'Mesa'),
   'sb.close': m('Close panel', 'Cerrar panel'),
   'sb.playerHint': m(
-    'Tap one of your tokens to rename it or mark a condition.',
-    'Toca una de tus fichas para renombrarla o marcar un estado.',
+    'Tap one of your tokens to rename it or mark a condition. Arrow keys move the selected token.',
+    'Toca una de tus fichas para renombrarla o marcar un estado. Las flechas mueven la ficha seleccionada.',
   ),
   'sb.gmHint': m(
-    'Click a token to edit it. Shift-drag on empty map to select several. Right-click or long-press for the token menu.',
-    'Haz clic en una ficha para editarla. Mayús + arrastrar en el mapa vacío selecciona varias. Clic derecho o pulsación larga abre el menú de la ficha.',
+    'Click a token to edit it. Shift-drag on empty map to select several. Right-click or long-press for the token menu. Arrow keys move the selection one cell.',
+    'Haz clic en una ficha para editarla. Mayús + arrastrar en el mapa vacío selecciona varias. Clic derecho o pulsación larga abre el menú de la ficha. Las flechas mueven la selección una casilla.',
   ),
 
   'hp.label': m(

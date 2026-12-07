@@ -17,6 +17,7 @@ import {
   type Token,
   type Wall,
   type WallCreate,
+  worldToHex,
 } from '@vtt/shared'
 import { Application, Container, Graphics } from 'pixi.js'
 // The production CSP forbids eval (no 'unsafe-eval'); this swaps Pixi's
@@ -167,6 +168,14 @@ const TWO_FINGER_TAP_PX = 10
 const LIGHT_HANDLE_PX = 16
 /** A player's own token is always faintly visible to them, even in the dark. */
 const SELF_GLOW = { scale: 1.25, intensity: 0.6, color: 0xffffff }
+
+/** Arrow keys as a direction on screen. */
+const ARROWS: Record<string, Vec2> = {
+  ArrowUp: { x: 0, y: -1 },
+  ArrowDown: { x: 0, y: 1 },
+  ArrowLeft: { x: -1, y: 0 },
+  ArrowRight: { x: 1, y: 0 },
+}
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 const midpoint = (a: Vec2, b: Vec2): Vec2 => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
@@ -1595,6 +1604,10 @@ export class TableStage {
       }
     }
 
+    if (ARROWS[key]) {
+      if (this.nudgeSelection(ARROWS[key])) event.preventDefault()
+      return
+    }
     if (key === 'Escape') {
       if (this.measure || this.tool !== 'select') {
         this.clearMeasure()
@@ -1870,6 +1883,66 @@ export class TableStage {
       best = next
     }
     return best
+  }
+
+  /**
+   * Arrow keys: every selected token the viewer may move steps one cell. The
+   * next press starts from where the last one put the token, so holding the
+   * key walks it before the server answers; walls stop players as in a drag.
+   */
+  private nudgeSelection(direction: Vec2): boolean {
+    if (this.tool !== 'select' || this.drag || this.press) return false
+    const grid = this.gridSpec()
+    const moves: MoveIntent[] = []
+    let movable = false
+    for (const id of this.selection) {
+      const token = this.tokens.tokens.get(id)
+      const view = this.tokens.views.get(id)
+      if (!token || !view || !this.canMove(token)) continue
+      movable = true
+      const from = { x: view.root.x, y: view.root.y }
+      const target = this.arrowTarget(from, direction, grid)
+      const at = this.stopAtWalls({ id, startX: from.x, startY: from.y }, from, {
+        x: target.x - from.x,
+        y: target.y - from.y,
+      })
+      if (Math.abs(at.x - from.x) < 0.5 && Math.abs(at.y - from.y) < 0.5) continue
+      view.root.position.set(at.x, at.y)
+      moves.push({ id, x: at.x, y: at.y })
+    }
+    if (moves.length > 0) {
+      this.options.onMove(moves)
+      this.requestRender()
+    }
+    return movable
+  }
+
+  /** The centre of the next cell from `from` in an arrow's direction. */
+  private arrowTarget(from: Vec2, direction: Vec2, grid: GridSpec): Vec2 {
+    if (grid.type !== 'hex') {
+      const step = Math.max(grid.size, 1)
+      return snapPoint(
+        { x: from.x + direction.x * step, y: from.y + direction.y * step },
+        grid,
+        'cell',
+      )
+    }
+    // Hexes have straight neighbours along one axis only (x for pointy-top,
+    // y for flat-top). Across the rows the step zigzags by row parity, so
+    // holding the key keeps the token in the same column.
+    const flat = grid.orientation === 'flat'
+    const along = flat ? direction.y : direction.x
+    const across = flat ? direction.x : direction.y
+    let alongStep = along * grid.size * HEX_WIDTH
+    let acrossStep = 0
+    if (across !== 0) {
+      const { row } = worldToHex(from, grid)
+      const side = ((row % 2) + 2) % 2 === 0 ? -1 : 1
+      alongStep = (side * grid.size * HEX_WIDTH) / 2
+      acrossStep = across * grid.size * 1.5
+    }
+    const step = flat ? { x: acrossStep, y: alongStep } : { x: alongStep, y: acrossStep }
+    return snapPoint({ x: from.x + step.x, y: from.y + step.y }, grid, 'cell')
   }
 
   private finishDrag(): void {
