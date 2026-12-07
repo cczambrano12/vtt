@@ -224,6 +224,7 @@ export const serverErrors = {
     'Ese jugador no está en esta mesa.',
   ),
   'That token no longer exists.': m('That token no longer exists.', 'Esa ficha ya no existe.'),
+  'That token has no light.': m('That token has no light.', 'Esa ficha no tiene luz.'),
   'That wall no longer exists.': m('That wall no longer exists.', 'Ese muro ya no existe.'),
   'You are not seated at this table.': m(
     'You are not seated at this table.',

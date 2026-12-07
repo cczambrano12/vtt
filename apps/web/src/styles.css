@@ -2425,6 +2425,19 @@ textarea:focus {
   flex-direction: column;
   gap: 7px;
 }
+/* GM only: the token light's countdown and burn time. */
+.light-timer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}
+.light-timer .row {
+  align-self: stretch;
+}
+.light-timer-low {
+  color: var(--bad);
+}
 .token-light .note {
   display: flex;
   flex-direction: column;

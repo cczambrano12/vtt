@@ -2,6 +2,9 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   HEX_WIDTH,
   feetToPixels,
+  LIGHT_DEFAULT_DURATION_MS,
+  LIGHT_FADE_MS,
+  LIGHT_MAX_DURATION_MS,
   LIGHT_PRESETS,
   PLAYER_LIGHT_MAX_FEET,
   pixelsToFeet,
@@ -15,6 +18,7 @@ import {
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { getCampaign, assetThumbUrl, updateScene } from '../app/api'
 import { sendIntent } from '../app/socket'
+import { serverNow } from '../app/clock'
 import { useTableStore } from '../store/table'
 import { ConfirmButton, ErrorNote } from '../ui/common'
 import { KIND_CSS, kindLabel, SIZE_PRESETS, tokenSizeForCells } from './token-visuals'
@@ -311,6 +315,7 @@ function TokenLight({
             ))}
           </div>
           <p className="muted small">{t('tl.follows')}</p>
+          {isGm && <LightTimer token={token} light={light} />}
         </>
       )}
 
@@ -329,6 +334,102 @@ function TokenLight({
           )}
         </div>
       )}
+    </div>
+  )
+}
+
+/** `h:mm:ss`, or `m:ss` under an hour. */
+function formatRemaining(ms: number): string {
+  const total = Math.max(0, Math.ceil(ms / 1000))
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const sec = String(total % 60).padStart(2, '0')
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`
+}
+
+const MAX_MINUTES = LIGHT_MAX_DURATION_MS / 60_000
+
+/** GM only: how long the token's light has left, a new burn time, and the reset to one hour. */
+function LightTimer({ token, light }: { token: Token; light: NonNullable<Token['light']> }) {
+  const t = useT()
+  const [now, setNow] = useState(serverNow)
+  const [minutes, setMinutes] = useState('')
+  useEffect(() => {
+    const timer = setInterval(() => setNow(serverNow()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+
+  const relight = (durationMs: number | null) =>
+    sendIntent('token:lightTimer', { id: token.id, durationMs })
+  const typed = Number(minutes)
+  const valid = Number.isInteger(typed) && typed >= 1 && typed <= MAX_MINUTES
+  const left = light.expiresAt == null ? null : light.expiresAt - now
+
+  return (
+    <div className="light-timer" data-testid="token-light-timer">
+      <p className="sidebar-label">
+        {left === null ? (
+          t('tl.timerNone')
+        ) : (
+          <>
+            {t('tl.timerLeft')}{' '}
+            <strong
+              className={left < LIGHT_FADE_MS ? 'light-timer-low' : undefined}
+              data-testid="token-light-remaining"
+            >
+              {formatRemaining(left)}
+            </strong>
+            {left < LIGHT_FADE_MS && <> · {t('tl.timerDimming')}</>}
+          </>
+        )}
+      </p>
+      <form
+        className="row"
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (!valid) return
+          relight(typed * 60_000)
+          setMinutes('')
+        }}
+      >
+        <label className="inline-field">
+          <span>{t('tl.timerSet')}</span>
+          <input
+            type="number"
+            min={1}
+            max={MAX_MINUTES}
+            inputMode="numeric"
+            placeholder={String(
+              Math.round((light.durationMs ?? LIGHT_DEFAULT_DURATION_MS) / 60_000),
+            )}
+            value={minutes}
+            onChange={(event) => setMinutes(event.target.value)}
+            aria-label={t('tl.timerMinutes')}
+            data-testid="token-light-minutes"
+          />
+          <span>{t('tl.timerMin')}</span>
+        </label>
+        <button type="submit" className="btn btn-sm" disabled={!valid}>
+          {t('tl.timerApply')}
+        </button>
+      </form>
+      <button
+        type="button"
+        className="btn btn-sm"
+        onClick={() => relight(LIGHT_DEFAULT_DURATION_MS)}
+        data-testid="token-light-reset"
+      >
+        {t('tl.timerReset')}
+      </button>
+      <button
+        type="button"
+        className={`btn btn-sm${light.durationMs === null ? ' active' : ''}`}
+        disabled={light.durationMs === null}
+        onClick={() => relight(null)}
+        data-testid="token-light-forever"
+      >
+        {t('tl.timerForever')}
+      </button>
     </div>
   )
 }

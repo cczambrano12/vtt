@@ -143,6 +143,8 @@ export const tokens = sqliteTable(
       radius: number
       color: string
       intensity: number
+      durationMs?: number | null
+      expiresAt?: number | null
     } | null>(),
     createdAt: integer('created_at').notNull().$defaultFn(now),
     updatedAt: integer('updated_at').notNull().$defaultFn(now),

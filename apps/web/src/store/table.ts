@@ -12,6 +12,7 @@ import {
   Token,
   Wall,
 } from '@vtt/shared'
+import { syncServerClock } from '../app/clock'
 import { create } from 'zustand'
 
 export type ConnectionStatus = 'connecting' | 'live' | 'reconnecting' | 'offline' | 'ended'
@@ -117,6 +118,7 @@ export const useTableStore = create<TableState>()((set, get) => ({
 
   applySnapshot: (snapshot) => {
     const parsed = Snapshot.parse(snapshot)
+    syncServerClock(parsed.serverNow)
     const tokens: Record<string, Token> = {}
     const walls: Record<string, Wall> = {}
     const lights: Record<string, Light> = {}

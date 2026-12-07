@@ -60,6 +60,7 @@ import {
   type FogHistory,
   type FogState,
 } from './fog'
+import { relitLight, timedLight } from './light-timers'
 import type { DrawHistory, SessionRoom } from './room'
 import { publish } from './visibility'
 import type { SocketIdentity } from './identity'
@@ -267,6 +268,7 @@ export function registerIntents(ctx: IntentContext): void {
       sceneId: room.scene.id,
       x: clamp(payload.token.x, 0, room.scene.width),
       y: clamp(payload.token.y, 0, room.scene.height),
+      light: timedLight(null, payload.token.light, now),
       createdAt: now,
       updatedAt: now,
     }
@@ -303,17 +305,35 @@ export function registerIntents(ctx: IntentContext): void {
       if (payload.patch.assetId !== undefined) assertAsset(payload.patch.assetId)
     }
 
+    const now = Date.now()
     const next: Token = {
       ...token,
       ...payload.patch,
       id: token.id,
       sceneId: token.sceneId,
       createdAt: token.createdAt,
-      updatedAt: Date.now(),
+      updatedAt: now,
     }
     next.x = clamp(next.x, 0, room.scene.width)
     next.y = clamp(next.y, 0, room.scene.height)
+    if (payload.patch.light !== undefined) {
+      next.light = timedLight(token.light, payload.patch.light, now)
+    }
 
+    emitPatch([{ op: 'put', coll: 'tokens', id: token.id, data: next }])
+  })
+
+  on('token:lightTimer', (payload) => {
+    requireGm()
+    const token = room.tokens.get(payload.id)
+    if (!token) throw new IntentError('not_found', 'That token no longer exists.')
+    if (!token.light?.enabled) throw new IntentError('invalid', 'That token has no light.')
+    const now = Date.now()
+    const next: Token = {
+      ...token,
+      light: relitLight(token.light, payload.durationMs, now),
+      updatedAt: now,
+    }
     emitPatch([{ op: 'put', coll: 'tokens', id: token.id, data: next }])
   })
 

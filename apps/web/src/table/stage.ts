@@ -2,6 +2,8 @@ import {
   distance,
   feetBetween,
   HEX_WIDTH,
+  LIGHT_FADE_MS,
+  lightFade,
   rangeBand,
   snapPoint,
   type Drawing,
@@ -38,6 +40,7 @@ import { MapLayer } from './layers/map'
 import { TokenLayer, type TokenView } from './layers/tokens'
 import { WallLayer } from './layers/walls'
 import { tokenRadius } from './token-visuals'
+import { serverNow } from '../app/clock'
 import { WallEditor, type WallEditorState, type WallHit } from './walls/editor'
 
 /**
@@ -220,6 +223,10 @@ export class TableStage {
   private height = 0
   private hasFitted = false
   private destroyed = false
+  /** Redraws while a token light is burning down (rendering is otherwise on demand). */
+  private readonly fadeTimer = setInterval(() => {
+    if (this.hasFadingLight()) this.requestRender()
+  }, 1000)
   private ready = false
   private contextLost = false
 
@@ -409,6 +416,7 @@ export class TableStage {
     if (this.destroyed) return
     this.destroyed = true
     this.ready = false
+    clearInterval(this.fadeTimer)
     this.cancelLongPress()
     this.detachInput?.()
     this.detachInput = null
@@ -821,6 +829,18 @@ export class TableStage {
     this.lighting.render(this.app.renderer, this.camera, this.width, this.height)
   }
 
+  /** Whether any token light is in its last minutes (or just ran out). */
+  private hasFadingLight(): boolean {
+    const now = serverNow()
+    for (const view of this.tokens.views.values()) {
+      const light = view.token.light
+      if (!light?.enabled || light.expiresAt == null) continue
+      const left = light.expiresAt - now
+      if (left < LIGHT_FADE_MS && left > -5_000) return true
+    }
+    return false
+  }
+
   private collectLights(): StageLight[] {
     const lights: StageLight[] = []
     for (const light of this.staticLights) {
@@ -835,18 +855,22 @@ export class TableStage {
         intensity: light.intensity,
       })
     }
+    const now = serverNow()
     for (const view of this.tokens.views.values()) {
       const token = view.token
       const x = view.root.x
       const y = view.root.y
-      if (token.light?.enabled) {
+      // A timed light dims over its last minutes and is gone at expiry, even
+      // before the server's removal arrives.
+      const fade = token.light?.enabled ? lightFade(token.light, now) : 0
+      if (token.light && fade > 0) {
         lights.push({
           id: `tok:${token.id}`,
           x,
           y,
           radius: token.light.radius,
           color: hexToNumber(token.light.color),
-          intensity: token.light.intensity,
+          intensity: token.light.intensity * fade,
         })
       }
       if (!this.isGm && token.ownerMemberId !== null && token.ownerMemberId === this.selfMemberId) {

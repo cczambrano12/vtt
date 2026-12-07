@@ -10,6 +10,7 @@ import {
   Scene,
   SessionState,
   ScenePatch,
+  LIGHT_MAX_DURATION_MS,
   Token,
   TokenCreate,
   TokenPatch,
@@ -80,6 +81,8 @@ export const Snapshot = z.object({
   drawing: Drawing.nullable().default(null),
   /** Where the GM erased the darkness. */
   fog: Fog.nullable().default(null),
+  /** The server's clock when the snapshot was made; light timers run on it. */
+  serverNow: z.number().int().optional(),
 })
 export type Snapshot = z.infer<typeof Snapshot>
 
@@ -120,6 +123,14 @@ export const IntentPayloads = {
   'token:add': z.object({ token: TokenCreate }),
   'token:update': z.object({ id: z.string(), patch: TokenPatch }),
   'token:remove': z.object({ id: z.string() }),
+  /**
+   * GM: relight a token's light for this long from now (also the reset to one
+   * hour), or with `null` let it burn forever.
+   */
+  'token:lightTimer': z.object({
+    id: z.string(),
+    durationMs: z.number().int().positive().max(LIGHT_MAX_DURATION_MS).nullable(),
+  }),
   'wall:save': z.object({ wall: WallCreate }),
   'wall:remove': z.object({ id: z.string() }),
   /**

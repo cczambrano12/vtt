@@ -18,6 +18,7 @@ import { db } from '../db/client'
 import type { Floor } from '../mapping/floor'
 import { loadDrawing } from './drawing'
 import { emptyFogHistory, loadFog, makeFog, type FogHistory } from './fog'
+import { lightTimerOps } from './light-timers'
 import { VisibilityTracker } from './visibility'
 import { toChat, toLight, toMember, toRoll, toScene, toToken, toWall } from '../db/mappers'
 import {
@@ -115,6 +116,16 @@ export class SessionRoom {
     this.wallsVersion += 1
   }
 
+  /**
+   * Applies light timers that came due while nobody had the scene open. Only
+   * for a room nobody is being sent patches for yet (load, or just before
+   * everyone gets a fresh snapshot); the open room is swept by the registry.
+   */
+  settleLightTimers(now = Date.now()): void {
+    const ops = lightTimerOps(this.tokens.values(), now)
+    if (ops.length > 0) this.commit(ops)
+  }
+
   /** Takes over the scene and revision the session row now has (see `switchScene`). */
   reload(): void {
     const session = db
@@ -127,6 +138,7 @@ export class SessionRoom {
     this.rev = session.rev
     this.state = parseSessionState(session.state)
     this.loadContent()
+    this.settleLightTimers()
   }
 
   static load(sessionId: string): SessionRoom {
@@ -155,6 +167,7 @@ export class SessionRoom {
     )
     room.loadContent()
     room.state = parseSessionState(session.state)
+    room.settleLightTimers()
     return room
   }
 
@@ -228,6 +241,7 @@ export class SessionRoom {
       state: this.state,
       drawing: this.drawing,
       fog: this.fog,
+      serverNow: Date.now(),
     }
   }
 

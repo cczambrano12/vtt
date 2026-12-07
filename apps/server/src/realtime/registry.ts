@@ -1,6 +1,7 @@
 import { recalibrated, type PatchOp, type Scene } from '@vtt/shared'
 import { makeDrawing, drawingOp, resizeCanvasOps } from './drawing'
 import { emptyFogHistory, recalibrateFogOps } from './fog'
+import { LIGHT_SWEEP_MS, lightTimerOps } from './light-timers'
 import { NO_SCALE, rescaleOps, type GridScale } from './rescale'
 import { SessionRoom } from './room'
 import { publish } from './visibility'
@@ -14,9 +15,23 @@ import type { VttIoServer } from './types'
 const rooms = new Map<string, SessionRoom>()
 const PATCH_CHUNK = 900
 let server: VttIoServer | null = null
+let lightSweep: ReturnType<typeof setInterval> | null = null
 
 export function setRealtimeServer(io: VttIoServer): void {
   server = io
+  if (!lightSweep) {
+    lightSweep = setInterval(() => sweepLightTimers(), LIGHT_SWEEP_MS)
+    lightSweep.unref()
+  }
+}
+
+/** Removes burnt-out token lights from every open room, in one patch per room. */
+export function sweepLightTimers(now = Date.now()): void {
+  if (!server) return
+  for (const room of rooms.values()) {
+    const ops = lightTimerOps(room.tokens.values(), now)
+    if (ops.length > 0) publish(server, room, ops)
+  }
 }
 
 export function getRoom(sessionId: string): SessionRoom | null {

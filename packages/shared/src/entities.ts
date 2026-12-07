@@ -102,14 +102,41 @@ export const Asset = z.object({
 })
 export type Asset = z.infer<typeof Asset>
 
+/** A token light burns for an hour unless the GM says otherwise. */
+export const LIGHT_DEFAULT_DURATION_MS = 60 * 60_000
+/** The last stretch of a light's life, over which it dims to nothing. */
+export const LIGHT_FADE_MS = 5 * 60_000
+export const LIGHT_MAX_DURATION_MS = 7 * 24 * 60 * 60_000
+
 export const TokenLight = z.object({
   enabled: z.boolean(),
   /** World pixels. */
   radius: z.number().positive(),
   color: HexColor,
   intensity: z.number().min(0).max(1),
+  /**
+   * How long the light burns once lit, in ms; the GM may change it. Null: it
+   * never burns out (GM's choice). Absent: a light from before timers existed.
+   */
+  durationMs: z.number().int().positive().max(LIGHT_MAX_DURATION_MS).nullable().optional(),
+  /**
+   * Server clock time (epoch ms) the light burns out and is removed. Set by the
+   * server only; null or absent while the light is off.
+   */
+  expiresAt: z.number().int().nullable().optional(),
 })
 export type TokenLight = z.infer<typeof TokenLight>
+
+/**
+ * How bright a timed token light still is: 1 until its last five minutes, then
+ * down to 0 as it burns out. Untimed lights stay at 1.
+ */
+export function lightFade(light: Pick<TokenLight, 'expiresAt'>, now: number): number {
+  if (light.expiresAt == null) return 1
+  const left = light.expiresAt - now
+  if (left <= 0) return 0
+  return left >= LIGHT_FADE_MS ? 1 : left / LIGHT_FADE_MS
+}
 
 export const Conditions = z.array(z.string().max(40)).max(40)
 
