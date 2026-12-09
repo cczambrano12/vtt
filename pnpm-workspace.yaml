@@ -7,3 +7,9 @@ allowBuilds:
   better-sqlite3: true
   esbuild: true
   sharp: true
+
+# Security fixes the dependents' pinned ranges cannot reach yet. Drop an entry
+# once `pnpm why` shows every dependent allows the patched version.
+overrides:
+  # GHSA-37g9-w4hg-h9qr: engine.io-client and socket.io-adapter pin ws ~8.21.0.
+  'ws@>=8.0.0 <8.23.0': ^8.23.1
