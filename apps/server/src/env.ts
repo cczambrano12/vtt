@@ -19,6 +19,11 @@ const EnvSchema = z.object({
   HOST: z.string().min(1).default('127.0.0.1'),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   DATA_DIR: z.string().min(1).default('./data'),
+  /**
+   * Licensed reference content, kept out of git: rules vaults live at
+   * `<CONTENT_DIR>/systems/<system id>/rules`.
+   */
+  CONTENT_DIR: z.string().min(1).default('./content'),
   APP_URL: z.string().min(1).default('http://localhost:5173'),
   SESSION_SECRET: z.string().min(16).default(DEV_SECRET),
   /**
@@ -78,6 +83,9 @@ const publicUrl = (() => {
   }
 })()
 
+const contentDir = path.isAbsolute(raw.CONTENT_DIR)
+  ? raw.CONTENT_DIR
+  : path.join(repoRoot, raw.CONTENT_DIR)
 const dataDir = path.isAbsolute(raw.DATA_DIR) ? raw.DATA_DIR : path.join(repoRoot, raw.DATA_DIR)
 
 export const env = {
@@ -100,6 +108,7 @@ export const env = {
   turnSecret: raw.TURN_SECRET,
   turnTtl: raw.TURN_TTL,
   dataDir,
+  contentDir,
   dbPath: path.join(dataDir, 'vtt.db'),
   uploadsDir: path.join(dataDir, 'uploads'),
   thumbsDir: path.join(dataDir, 'thumbs'),

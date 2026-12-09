@@ -2,6 +2,7 @@ import { campaign } from './campaign'
 import { common } from './common'
 import { errorCodes, serverErrors } from './errors'
 import { home } from './home'
+import { rules } from './rules'
 import { sidebar } from './sidebar'
 import { table } from './table'
 
@@ -16,6 +17,7 @@ export const messages = {
   ...campaign,
   ...table,
   ...sidebar,
+  ...rules,
   ...errorCodes,
   ...prefixed(serverErrors),
 }

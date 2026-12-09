@@ -47,6 +47,14 @@ export type SystemDefinition = {
   }
   initiative: 'side' | 'individual' | 'none'
   diceThemes: DiceTheme[]
+  /** Rules reference, read from `content/systems/<id>/rules` (an Obsidian vault). */
+  rules?: {
+    /**
+     * Top-level vault folders only the GM may open, matched without their
+     * ordering prefix (`6) Game Master` matches `Game Master`).
+     */
+    gmOnlyFolders: string[]
+  }
   /** Default light attached to a player token, if any. */
   defaultTokenLight?: {
     enabled: boolean

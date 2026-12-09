@@ -14,6 +14,7 @@ import { healthRoutes } from './http/health'
 import { joinRoutes } from './http/join'
 import { sceneRoutes } from './http/scenes'
 import { recapRoutes } from './http/recap'
+import { rulesRoutes } from './http/rules'
 import { totpRoutes } from './http/totp'
 import { transferRoutes } from './http/transfer'
 import { sessionRoutes } from './http/sessions'
@@ -106,6 +107,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(totpRoutes, { prefix: '/api' })
   await app.register(joinRoutes, { prefix: '/api' })
   await app.register(turnRoutes, { prefix: '/api' })
+  await app.register(rulesRoutes, { prefix: '/api' })
 
   // Production: serve the built SPA from the same origin (no CORS, no separate web server).
   if (existsSync(env.webDist)) {

@@ -48,7 +48,13 @@ export function toChat(row: ChatRow): ChatMessage {
 }
 
 /** What `rolls.results` holds: everything about a roll that is not its own column. */
-export type StoredRoll = { dice: RollDie[]; modifier: number; label: string; theme: string }
+export type StoredRoll = {
+  dice: RollDie[]
+  modifier: number
+  label: string
+  theme: string
+  outcome?: string
+}
 
 export function toRoll(row: RollRow): RollResult {
   const stored = row.results as Partial<StoredRoll>
@@ -58,6 +64,7 @@ export function toRoll(row: RollRow): RollResult {
     memberId: row.memberId,
     formula: row.formula,
     label: stored.label ?? '',
+    ...(stored.outcome ? { outcome: stored.outcome } : {}),
     dice: stored.dice ?? [],
     modifier: stored.modifier ?? 0,
     total: row.total,

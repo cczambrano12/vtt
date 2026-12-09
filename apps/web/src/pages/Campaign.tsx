@@ -21,12 +21,15 @@ import {
 import { Link, navigate } from '../app/router'
 import { CopyButton, ErrorNote, Field, formatDateTime, Loading, timeLeft } from '../ui/common'
 import { useT } from '../i18n'
+import { RulesPanel, useRulesIndex } from '../rules/RulesPanel'
 
 export function Campaign({ id }: { id: string }) {
   const t = useT()
   const queryClient = useQueryClient()
   const campaign = useQuery({ queryKey: ['campaign', id], queryFn: () => getCampaign(id) })
   const [selectedSceneId, setSelectedSceneId] = useState('')
+  const [rulesOpen, setRulesOpen] = useState(false)
+  const rulesIndex = useRulesIndex({ campaignId: id }, campaign.isSuccess)
 
   const removeCampaign = useMutation({
     mutationFn: () => deleteCampaign(id),
@@ -65,6 +68,18 @@ export function Campaign({ id }: { id: string }) {
           {detail.campaign.description && <p className="lede">{detail.campaign.description}</p>}
         </div>
         <div className="row">
+          {rulesIndex.data?.available && (
+            <button
+              className={`btn btn-ghost${rulesOpen ? ' active' : ''}`}
+              type="button"
+              onClick={() => setRulesOpen((open) => !open)}
+              aria-pressed={rulesOpen}
+              title={t('rules.toggleTitle')}
+              data-testid="toggle-rules"
+            >
+              {t('rules.toggle')}
+            </button>
+          )}
           <a
             className="btn btn-ghost"
             href={campaignExportUrl(id)}
@@ -87,6 +102,10 @@ export function Campaign({ id }: { id: string }) {
           </button>
         </div>
       </header>
+
+      {rulesOpen && (
+        <RulesPanel campaignId={id} variant="page" onClose={() => setRulesOpen(false)} />
+      )}
 
       <div className="split">
         <div className="stack">

@@ -333,6 +333,8 @@ export const RollResult = z.object({
   formula: z.string(),
   /** What the roll is for ("Attack", "STR check"); may be empty. */
   label: z.string().max(60).default(''),
+  /** A roll on a random table: the row it landed on. */
+  outcome: z.string().max(400).optional(),
   dice: z.array(RollDie).min(1).max(100),
   modifier: z.number().int(),
   total: z.number().int(),

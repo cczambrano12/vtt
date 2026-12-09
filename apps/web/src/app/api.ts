@@ -8,6 +8,9 @@ import type {
   InviteInfo,
   InvitePreview,
   JoinResult,
+  RulesDoc,
+  RulesIndex,
+  RulesSearchResult,
   Scene,
   SceneInput,
   Session,
@@ -226,6 +229,30 @@ export const getTurn = (memberToken?: string) =>
   request<TurnResponse>('/api/turn', {
     headers: memberToken ? { 'x-member-token': memberToken } : undefined,
   })
+
+/* -------------------------------- rules --------------------------------- */
+
+/** GM: the cookie. Player: the seat's member token. */
+const asReader = (memberToken?: string): RequestInit =>
+  memberToken ? { headers: { 'x-member-token': memberToken } } : {}
+
+export const getRulesIndex = (campaignId: string, memberToken?: string) =>
+  request<RulesIndex>(`/api/campaigns/${campaignId}/rules`, asReader(memberToken))
+
+export const getRulesDoc = (campaignId: string, path: string, memberToken?: string) =>
+  request<RulesDoc>(
+    `/api/campaigns/${campaignId}/rules/doc?path=${encodeURIComponent(path)}`,
+    asReader(memberToken),
+  )
+
+export const searchRules = (campaignId: string, query: string, memberToken?: string) =>
+  request<RulesSearchResult>(
+    `/api/campaigns/${campaignId}/rules/search?q=${encodeURIComponent(query)}`,
+    asReader(memberToken),
+  )
+
+export const rulesImageUrl = (campaignId: string, path: string) =>
+  `/api/campaigns/${campaignId}/rules/image?path=${encodeURIComponent(path)}`
 
 /* ------------------------------- storage -------------------------------- */
 

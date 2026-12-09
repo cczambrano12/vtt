@@ -273,6 +273,11 @@ export function RollLine({
           <strong className="roll-total" data-testid="roll-total">
             {roll.total}
           </strong>
+          {roll.outcome && (
+            <span className="roll-outcome" data-testid="roll-outcome">
+              {roll.outcome}
+            </span>
+          )}
         </>
       ) : (
         <span className="muted">{t('dice.rolling')}</span>
