@@ -5,3 +5,5 @@ backups
 coverage
 pnpm-lock.yaml
 *.md
+# Written by drizzle-kit on every `pnpm db:generate`
+apps/server/drizzle/meta
