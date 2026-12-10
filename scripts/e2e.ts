@@ -1286,23 +1286,22 @@ async function main(): Promise<void> {
     const blockedFrom = await tokenCenter(playerPage, ogre.id)
     const throughDoor = await worldClient(playerPage, { x: ogreNow.x + 400, y: ogreNow.y })
     await drag(playerPage, blockedFrom, throughDoor, 12)
+    // The drag itself stops at the last cell before the door, so the move the
+    // client sends is legal: no server error, and the Ogre stays on this side.
+    await playerPage.waitForTimeout(600)
+    const blocked = tokenNamed((await readState(gmPage))!, 'Ogre')!
+    assert(blocked.x < doorX, `the Ogre walked through a closed door (x=${blocked.x})`)
+    assert(blocked.x >= ogreNow.x, `the Ogre moved backwards (x=${blocked.x})`)
     await waitForState(
       playerPage,
-      `s.problem !== null && /door/i.test(s.problem)`,
-      'the closed-door error',
+      `s.tokens[${JSON.stringify(ogre.id)}].x === ${blocked.x}`,
+      'the player agreeing with the GM on where the Ogre stopped',
     )
-    await playerPage.waitForTimeout(300)
-    const afterBlocked = await readState(gmPage)
-    assert(
-      tokenNamed(afterBlocked!, 'Ogre')?.x === ogreNow.x,
-      'the Ogre walked through a closed door',
+    const problem = (await readState(playerPage))!.problem
+    assert(!problem || !/door/i.test(problem), `the blocked drag still raised: ${problem}`)
+    console.log(
+      `• a closed door stopped the player drag at x=${blocked.x.toFixed(0)}, short of the door`,
     )
-    await waitForState(
-      playerPage,
-      `s.tokens[${JSON.stringify(ogre.id)}].x === ${ogreNow.x}`,
-      'the player snapping back after the rejected move',
-    )
-    console.log('• a closed door stopped the player drag and their client snapped back')
 
     // The GM leaves the wall tool and taps the door handle; the player sees it open.
     await gmPage.keyboard.press('Escape')

@@ -234,9 +234,10 @@ try {
     })
     socket.once('connect_error', reject)
   })
-  const names = back.tokens.map((entry) => entry.name)
-  if (names.join() !== 'Before backup')
-    fail(`expected only the pre-backup token, got ${names.join(', ')}`)
+  // Joining gave Ara a token of their own before the backup, so it comes back too.
+  const names = back.tokens.map((entry) => entry.name).sort()
+  if (names.join() !== 'Ara,Before backup')
+    fail(`expected only the pre-backup tokens (Ara, Before backup), got ${names.join(', ')}`)
   if (back.rev !== revAtBackup) fail(`rev ${back.rev} after restore, expected ${revAtBackup}`)
   if (!back.recentRolls.some((entry) => entry.id === roll.id)) fail('the roll did not come back')
 
